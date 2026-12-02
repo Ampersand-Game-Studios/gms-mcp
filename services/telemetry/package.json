@@ -14,5 +14,8 @@
   "devDependencies": {
     "@biomejs/biome": "2.5.15",
     "wrangler": "4.157.0"
+  },
+  "overrides": {
+    "ws": "8.23.1"
   }
 }
