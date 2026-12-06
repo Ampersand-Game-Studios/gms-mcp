@@ -1,0 +1,6 @@
+{
+  "inventory": {"rows": ["SHARE-01"]},
+  "contract": {"rows": ["SHARE-02"]},
+  "isolation": {"rows": ["SHARE-03"]},
+  "compatibility": {"rows": ["SHARE-04"]}
+}

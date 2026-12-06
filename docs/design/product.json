@@ -1,0 +1,12 @@
+{
+  "name": "GMS MCP",
+  "type": "app",
+  "traits": ["silent"],
+  "terms": {
+    "person": "developer",
+    "people": "developers",
+    "session": "session",
+    "sessions": "sessions",
+    "product": "tool"
+  }
+}

@@ -1,0 +1,52 @@
+{
+ "checked": "2026-12-06T22:25:11",
+ "repo": null,
+ "checks": [
+  {
+   "name": "Cooperative mkdir lock exclusion and release",
+   "command": "python3 docs/design/integration_checks.py cooperative-locks",
+   "ok": true,
+   "finished": true,
+   "summary": "OK - cooperative mkdir lock exclusion, owner metadata and release verified",
+   "output": "OK - cooperative mkdir lock exclusion, owner metadata and release verified"
+  }
+ ],
+ "scenarios": [
+  {
+   "name": "GMS Fire live-reload contract and config check",
+   "command": "python3 docs/design/integration_checks.py live-reload-seam",
+   "ok": false,
+   "finished": true,
+   "summary": "FAIL: documentation/CONFIGURATION.md puts --project before the fire subcommand (4 commands), which GMS Fire's subparser rejects",
+   "output": "FAIL: documentation/CONFIGURATION.md puts --project before the fire subcommand (4 commands), which GMS Fire's subparser rejects",
+   "surface": "GMS Fire"
+  },
+  {
+   "name": "Bridge install, status and previewed uninstall",
+   "command": "python3 docs/design/integration_checks.py bridge-lifecycle",
+   "ok": true,
+   "finished": true,
+   "summary": "OK - bridge install -> status -> previewed uninstall lifecycle clean",
+   "output": "[BRIDGE] Backing up .yyp...\n[BRIDGE] Creating script asset...\n[BRIDGE] Creating object asset...\n[BRIDGE] Verifying files...\n[BRIDGE] Updating .yyp...\n[BRIDGE] Verifying .yyp...\n[BRIDGE] Installation complete!\n[BRIDGE] Backing up .yyp...\n[BRIDGE] Updating .yyp...\n[BRIDGE] Removing files...\n[BRIDGE] Uninstallation complete!\nOK - bridge install -> status -> previewed uninstall lifecycle clean",
+   "surface": "Open hooks and formats"
+  },
+  {
+   "name": "Multi-client MCP config generation",
+   "command": "python3 docs/design/integration_checks.py client-configs",
+   "ok": true,
+   "finished": true,
+   "summary": "OK - client registry (9 clients) and 3 generated client configs valid",
+   "output": "OK - client registry (9 clients) and 3 generated client configs valid",
+   "surface": "MCP clients and Claude plugin"
+  },
+  {
+   "name": "Claude plugin hooks cover snapshot and live tools",
+   "command": "python3 docs/design/integration_checks.py plugin-and-hooks",
+   "ok": false,
+   "finished": true,
+   "summary": "FAIL: hooks/hooks.json PostToolUse matcher (['^mcp__(plugin_gms-mcp_)?gms__(gm_run|gm_compile)$']) only covers legacy gm_run/gm_compile and misses gm_snapshot_compile, gm_game_start, gm_test_run and gm_live_reload_start",
+   "output": "FAIL: hooks/hooks.json PostToolUse matcher (['^mcp__(plugin_gms-mcp_)?gms__(gm_run|gm_compile)$']) only covers legacy gm_run/gm_compile and misses gm_snapshot_compile, gm_game_start, gm_test_run and gm_live_reload_start",
+   "surface": "MCP clients and Claude plugin"
+  }
+ ]
+}

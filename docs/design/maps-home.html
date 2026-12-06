@@ -1,0 +1,1718 @@
+<!doctype html>
+<!-- Product Maps: local home -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-L1YiCBo84TQLSX5WZWXLcl30jvXGSvtWFjnJJiMVlH0=' 'sha256-e6Mv5Fautt7taU9im42yjqNyN/OOFAYtTi7OrQHTbas='; style-src 'unsafe-inline'; img-src * data: blob:; media-src * data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2032%2032%27%3E%3Crect%20width%3D%2732%27%20height%3D%2732%27%20rx%3D%277%27%20fill%3D%27%2327272a%27%2F%3E%3Ctext%20x%3D%2716%27%20y%3D%2722%27%20text-anchor%3D%27middle%27%20font-family%3D%27system-ui%2Csans-serif%27%20font-size%3D%2718%27%20font-weight%3D%27600%27%20fill%3D%27%23fafafa%27%3EG%3C%2Ftext%3E%3C%2Fsvg%3E">
+<title>GMS MCP</title>
+<script>try { const t = localStorage.getItem('map-theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<style>/* The Product Maps palette, shared by name and value by the map pages, the city and the site index: neutral first,
+   colour only where it means something (a score band, Broken and Missing, the current place and focus, a chart's
+   data). Near-black in dark, near-white in light, after T3 Code's own tokens. Each colour is written once, as
+   light-dark(light, dark): the page follows the device's setting unless the reader chose one (data-theme), and
+   always prints light. */
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(oklch(99.2% 0 0),#000);
+  --surface:light-dark(#fff,#0a0a0a);
+  --raise:light-dark(oklch(98.5% 0 0),#141414);
+  --ink:light-dark(oklch(21% .006 285.885),#f1f3f7);
+  /* Quiet text: a step darker than T3 Code's zinc-500 in light, so it holds 4.5:1 on every fill it can sit on (a
+     hover, the selected row, a field, a press: 4.55:1 on the darkest), not only on the page (zinc-500 fell to 4.39:1
+     on a hovered line). */
+  --muted:light-dark(oklch(51% .016 285.938),#a1a1aa);
+  /* Hairlines are rare: a low-contrast rule where spacing alone cannot separate, and the search field's edge. */
+  --line:light-dark(oklch(92% .004 286.32),rgb(255 255 255/8%));
+  --edge:light-dark(oklch(87.1% .006 286.286),rgb(255 255 255/11%));
+  /* The one accent: the current place, links and the keyboard's focus ring. */
+  --accent:light-dark(oklch(48.8% .217 264),oklch(70% .16 264));
+  --on-accent:#fff;
+  /* Fills, never tinted: a hover, a press, the selected row. */
+  --accent-soft:light-dark(oklch(96.7% .001 286.375),rgb(255 255 255/4%));
+  --press:light-dark(oklch(92% .004 286.32),rgb(255 255 255/8%));
+  /* A control's resting state that must be told from its ground at 3:1 or more (the appearance switch off). */
+  --rest:light-dark(oklch(64% .006 286),oklch(50% .006 286));
+  --selected:light-dark(oklch(96.7% .001 286.375),rgb(255 255 255/10%));
+  /* The navigation rail (T3 Code's sidebar): its own surface, a control's fill, a row under the pointer, the row
+     that is the current place. */
+  --rail:light-dark(oklch(98.5% 0 0),#0a0a0a);
+  --rail-control:light-dark(oklch(96.7% .001 286.375),rgb(255 255 255/6%));
+  --rail-hover:light-dark(oklch(99.2% 0 0),rgb(255 255 255/4%));
+  --rail-active:light-dark(#fff,rgb(255 255 255/8%));
+  --contour:light-dark(rgb(0 0 0/5%),rgb(255 255 255/5%));
+  --crease:light-dark(rgb(0 0 0/6%),rgb(255 255 255/6%));
+  --fold:transparent;
+  --shade:light-dark(rgb(0 0 0/.08),rgb(0 0 0/.6));
+  --body:-apple-system,BlinkMacSystemFont,"Inter Variable","Segoe UI",system-ui,sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  /* The score bands: each band's colour (-ink) is the score's meaning, drawn as a dot, a meter or a number, readable
+     on the page (4.5:1 or more); they step in lightness as well as hue, so no two are told apart by hue alone. The
+     fill (no -ink) is that colour faint, for the few places a band must cover an area. */
+  --s1-ink:light-dark(#B42318,#F08A80);
+  --s2-ink:light-dark(#A84C07,#E8A863);
+  --s3-ink:light-dark(#7A6000,#D9C866);
+  --s4-ink:light-dark(#2E7D4F,#8CCB9B);
+  --s5-ink:light-dark(#0B6342,#4DBE8A);
+  --s0-ink:var(--muted);
+  --s1:color-mix(in srgb,var(--s1-ink) 14%,transparent);
+  --s2:color-mix(in srgb,var(--s2-ink) 14%,transparent);
+  --s3:color-mix(in srgb,var(--s3-ink) 14%,transparent);
+  --s4:color-mix(in srgb,var(--s4-ink) 14%,transparent);
+  --s5:color-mix(in srgb,var(--s5-ink) 14%,transparent);
+  --s0:light-dark(oklch(96.7% .001 286.4),rgb(255 255 255/6%));
+  --ease:cubic-bezier(.2,.7,.2,1);
+
+  /* The city only (system-map/assets/city.template.html): its firmer rule, its ground plates and streets, and the
+     street styles kinds.json names, in gray steps told apart by their dash as well, each 3:1 or more on the page. */
+  --city-line-strong:light-dark(oklch(80% .004 286),rgb(255 255 255/22%));
+  --city-plate:light-dark(oklch(96.7% .001 286.4),#121212);
+  --city-plate-side:light-dark(oklch(92% .004 286.3),#0c0c0c);
+  --city-plate-edge:light-dark(oklch(87.1% .006 286.3),#2a2a2a);
+  --city-street:light-dark(oklch(90% .004 286),#222);
+  --city-street-dashed:light-dark(oklch(55% 0 0),oklch(62% 0 0));
+  --city-street-data-in:light-dark(oklch(45% 0 0),oklch(72% 0 0));
+  --city-street-data-out:light-dark(oklch(52% 0 0),oklch(66% 0 0));
+  --city-street-dotted:light-dark(oklch(58% 0 0),oklch(58% 0 0));
+  --city-street-double:light-dark(oklch(48% 0 0),oklch(68% 0 0));
+  --city-street-dashdot:light-dark(oklch(54% 0 0),oklch(60% 0 0));
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+@media print{:root,:root[data-theme]{color-scheme:light}}
+
+/* Type: one quiet scale for every map page and the city, at an app's density. Every size on a screen is one of these
+   steps, each at least 1.15 times the one under it, and no screen uses more than four of them
+   (tests/test_type_scale.py walks every view at a desktop's and a phone's width and fails otherwise).
+   --t1 metadata (ids, chips, counts, column names, the rail's labels); --t2 body, controls and the rail; --t3 a row's
+   or a group's name, set apart from the body by weight (500), not size; --t4 a view's or a section's heading;
+   --t5 the page title, said once; --t-figure the one headline number (a map's score), as large as the title and the
+   largest number on its screen, at least 1.25 times any other (an area's score is --t3: OVER-01), so the most
+   important fact is the most prominent without a fifth size.
+   Desktop and tablet: 12 / 14.4 / 17.3 / 22 px (1.2, 1.2, 1.27 apart: PRI-01 read labels and body 1.17 apart). A
+   phone held upright reads its body at 16 px, so a field never zooms on focus: 13 / 16 / 20.4 px, a
+   heading and the title sharing the top step.
+   Weight 600 only for the page title and the headings; everything else 400 or 500. In rem, so the reader's own text
+   size scales every step (16 px at the default). */
+:root{--t1:.75rem;--t2:.9rem;--t3:.9rem;--t4:1.08rem;--t5:1.375rem;--t-figure:var(--t5)}
+/* A phone's headline figure takes a step of its own above the headings and the title (26 px, 1.3 times them), so it
+   leads the 16 px tally counts by more than half again (OPEN-01, OVER-01). */
+@media(max-width:599px){:root{--t1:.8125rem;--t2:1rem;--t3:var(--t2);--t4:1.275rem;--t5:var(--t4);--t-figure:1.625rem}}
+/* Fault titles use a heading step. Compact sheets use the larger reading step without moving the page heading. */
+@media screen{#panel-priorities{--t3:var(--t4)}}
+@media screen and (min-width:600px) and (max-width:900px){
+  #panel-priorities{--t2:var(--t4);--t3:var(--t5);--t-figure:1.625rem}
+  #panel-evidence{--t2:var(--t4);--t-figure:1.625rem}
+}
+@media screen and (max-width:599px){
+  :root:has(:is(#panel-priorities,#panel-evidence):not([hidden])),:is(#panel-priorities,#panel-evidence){--t2:1.0625rem}
+}
+
+/* One navigation, the same on every map page and in the city: every map (one press each), then the views. The
+   appearance switch is not part of it: it has one place at every size, the page's head (dock.js). On a screen held
+   upright it is a dock pinned to the bottom edge, in the thumb's reach, each item an icon over its name: one centred
+   row where it fits, else the maps take the first row and the views the second, a row that still does not fit
+   sliding sideways, its edges fading. On a screen wider than it is tall (a desktop, a tablet or a phone on its side)
+   it is a slim rail down the left edge, the maps as a list, then the views; the page takes the rest of the width
+   (--nav-w) and nothing is pinned at its foot. No borders: the dock sits on its own surface, and the current place is its accent text and
+   one 2 px mark, never a box.
+   Two levels, told apart at a glance: the maps are the outer one, this map's views belong to it. On the rail the maps
+   sit under the project's icon and name, and the views hang indented under the current map, each with the same icon the
+   dock gives it, a size smaller than a map's. Each level marks
+   its current item one way wherever it is drawn (rail, dock or sheet): the current map in the text's own colour and
+   weight, with no mark; the current view in the accent with its one 2 px mark, which glides from the view left to
+   the view shown (dock.js). In the dock every item has one anatomy, its icon over its name; the maps and the views are
+   two groups set apart by space. */
+:root{--dock-gap:12px;--nav-w:0px}
+@media(max-width:599px){:root{--dock-gap:8px}}
+.map-bar{
+  position:fixed;
+  z-index:30;
+  left:0;
+  right:0;
+  bottom:calc(var(--dock-gap) + env(safe-area-inset-bottom,0px));
+  width:max-content;
+  max-width:calc(100% - 2 * var(--dock-gap));
+  margin:0 auto;
+  display:grid;
+  grid-template-columns:auto auto;
+  grid-template-areas:"maps views";
+  align-items:stretch;
+  gap:0 16px;
+  padding:4px;
+  background:var(--surface);
+  border-radius:12px;
+  box-shadow:0 8px 28px -6px var(--shade);
+  reading-flow:grid-rows;
+  transition:transform .24s var(--ease);
+}
+.map-bar .map-switch{grid-area:maps}
+.map-bar>.more-pick{grid-area:more}
+.map-bar>.map-tabs{grid-area:views}
+.map-bar button,.map-bar a{-webkit-tap-highlight-color:transparent}
+.map-switch,.map-nav{
+  display:flex;
+  gap:2px;
+  min-width:0;
+  overflow-x:auto;
+  overscroll-behavior-x:contain;
+  scrollbar-width:none;
+  scroll-padding-inline:40px;
+}
+.map-switch::-webkit-scrollbar,.map-nav::-webkit-scrollbar{display:none}
+.map-tabs{min-width:0;display:flex}
+.map-nav{flex:1}
+/* A map and a view: one item, one look. Hover is a faint fill only; the current one is accent text with a short
+   2 px mark under it, its weight unchanged, so choosing never changes a width. */
+.map-switch a,.map-nav button,#theme,.more-pick{
+  position:relative;
+  flex:none;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  gap:2px;
+  min-width:52px;
+  min-height:48px;
+  margin:0;
+  padding:5px 8px 7px;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--muted);
+  font-size:var(--t1);
+  font-weight:500;
+  line-height:1.2;
+  text-decoration:none;
+  white-space:nowrap;
+  transition:background-color .16s var(--ease),color .16s var(--ease),transform .1s var(--ease);
+}
+.map-switch a .ico,.map-nav button .ico{width:18px;height:18px}
+@media(hover:hover){.map-switch a:hover,.map-nav button:hover,#theme:hover,.more-pick:hover{background:var(--accent-soft);color:var(--ink)}}
+.map-switch a[aria-current=page],.map-nav button[aria-current=page]{color:var(--accent);background:transparent}
+/* The views are the stops of one route, as a map's index lists its sheet's sections: a quiet line through them, a
+   small stop at each, and the view shown marked by the one accent stop, ringed in the dock's own ground so the route
+   seems to pass under it. In the dock the route runs along the foot of the views; on the rail, down their left edge;
+   a view's sheets (sheets.css) are drawn the same way. */
+.map-nav{position:relative}
+.map-nav button{padding-bottom:15px}
+.map-nav button::before{content:'';position:absolute;left:-1px;right:-1px;bottom:6px;height:1px;background:var(--edge)}
+.map-nav button:first-child::before{left:50%}
+.map-nav button:last-child::before{right:50%}
+.map-nav button>span::before{
+  content:'';
+  position:absolute;
+  left:calc(50% - 2.5px);
+  bottom:4px;
+  width:5px;
+  height:5px;
+  border-radius:50%;
+  background:var(--muted);
+}
+.map-switch a[aria-current=page]::after,.map-nav button[aria-current=page]::after{
+  content:'';
+  position:absolute;
+  left:50%;
+  bottom:2px;
+  width:9px;
+  height:9px;
+  margin-left:-4.5px;
+  border-radius:50%;
+  background:var(--accent);
+  box-shadow:0 0 0 3px var(--surface);
+}
+.map-switch a:active,.map-nav button:active,#theme:active,.more-pick:active{transform:scale(.97);background-color:var(--press)}
+/* A key's focus looks as a pointer's hover does, the same faint fill, with the ring round it (NAV-01: hover and focus
+   were two looks). */
+.map-switch a:focus-visible,.map-nav button:focus-visible,#theme:focus-visible,.more-pick:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;background-color:var(--accent-soft)}
+/* At rest the current place's mark breathes, slowly and only a little, the one thing moving in the navigation: within
+   the fifth of its opacity references/standards.md allows breathing (it fell to 55%, past the limit). */
+.map-nav button[aria-current=page]::after{animation:mark-breathe 5.6s ease-in-out infinite}
+@keyframes mark-breathe{50%{opacity:.84}}
+/* A view chosen: its mark glides from the view left (--gx, --gy, set by dock.js) to its own, then breathes. */
+.map-nav button.glide[aria-current=page]::after{animation:mark-glide .3s var(--ease),mark-breathe 5.6s ease-in-out .3s infinite}
+@keyframes mark-glide{from{translate:var(--gx,0) var(--gy,0)}}
+/* A view met for the first time drops its mark in place instead (its first-meeting sign, below). */
+.map-nav button.arrive.glide[aria-current=page]::after{animation:pin-drop .5s var(--ease)}
+/* The dock's maps: the outer level, drawn as the views are (icon over name, a finger's height), a group of their
+   own; the current map in the text's own colour and weight, unmarked, as everywhere. */
+/* The project the maps belong to (dock.js): its icon, then its name, heading the rail and the sheet More raises on a
+   phone held upright; the dock itself has no room for it. Its own icon in its own colours, the one picture in the
+   navigation, or, when it gave none, its first letter on a quiet square. */
+.nav-project{display:none;align-items:center;gap:10px;min-width:0;color:var(--ink);font-size:var(--t2);font-weight:600;line-height:1.25}
+.nav-project .project-icon{flex:none;width:20px;height:20px;border-radius:5px;object-fit:cover}
+.nav-project .initial{display:grid;place-items:center;background:var(--rail-control,var(--accent-soft));color:var(--ink);font-size:var(--t1);font-weight:600}
+.nav-project .project-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.map-switch a{font-weight:400}
+.map-switch a[aria-current=page]{color:var(--ink);font-weight:600}
+.map-switch a[aria-current=page]::after{content:none}
+.map-bar:not(.two) .map-switch{align-self:center}
+/* Where a group does not fit, it slides: its edges fade where more lie. */
+.map-bar .more-r{
+  -webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);
+  mask-image:linear-gradient(90deg,#000 calc(100% - 40px),transparent);
+}
+.map-bar .more-l{
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 40px);
+  mask-image:linear-gradient(90deg,transparent,#000 40px);
+}
+.map-bar .more-l.more-r{
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 40px calc(100% - 40px),transparent);
+  mask-image:linear-gradient(90deg,transparent,#000 40px calc(100% - 40px),transparent);
+}
+.map-bar :has(>:focus-visible){-webkit-mask-image:none!important;mask-image:none!important}
+/* Two rows: the maps, then the views across the dock's whole width. */
+.map-bar.two{width:100%;grid-template-columns:minmax(0,1fr);grid-template-areas:"maps" "views";gap:2px 4px}
+.map-bar.two .map-switch a{flex:1 0 auto}
+.map-bar.two .map-nav button{flex:1 0 auto;min-width:0;padding-inline:4px}
+/* More (a phone held upright only, dock.js): the page's head brought into the thumb's reach as a sheet. */
+.more-pick,.page-sheet{display:none}
+.map-bar:has(.page-sheet:popover-open) .more-pick{background:var(--press);color:var(--ink)}
+/* Reading down a page on a phone held upright, the dock slides away below the screen's edge (all but Explore's
+   search row, which stays one press from its tools); a scroll back up brings it back. Only the dock moves: the
+   page's own layout never changes. */
+.map-bar.tucked{transform:translateY(var(--tuck,calc(100% + 24px)))}
+/* A view met for the first time shows where it lives: its mark eases in. */
+.map-nav button.arrive::after{animation:pin-drop .5s var(--ease)}
+@keyframes pin-drop{from{transform:scale(0);opacity:0}}
+/* The appearance switch: "Dark", on or off: a short track, its knob the stop it stands on, sliding between the two;
+   filled, never outlined. */
+:is(#theme,.theme-switch) .track{
+  position:relative;
+  width:32px;
+  height:18px;
+  margin:0;
+  border-radius:999px;
+  background:var(--rest);
+  transition:background-color .2s var(--ease);
+}
+:is(#theme,.theme-switch) .track::after{
+  content:'';
+  position:absolute;
+  left:3px;
+  top:3px;
+  width:12px;
+  height:12px;
+  border-radius:50%;
+  background:var(--bg);
+  transition:transform .2s var(--ease),background-color .2s var(--ease);
+}
+/* On, the whole route is travelled: the track filled in the text's colour, its stop at the far end in the page's
+   ground; off, a grey track (3:1 against the head, LOOK-01: 1.2:1 in light) with its stop at the start. Which it is
+   reads at once, in grey as in colour. */
+:is(#theme,.theme-switch)[aria-checked=true] .track{background:var(--ink)}
+:is(#theme,.theme-switch)[aria-checked=true] .track::after{transform:translateX(14px);background:var(--bg)}
+/* The rail: every screen wider than it is tall. */
+@media(orientation:landscape){
+  :root{--nav-w:200px}
+  .map-bar{
+    top:0;
+    bottom:0;
+    right:auto;
+    width:var(--nav-w);
+    max-width:none;
+    margin:0;
+    display:flex;
+    flex-direction:column;
+    gap:16px;
+    padding:16px 10px;
+    overflow-y:auto;
+    scrollbar-width:none;
+    border-radius:0;
+    background:var(--rail);
+    box-shadow:none;
+    transition:none;
+  }
+  .map-bar.two{width:var(--nav-w)}
+  .map-switch,.map-nav,.map-tabs{flex-direction:column;overflow:visible;gap:1px;flex:none}
+  .map-switch a,.map-nav button{
+    flex-direction:row;
+    justify-content:flex-start;
+    gap:10px;
+    width:100%;
+    min-width:0;
+    min-height:36px;
+    padding:6px 10px;
+    font-size:var(--t2);
+    font-weight:400;
+    border-radius:6px;
+  }
+  .map-nav button{padding-bottom:6px}
+  .map-nav button::before{left:var(--stop-x,18px);right:auto;top:-1px;bottom:-1px;width:1px;height:auto}
+  .map-nav button:first-child::before{left:var(--stop-x,18px);top:50%}
+  .map-nav button:last-child::before{right:auto;bottom:50%}
+  .map-nav button>span::before{left:calc(var(--stop-x,18px) - 2px);top:calc(50% - 2.5px);bottom:auto}
+  .map-nav button[aria-current=page]::after{
+    left:calc(var(--stop-x,18px) - 4px);
+    top:calc(50% - 4.5px);
+    bottom:auto;
+    margin:0;
+    box-shadow:0 0 0 3px var(--rail);
+  }
+  .map-nav button .ico{width:16px;height:16px}
+  @media(hover:hover){.map-switch a:hover,.map-nav button:hover{background:var(--rail-hover)}}
+  .map-switch a:focus-visible,.map-nav button:focus-visible{background:var(--rail-hover)}
+  .map-bar.tucked{transform:none}
+  .map-bar>.map-tabs,.map-bar .map-switch{overscroll-behavior:auto}
+  /* The rail's levels: the project, its maps, and under the current one its views, indented to its name. */
+  .map-bar{gap:1px}
+  .map-bar>.nav-project{display:flex;order:0;padding:4px 10px 14px}
+  .map-switch{display:contents}
+  .map-switch a{order:var(--o,1);min-height:36px;padding:6px 10px;font-size:var(--t2)}
+  .map-switch a .ico{width:18px;height:18px}
+  .map-switch a[aria-current=page]{font-weight:600}
+  .map-bar>.map-tabs{order:2;margin:1px 0 8px}
+  /* A view: its icon (16 px, a step under a map's 18) where the current map's name begins, its name after it; the
+     lines are 36 px, a mouse's comfortable target (OPEN-01, NAV-02: 30 px). */
+  .map-nav button{padding-left:34px}
+  .map-bar:not(:has(>.map-switch[hidden])) .map-nav{--stop-x:19px}
+  .map-bar:not(:has(>.map-switch[hidden])) .map-nav button{min-height:36px;padding:6px 10px 6px 38px;font-size:var(--t2)}
+  /* Each view carries the icon its dock tab has (NAV-02: the rail's views were words with route dots only), where
+     the current map's name begins, the route's stops to its left. */
+  .map-nav button{gap:8px}
+  /* When the rail itself overflows vertically, its top or foot fades where more lie (dock.js). */
+  .map-bar.more-b{
+    -webkit-mask-image:linear-gradient(180deg,#000 calc(100% - 40px),transparent);
+    mask-image:linear-gradient(180deg,#000 calc(100% - 40px),transparent);
+  }
+  .map-bar.more-t{
+    -webkit-mask-image:linear-gradient(180deg,transparent,#000 40px);
+    mask-image:linear-gradient(180deg,transparent,#000 40px);
+  }
+  .map-bar.more-t.more-b{
+    -webkit-mask-image:linear-gradient(180deg,transparent,#000 40px calc(100% - 40px),transparent);
+    mask-image:linear-gradient(180deg,transparent,#000 40px calc(100% - 40px),transparent);
+  }
+  .map-bar:has(:focus-visible){-webkit-mask-image:none!important;mask-image:none!important}
+}
+/* Twelve maps or more on a desktop: tighter lines (30 px) so fourteen maps, Home and six views still fit whole on a
+   1280x720 screen; a shorter window fades the rail's top or foot where more lie (dock.js). */
+@media(orientation:landscape) and (min-height:501px) and (pointer:fine){
+  .map-bar:has(#map-switch>a:nth-child(12 of a:not(.map-home))){padding:10px 10px}
+  .map-bar:has(#map-switch>a:nth-child(12 of a:not(.map-home)))>.nav-project{padding:2px 10px 8px}
+  .map-bar:has(#map-switch>a:nth-child(12 of a:not(.map-home))) .map-switch a{min-height:30px;padding:3px 10px}
+  .map-bar:has(#map-switch>a:nth-child(12 of a:not(.map-home)))>.map-tabs{margin:1px 0 4px}
+  .map-bar:has(#map-switch>a:nth-child(12 of a:not(.map-home))):not(:has(>.map-switch[hidden])) .map-nav button{
+    min-height:30px;
+    padding:3px 10px 3px 38px;
+  }
+  .map-bar:has(#map-switch>a:nth-child(15 of a:not(.map-home))){padding:8px 10px}
+  .map-bar:has(#map-switch>a:nth-child(15 of a:not(.map-home)))>.nav-project{padding:2px 10px 6px}
+  .map-bar:has(#map-switch>a:nth-child(15 of a:not(.map-home))) .map-switch a{min-height:28px;padding:2px 10px}
+  .map-bar:has(#map-switch>a:nth-child(15 of a:not(.map-home))):not(:has(>.map-switch[hidden])) .map-nav button{
+    min-height:28px;
+    padding:2px 10px 2px 38px;
+  }
+}
+/* A touch screen on its side (a tablet): every line of the rail is a finger's 44 px. */
+@media(orientation:landscape) and (pointer:coarse){
+  .map-switch a,.map-nav button,.map-bar:not(:has(>.map-switch[hidden])) .map-nav button{min-height:44px}
+}
+/* A phone on its side: a narrow rail (148 px, a sixth of the screen) that still shows every map and view at once,
+   nothing folded and nothing unnamed: the maps as a small grid, each its mark over its name (NAV-01, NAV-04: they
+   were bare 36 px marks named only on a long press), the current one in the text's colour and weight with no fill,
+   as on every rail (a fill met the letters of a long name such as Marketing), then this map's views along their
+   route, each with its icon. Every target is a finger's 44 px or more. A product with five or more maps sets them
+   three to a row in a rail as wide as a desktop's, so the views still fit on the screen beneath them. */
+@media(orientation:landscape) and (max-height:500px){
+  :root{--nav-w:148px;--map-cols:2}
+  :root:has(#map-switch>a:nth-child(5 of a:not(.map-home))){--nav-w:200px;--map-cols:3}
+  /* The project's line is one short row here (18 px), paid for by the rail's padding and the maps' 44 px tiles, so
+     eight maps and five views still fit a 390 px screen whole. */
+  .map-bar{gap:1px;padding:4px 6px}
+  .map-bar>.nav-project{gap:6px;height:18px;padding:0 4px;font-size:var(--t1);line-height:18px}
+  .map-bar>.nav-project .project-icon{width:16px;height:16px;border-radius:4px}
+  /* The grid takes the rail's whole width, so a tile is wider than its longest name (it shrank to that name, which
+     then met the tile's rim) and the views beneath it stand on the same columns. */
+  .map-bar:not(:has(>.map-switch[hidden])) .map-switch{
+    display:grid;
+    grid-template-columns:repeat(var(--map-cols),minmax(0,1fr));
+    gap:2px;
+    margin:0 0 2px;
+    overflow:visible;
+    align-self:stretch;
+  }
+  .map-bar .map-switch a{
+    flex-direction:column;
+    justify-content:center;
+    gap:2px;
+    width:auto;
+    min-width:44px;
+    min-height:44px;
+    padding:3px 2px;
+    font-size:var(--t1);
+    border-radius:8px;
+  }
+  .map-bar .map-switch a .ico{width:18px;height:18px}
+  /* A key's ring runs round a tile, not inside it, where it crossed the ends of a long name (Marketing). */
+  .map-bar .map-switch a:focus-visible{outline-offset:0}
+  /* Home shares the first row when another row would push the views below the rail. */
+  .map-bar .map-switch:has(.map-home):has(>a:nth-child(5):last-child){grid-template-columns:repeat(6,minmax(0,1fr))}
+  .map-switch:has(.map-home):has(>a:nth-child(5):last-child)>a{grid-column:span 3}
+  .map-switch:has(.map-home):has(>a:nth-child(5):last-child)>a:nth-child(-n+3){grid-column:span 2;padding-inline:0}
+  /* Four share the first row wherever that saves a row: seven links, or ten, thirteen or sixteen. Eleven or twelve
+     take as many rows three across, on wider tiles. */
+  .map-switch:has(.map-home):has(>a:nth-child(7):last-child,>a:nth-child(3n+10):last-child){--map-cols:12}
+  .map-switch:has(.map-home):has(>a:nth-child(7):last-child,>a:nth-child(3n+10):last-child)>a{grid-column:span 4}
+  .map-switch:has(.map-home):has(>a:nth-child(7):last-child,>a:nth-child(3n+10):last-child)>a:nth-child(-n+4){
+    grid-column:span 3;
+    padding-inline:0;
+  }
+  /* Ten maps or more, three to a row (NAV-01, NAV-04: in thirds of the rail a long current name, Marketing at 600,
+     filled 59 of its tile's 61 px): each column is as wide as its longest name at the current map's weight and 6 px
+     each side, the rail's spare width shared out after, and the grid reaches 2 px into the rail's padding with no
+     gap, the tiles' 6 px keeping names 12 px apart. The bold width is held whichever map is shown, so moving between
+     maps never moves a tile. */
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home)))
+    .map-switch:not(:has(.map-home):has(>a:nth-child(3n+10):last-child)){
+    grid-template-columns:repeat(3,auto);
+    gap:0;
+    margin-inline:-2px;
+  }
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home)))
+    .map-switch:not(:has(.map-home):has(>a:nth-child(3n+10):last-child)) a{padding-inline:6px}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-switch>a>span[data-text]{text-align:center}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-switch>a>span[data-text]::after{
+    content:attr(data-text) / "";
+    display:block;
+    height:0;
+    overflow:hidden;
+    visibility:hidden;
+    font-weight:600;
+  }
+  .map-bar>.map-tabs{margin:0}
+  .map-nav button,.map-bar:not(:has(>.map-switch[hidden])) .map-nav button{
+    width:100%;
+    min-width:0;
+    min-height:44px;
+    padding:6px 4px 6px 30px;
+    font-size:var(--t2);
+  }
+  .map-bar .map-nav{--stop-x:21px}
+  /* Ten maps or more take four rows of the rail or more, and their views can no longer keep a line each on a 390 px
+     screen (the last ones fell below it). The views are then set three to a row under the maps, drawn as the dock
+     draws them and unlike the maps' tiles above: a view's icon over its name with the route along the foot of each
+     row, a stop under every view, and the view shown in the accent on the one accent stop, which glides, breathes
+     and drops in on a first meeting as at every other size. The route runs 8 px or more inside a tile's foot, clear
+     of a key's ring round it (NAV-01: a stop sat on the ring). Thirteen maps and six views still fit whole. */
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav{
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:2px;
+    margin-top:8px;
+    overflow:visible;
+  }
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button{
+    flex-direction:column;
+    justify-content:center;
+    gap:2px;
+    width:auto;
+    min-width:44px;
+    min-height:56px;
+    padding:3px 0 18px;
+    font-size:var(--t1);
+    border-radius:8px;
+  }
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button::before{left:-1px;right:-1px;top:auto;bottom:10px;width:auto;height:1px}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button:nth-child(3n+1)::before{left:50%}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button:is(:nth-child(3n),:last-child)::before{right:50%}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button>span::before{left:calc(50% - 2.5px);top:auto;bottom:8px}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button[aria-current=page]::after{left:50%;top:auto;bottom:6px;margin:0 0 0 -4.5px}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button:focus-visible{outline-offset:0}
+  /* Four views (the city's) are set two by two, never three and one left alone on a second row; the route runs
+     along the foot of each pair. */
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-child(4):last-child)>button::before{left:-1px;right:-1px}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-child(4):last-child)>button:nth-child(odd)::before{left:50%}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-child(4):last-child)>button:nth-child(even)::before{right:50%}
+  /* Where the maps' columns are sized to their names, the views three to a row stand on the same columns (NAV-01,
+     NAV-04: in thirds of their own grid their icons sat up to 4 px off the maps' above): the rail is one grid of
+     three columns, the maps and the views its subgrids, so a column is as wide as the longest name in it, a map's or
+     a view's, and every name keeps 6 px or more to its tile's edges and to a key's ring round it (Priorities kept
+     3 px). The rail is 202.5 px there, under a quarter of an 844 px screen, the least that holds the longest map,
+     the longest views and 2 px each side for the ring; four views two by two keep their own grid. */
+  :root:has(#map-switch>a:nth-child(10 of a:not(.map-home))):not(:has(
+      #map-switch>.map-home~a:nth-child(3n+10):last-child)){--nav-w:202.5px}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))):not(:has(
+      >.map-switch>.map-home~a:nth-child(3n+10):last-child)){
+    display:grid;
+    grid-template-columns:repeat(3,auto);
+    align-content:start;
+    gap:1px 0;
+    padding-inline:2px;
+    & > *,& > .map-tabs > *{grid-area:auto/1/auto/-1}
+    & > .nav-project{padding-inline:8px}
+    & .map-switch{grid-template-columns:subgrid;margin-inline:0}
+    & > .map-tabs{display:grid;grid-template-columns:subgrid}
+    & .map-nav:not(:has(>button:nth-child(4):last-child)){grid-template-columns:subgrid;gap:2px 0}
+    & .map-nav:not(:has(>button:nth-child(4):last-child)) button{padding-inline:6px}
+    & .map-nav:has(>button:nth-child(4):last-child){margin-inline:4px}
+  }
+  /* Thirteen maps or more take five rows of map tiles; slightly tighter view tiles (48 px, still a finger's 44 px)
+     leave comfortable room on a 375 px sideways phone. */
+  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-switch{margin:0}
+  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav{margin-top:4px}
+  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav button{
+    gap:1px;
+    min-height:48px;
+    padding-block:2px 14px;
+  }
+  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav button::before{bottom:7px}
+  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav button>span::before{bottom:5px}
+  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav button[aria-current=page]::after{bottom:3px}
+}
+/* A touch screen on its side that is not a phone (a tablet, 768 px tall): ten maps or more, a finger's line each, ran
+   past its foot with the views. They are then the same grid of tiles a phone on its side shows, three to a row across
+   the rail's width, the current one in the text's colour and weight with no fill, and the views keep their route
+   beneath them. The columns are sized to their names as on a phone on its side, each name 6 px or more inside its
+   tile. */
+@media(orientation:landscape) and (pointer:coarse) and (min-height:501px) and (max-height:820px){
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-switch{
+    display:grid;
+    grid-template-columns:repeat(3,auto);
+    gap:0;
+    margin:0 -6px 8px;
+    overflow:visible;
+    align-self:stretch;
+  }
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-switch a{
+    flex-direction:column;
+    justify-content:center;
+    gap:2px;
+    width:auto;
+    min-width:44px;
+    min-height:44px;
+    padding:3px 6px;
+    font-size:var(--t1);
+    border-radius:8px;
+  }
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-switch a:focus-visible{outline-offset:0}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-switch>a>span[data-text]{text-align:center}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-switch>a>span[data-text]::after{
+    content:attr(data-text) / "";
+    display:block;
+    height:0;
+    overflow:hidden;
+    visibility:hidden;
+    font-weight:600;
+  }
+}
+/* A phone held upright: the maps are one line of their names over the views' row, nothing sliding past the edge
+   (NAV-01, SYSTM-10: the row slid, "Security" cut at its edge): as many as fit, the current one always among them, the
+   rest named in More (dock.js). The two levels are drawn two ways so they never read as one strip: a map is its mark
+   beside its name on a short line (NAV-01: names alone were words with no icon), the current one in the text's colour
+   and weight; a view is its icon over its name on the route. More ends the maps' line and raises the page's head as a sheet above the dock (the head's own top line is
+   not shown: one place for each, NAV-03), its items a finger's height. A page with one map sets More at the start of
+   the views' row instead. */
+@media(orientation:portrait) and (max-width:599px){
+  .map-bar,.map-bar.two{width:100%;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"maps more" "views views";gap:4px 4px}
+  .map-bar:has(>.map-switch[hidden]){grid-template-columns:auto minmax(0,1fr);grid-template-areas:"more views"}
+  .map-bar .map-switch{flex-wrap:nowrap;overflow:hidden;gap:0 2px;padding-left:4px}
+  .map-bar .map-switch.more-l,.map-bar .map-switch.more-r{-webkit-mask-image:none;mask-image:none}
+  .map-bar .map-switch a,.map-bar.two .map-switch a{flex:0 0 auto;flex-direction:row;gap:6px;min-width:44px;min-height:44px;padding:0 8px}
+  .map-bar .map-switch a.spare{display:none}
+  .map-bar .map-switch a .ico{width:16px;height:16px}
+  /* Six views share the row whole down to a 360 px phone: each takes its name's width, 2 px either side so no two
+     names run together, and an even share of what is left. */
+  .map-bar .map-nav{gap:0}
+  .map-bar .map-nav button{flex:1 0 auto;min-width:0;padding-inline:2px}
+  header>.head-top{display:none}
+  /* More's padding even, as the maps' beside it: the item's 5/7 px set its name 1 px above theirs */
+  .more-pick{display:flex;flex-direction:row;gap:6px;min-height:44px;padding:0 8px;align-self:start}
+  .more-pick .ico{width:16px;height:16px}
+  .page-sheet{
+    position:fixed;
+    inset:auto var(--dock-gap) calc(var(--dock-h,64px) + 8px) auto;
+    min-width:208px;
+    max-height:calc(100dvh - var(--dock-h,64px) - 24px);
+    margin:0;
+    padding:6px;
+    overflow:auto;
+    border:0;
+    border-radius:12px;
+    background:var(--surface);
+    color:var(--ink);
+    box-shadow:0 14px 32px -8px var(--shade);
+    flex-direction:column;
+    gap:2px;
+    opacity:0;
+    transform:translateY(6px);
+    transition:opacity .18s var(--ease),transform .18s var(--ease),display .18s allow-discrete,overlay .18s allow-discrete;
+  }
+  .page-sheet:popover-open{display:flex;opacity:1;transform:none}
+  @starting-style{.page-sheet:popover-open{opacity:0;transform:translateY(6px)}}
+  .page-sheet>.more-item{
+    position:relative;
+    display:flex;
+    align-items:center;
+    gap:10px;
+    min-height:44px;
+    margin:0;
+    padding:6px 12px;
+    border:0;
+    border-radius:8px;
+    background:transparent;
+    color:var(--ink);
+    font-size:var(--t2);
+    font-weight:400;
+    text-align:left;
+    text-decoration:none;
+  }
+  .page-sheet>.more-item .ico{width:18px;height:18px;color:var(--muted)}
+  .page-sheet>.more-item:active{background:var(--press)}
+  .page-sheet>.more-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-soft)}
+  .page-sheet>.theme-switch .track{margin:0 -6px 0 -2px}
+  .page-sheet>.nav-project{display:flex;padding:8px 12px 10px}
+}
+
+/* The appearance switch's change (theme.js): the whole page crossfades from one appearance to the other in a quarter
+   of a second, as the views crossfade (LOOK-01: a circle spread from the switch, where the brief names a crossfade). */
+:root.theme-vt .map-bar,:root.theme-vt .wrap{view-transition-name:none}
+:root.theme-vt::view-transition-old(root),:root.theme-vt::view-transition-new(root){animation-duration:.24s;animation-timing-function:var(--ease)}
+/* The appearance switch has one place at every size, the page's head (LOOK-01: the rail's foot, the dock's end or
+   the head by screen size): a small line, its track and its word, at the head's far end before Print. */
+.head-top>#theme{flex-direction:row;gap:8px;min-width:0;min-height:44px;margin-left:auto;padding:6px 10px;color:var(--muted)}
+@media(hover:hover){.head-top>#theme:hover{background:var(--accent-soft);color:var(--ink)}}
+.head-top>#theme:focus-visible{background:var(--accent-soft)}
+.head-top>#theme~.print-btn{margin-left:0}
+@media(prefers-reduced-motion:reduce){
+  :root.theme-vt::view-transition-old(root),:root.theme-vt::view-transition-new(root){animation:none}
+  .map-bar,.page-sheet{transition:none}
+  .map-nav button[aria-current=page]::after,.map-nav button.glide[aria-current=page]::after{animation:none}
+}
+
+/* Relief (relief.js): contour lines in gray, drifting too slowly to watch, quiet but plainly there: each line the text's colour at 10%, every
+   fourth (the index line) at 16%, in both appearances, no colour and no glow. It lies under the page in empty
+   space only and fades out under every column of words. Where it sits:
+   - head: the page head, across its width, clear of the title at the left and the controls at the top right, fading
+    out before the head's right end rather than stopping on a straight edge;
+   - sheet: the overview, in the space under its counts and key;
+   - land: the territory map, one terrain across its tiles, clear of each tile's words;
+   - ground: round a message standing alone (nothing found), clear of its words. */
+svg.relief{
+  position:absolute;
+  z-index:-1;
+  pointer-events:none;
+  overflow:visible; /* the ground runs past the layer's edges, where its fade (each kind's mask) cuts it */
+  color:color-mix(in srgb,var(--ink) 10%,transparent);
+}
+svg.relief path{fill:none;stroke:currentColor;stroke-width:1;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+svg.relief g.drift{will-change:transform}
+svg.relief path.ix{stroke:color-mix(in srgb,var(--ink) 16%,transparent);stroke-width:1.25}
+svg.relief.head{
+  top:-40px;
+  left:0;
+  width:100%;
+  height:calc(100% + 40px);
+  -webkit-mask:radial-gradient(70px 46px at calc(100% - 30px) 58px,transparent 40%,#000),linear-gradient(90deg,transparent 22%,#000 58%,#000 calc(100% - 96px),transparent),linear-gradient(#000 55%,transparent);
+  -webkit-mask-composite:source-in;
+  mask:radial-gradient(70px 46px at calc(100% - 30px) 58px,transparent 40%,#000),linear-gradient(90deg,transparent 22%,#000 58%,#000 calc(100% - 96px),transparent),linear-gradient(#000 55%,transparent);
+  mask-composite:intersect;
+}
+@media(max-width:599px){
+  svg.relief.head{
+    -webkit-mask:radial-gradient(60px 40px at calc(100% - 30px) 46px,transparent 40%,#000),linear-gradient(90deg,transparent 35%,#000 80%,#000 calc(100% - 32px),transparent),linear-gradient(#000 45%,transparent 90%);
+    -webkit-mask-composite:source-in;
+    mask:radial-gradient(60px 40px at calc(100% - 30px) 46px,transparent 40%,#000),linear-gradient(90deg,transparent 35%,#000 80%,#000 calc(100% - 32px),transparent),linear-gradient(#000 45%,transparent 90%);
+    mask-composite:intersect;
+  }
+}
+/* The overview's ground: under the left column, rising from below its last words (--clear, set by the page). */
+svg.relief.sheet{
+  inset:0 auto 0 0;
+  width:min(100%,var(--sheet-w,100%));
+  height:100%;
+  -webkit-mask:linear-gradient(transparent var(--clear,60%),#000 calc(var(--clear,60%) + 90px)),linear-gradient(90deg,#000 70%,transparent);
+  -webkit-mask-composite:source-in;
+  mask:linear-gradient(transparent var(--clear,60%),#000 calc(var(--clear,60%) + 90px)),linear-gradient(90deg,#000 70%,transparent);
+  mask-composite:intersect;
+}
+/* A territory's ground: one terrain across the map, each tile showing its own part, away from its name at the top
+   and its score at the foot. */
+svg.relief.land{
+  inset:0;
+  width:100%;
+  height:100%;
+  z-index:0;
+  -webkit-mask:linear-gradient(transparent var(--words,52px),#000 calc(var(--words,52px) + 28px),#000 calc(100% - 52px),transparent calc(100% - 30px)),linear-gradient(90deg,transparent 18%,#000 55%);
+  -webkit-mask-composite:source-in;
+  mask:linear-gradient(transparent var(--words,52px),#000 calc(var(--words,52px) + 28px),#000 calc(100% - 52px),transparent calc(100% - 30px)),linear-gradient(90deg,transparent 18%,#000 55%);
+  mask-composite:intersect;
+}
+/* Uncharted ground: the ground round a message that stands alone (Explore's nothing found), clear of its words in
+   the middle and fading out before the edges, so it reads as terrain round a place, never a box. */
+svg.relief.ground{
+  inset:0;
+  width:100%;
+  height:100%;
+  -webkit-mask:radial-gradient(closest-side,transparent 34%,#000 62%,transparent);
+  mask:radial-gradient(closest-side,transparent 34%,#000 62%,transparent);
+}
+/* Paper keeps the contours, the page's own mark, in the light appearance it prints in (LOOK-02: the printout lost
+   them and read as plain tables). */
+@media print{svg.relief{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+
+/* The site index pages' own rules (map_site.py). The palette's custom properties (--bg, --ink, --s1 …), the type
+   scale (--t1 … --t5), the rail (dock.css) and the contours (relief.css) come first, the map pages' own shared
+   modules, put in front of these by site_index.style(), so the way back from a map lands on a page of the same kind:
+   the same head, title size, rail, score dots and quiet lines, no boxes and no rules between lines. */
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: var(--t2)/1.6 var(--body, system-ui, -apple-system, "Segoe UI", sans-serif);
+  -webkit-font-smoothing: antialiased;
+}
+h1, h2, p, ul, ol {
+  margin: 0;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.ico {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* The page beside the rail (a screen wider than it is tall); upright there is no rail, the maps being the page. */
+.map-shell {
+  min-height: 100vh;
+  padding-left: var(--nav-w, 0px);
+}
+@media (orientation: portrait) {
+  .map-bar {
+    display: none;
+  }
+}
+/* The index of several products labels its rail's list (a product's page heads it with the project instead). */
+.nav-label {
+  display: none;
+}
+@media (orientation: landscape) {
+  .nav-label {
+    display: block;
+    order: 0;
+    padding: 0 10px 6px;
+    font-size: var(--t1);
+    font-weight: 500;
+    color: var(--muted);
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) {
+  .map-bar .nav-label {
+    display: none;
+  }
+}
+/* The page's measure is the map pages' own (NAV-07: its head and switch sat on a narrower column), its long lines
+   held to a reading width. */
+.wrap {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 36px clamp(20px, 4vw, 56px) 80px;
+}
+.next {
+  max-width: 1000px;
+}
+/* The head, as on a map page: the mark and the way back on one line, the title under them, contours behind. */
+.wrap > header {
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip;
+  display: grid;
+  gap: 8px;
+  padding: 2px 0 22px;
+  margin-bottom: 26px;
+}
+.wrap > header > .head-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 18px;
+  min-height: 32px;
+}
+.lab-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: var(--t1);
+  font-weight: 600;
+  color: var(--muted);
+  transition: color .16s var(--ease);
+}
+.lab-back:hover {
+  color: var(--ink);
+}
+.lab-back .ico {
+  width: 14px;
+  height: 14px;
+}
+.head-top > #theme {
+  flex-direction: row;
+  gap: 8px;
+  margin-left: auto;
+  min-height: 44px;
+  padding: 6px 8px;
+}
+/* The title is said at the map pages' size: the body's step in the headings' weight. */
+h1 {
+  font-size: var(--t2);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -.005em;
+}
+h2 {
+  font-size: var(--t4);
+  font-weight: 600;
+  line-height: 1.2;
+}
+/* A product's maps: one line each, its icon, its name over its size, its score as a dot and a number at the line's
+   end; a pointer over a line is a faint fill, nothing more. */
+.product {
+  display: grid;
+  gap: 8px;
+  padding: 8px 0 28px;
+}
+.product h2 a {
+  transition: color .16s var(--ease);
+}
+.product h2 a:hover {
+  color: var(--accent);
+}
+.maps {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 2px 24px;
+}
+.map {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 56px auto;
+  grid-template-areas: "ico name route chip" "ico detail route chip";
+  align-items: center;
+  gap: 0 12px;
+  min-height: 56px;
+  padding: 8px 10px;
+  margin: 0 -10px;
+  border-radius: 8px;
+  transition: background-color .16s var(--ease);
+  animation: site-in .32s var(--ease) both;
+  animation-delay: calc(var(--i, 0) * 30ms);
+}
+@media (hover: hover) {
+  a.map:hover {
+    background: var(--accent-soft);
+  }
+}
+a.map:active {
+  transform: scale(.99);
+}
+.map.unavailable small {
+  grid-column: name / -1;
+}
+.map.unavailable b {
+  color: var(--muted);
+}
+.map > .ico {
+  grid-area: ico;
+  color: var(--muted);
+}
+.map b {
+  grid-area: name;
+  font-weight: 500;
+}
+.map small {
+  grid-area: detail;
+  font-size: var(--t1);
+  color: var(--muted);
+}
+.open {
+  color: var(--s1-ink);
+}
+/* A map's route to 5, drawn as the map pages draw a meter (marks.css): the travelled line in gray ending at a stop in
+   its band's colour, the rest dotted ahead. */
+.route {
+  grid-area: route;
+  position: relative;
+  align-self: center;
+  height: 12px;
+}
+.route::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 5px;
+  border-top: 2px dotted var(--edge);
+  opacity: .75;
+}
+.route i {
+  position: absolute;
+  left: 0;
+  top: 5px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.route i::after {
+  content: '';
+  position: absolute;
+  right: -6px;
+  top: -5px;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: var(--band);
+  border: 2px solid var(--bg);
+}
+/* A score as the map pages draw one: its band's dot, then the number in the text's own colour. */
+.chip {
+  grid-area: chip;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.chip::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--band, var(--muted));
+}
+/* After its route the number needs no dot of its own: the route's stop is it. */
+.route + .chip::before {
+  content: none;
+}
+.chip:not([class*=" v"])::before {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--muted);
+}
+.v1 { --band: var(--s1-ink); }
+.v2 { --band: var(--s2-ink); }
+.v3 { --band: var(--s3-ink); }
+.v4 { --band: var(--s4-ink); }
+.v5 { --band: var(--s5-ink); }
+/* Priorities: the work to tackle first, set apart from the maps by space, each a numbered line: its name, Broken or
+   Missing in the colour that marks them (a change to a working part says nothing more), its priority, then the rows
+   behind it, each row's id a link. */
+.next {
+  margin-top: 20px;
+}
+.next h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.next h2 span, .none {
+  color: var(--muted);
+  font-size: var(--t1);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.fixes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 18px;
+}
+.fix {
+  display: grid;
+  grid-template-columns: 2em minmax(0, 1fr);
+  gap: 0 10px;
+  animation: site-in .32s var(--ease) both;
+  animation-delay: calc(120ms + var(--i, 0) * 30ms);
+}
+/* The changes are the numbered stops of one route, as Priorities draws them on a map page: a quiet line down through
+   a disc at each number (NAV-07). */
+.fixes {
+  position: relative;
+}
+.fixes::before {
+  content: '';
+  position: absolute;
+  left: 13px;
+  top: 13px;
+  bottom: 13px;
+  width: 2px;
+  background: var(--line);
+}
+.fix > .n {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 10%, var(--bg));
+  color: var(--ink);
+  font-size: var(--t1);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.fix-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.fix-head b {
+  font-weight: 500;
+}
+.tag {
+  font-size: var(--t1);
+  font-weight: 500;
+}
+.t-broken {
+  color: var(--s1-ink);
+}
+.t-missing {
+  color: var(--s2-ink);
+}
+.t-change {
+  color: var(--muted);
+}
+.prio {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: var(--t1);
+}
+.prio .ico {
+  width: 13px;
+  height: 13px;
+}
+.srcs {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+}
+.srcs a {
+  display: grid;
+  grid-template-columns: 4.5em minmax(6.5em, auto) minmax(0, 1fr);
+  gap: 0 12px;
+  align-items: baseline;
+  min-height: 32px;
+  margin: 0 -8px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  transition: background-color .16s var(--ease);
+}
+@media (hover: hover) {
+  .srcs a:hover {
+    background: var(--accent-soft);
+  }
+}
+.srcs b {
+  color: var(--muted);
+  font-size: var(--t1);
+  font-weight: 500;
+}
+/* A row's id reads as the link it is: mono, underlined. */
+.srcs code {
+  font: var(--t1) var(--mono);
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+}
+.srcs span {
+  color: color-mix(in srgb, var(--ink) 80%, var(--bg));
+}
+.more {
+  margin-top: 18px;
+}
+.more > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 10px;
+  margin-left: -10px;
+  border-radius: 6px;
+  font-weight: 500;
+  cursor: pointer;
+  list-style: none;
+  transition: background-color .16s var(--ease);
+}
+@media (hover: hover) {
+  .more > summary:hover {
+    background: var(--accent-soft);
+  }
+}
+.more > summary::-webkit-details-marker {
+  display: none;
+}
+.more[open] .closed, .more:not([open]) .opened {
+  display: none;
+}
+.more > .fixes {
+  margin-top: 12px;
+}
+:root {
+  interpolate-size: allow-keywords;
+}
+.more::details-content {
+  block-size: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: block-size .28s var(--ease), opacity .28s var(--ease), content-visibility .28s allow-discrete;
+}
+.more[open]::details-content {
+  block-size: auto;
+  opacity: 1;
+}
+/* Each line rises into place a beat after the one above it as the page opens. */
+@keyframes site-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+@media (max-width: 599px) {
+  .wrap {
+    padding: 20px 16px 48px;
+  }
+  .head-top {
+    gap: 0 10px;
+  }
+  .maps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .srcs a {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .srcs a span {
+    grid-column: 1 / -1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+  .map, .fix {
+    animation-name: site-fade;
+  }
+  @keyframes site-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  .more::details-content {
+    transition: none;
+  }
+}
+</style>
+</head>
+<body>
+<div class="map-shell"><div class="map-bar" id="map-bar"><div class="nav-project"><span class="project-icon initial" aria-hidden="true">G</span><span class="project-name">GMS MCP</span></div><nav class="map-switch" id="map-switch" aria-label="Maps"><a href="maps-home.html" class="map-home" aria-current="page"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6"></path></svg><span data-text="Home">Home</span></a><a href="integration-map.html"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4"></path></svg><span data-text="Integration">Integration</span></a></nav></div>
+<main class="wrap" id="main"><header><div class="head-top"><button id="theme" type="button">Dark</button></div><h1>GMS MCP</h1></header><div class="maps solo"><div class="map unavailable" style="--i:0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 21h18M4 21V10h5v11M9 21V4h6v17M15 21v-8h5v8M12 8v.01M12 12v.01M12 16v.01"></path></svg><b>System map</b><small>Not built yet</small></div><div class="map unavailable" style="--i:1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8zM18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z"></path></svg><b>Fun map</b><small>Not applicable</small></div><div class="map unavailable" style="--i:2"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"></path></svg><b>UX map</b><small>Not built yet</small></div><div class="map unavailable" style="--i:3"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12"></path></svg><b>Audio map</b><small>Not applicable</small></div><div class="map unavailable" style="--i:4"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15V9a3 3 0 0 1 3-3h6M18 9v6a3 3 0 0 1-3 3H9"></path></svg><b>Flow map</b><small>Not built yet</small></div><div class="map unavailable" style="--i:5"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"></path></svg><b>Code map</b><small>Not built yet</small></div><div class="map unavailable" style="--i:6"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09zM12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2zM9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"></path></svg><b>Ship map</b><small>Not built yet</small></div><div class="map unavailable" style="--i:7"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"></path></svg><b>Security map</b><small>Not built yet</small></div><div class="map unavailable" style="--i:8"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 10v4l12 5V5zM16 9a3 3 0 0 1 0 6M7 15l1 5h3l-1-4"></path></svg><b>Marketing map</b><small>Not built yet</small></div><div class="map unavailable" style="--i:9"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 6.5v11M15 9.5c0-1.4-1.3-2.2-3-2.2s-3 .9-3 2.3 1.3 2 3 2.4 3 1 3 2.4-1.3 2.3-3 2.3-3-.8-3-2.2"></path></svg><b>Economy map</b><small>Not applicable</small></div><div class="map unavailable" style="--i:10"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4"></path></svg><b>Privacy map</b><small>Not built yet</small></div><div class="map unavailable" style="--i:11"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 9h14v10H5zM12 5v4M9 14h.01M15 14h.01M2 13v3M22 13v3"></path></svg><b>Agent map</b><small>Not built yet</small></div><div class="map unavailable" style="--i:12"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"></path></svg><b>Content map</b><small>Not built yet</small></div><div class="map unavailable" style="--i:13"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2s-.5-2 1-2h2a4 4 0 0 0 4-4c0-5-4-10-9-10zM8 10h.01M12 7h.01M16 10h.01"></path></svg><b>Asset map</b><small>Not built yet</small></div><a class="map" href="integration-map.html" style="--i:14"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4"></path></svg><b>Integration map</b><small>32 needs · <span class="open">4 broken</span></small><span class="route" aria-hidden="true"><i class="v3" style="width:66%"></i></span><span class="chip v3">3.3</span></a></div>
+<section class="next" aria-labelledby="next-h"><h2 id="next-h">Priorities<span>9</span></h2><ol class="fixes"><li class="fix" style="--i:1"><span class="n">1</span><div><div class="fix-head"><b>Shared contract and version check</b><span class="tag t-broken">Broken · fix</span><span class="prio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4h13l-3 4 3 4H5"></path></svg>High</span></div><ul class="srcs"><li><a href="integration-map.html#row-FIRE-02"><b>Integration</b><code>FIRE-02</code><span>Documented CLI flag order fails GMS Fire subparsers and documented .gms-fire/status.json does not exist in Fire</span></a></li></ul></div></li><li class="fix" style="--i:2"><span class="n">2</span><div><div class="fix-head"><b>GMS Fire live-reload contract and config check</b><span class="tag t-broken">Broken · fix</span><span class="prio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4h13l-3 4 3 4H5"></path></svg>High</span></div><ul class="srcs"><li><a href="integration-map.html#row-FIRE-07"><b>Integration</b><code>FIRE-07</code><span>End-to-end GMS Fire live-reload contract scenario fails on all 4 documented commands</span></a></li></ul></div></li><li class="fix" style="--i:3"><span class="n">3</span><div><div class="fix-head"><b>Auto-detection and setup</b><span class="tag t-broken">Broken · fix</span><span class="prio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4h13l-3 4 3 4H5"></path></svg>High</span></div><ul class="srcs"><li><a href="integration-map.html#row-FIRE-01"><b>Integration</b><code>FIRE-01</code><span>Documented GMS Fire commands in ~/.gms-mcp/config.json put --project before the subcommand and reference &#x27;fire&#x27; instead of &#x27;gms-fire&#x27;</span></a></li></ul></div></li><li class="fix" style="--i:4"><span class="n">4</span><div><div class="fix-head"><b>Claude plugin hooks cover snapshot and live tools</b><span class="tag t-broken">Broken · fix</span><span class="prio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4h13l-3 4 3 4H5"></path></svg>High</span></div><ul class="srcs"><li><a href="integration-map.html#row-CLI-08"><b>Integration</b><code>CLI-08</code><span>hooks/hooks.json PostToolUse matcher only covers legacy gm_run/gm_compile and skips snapshot/test/live tools</span></a></li></ul></div></li><li class="fix" style="--i:5"><span class="n">5</span><div><div class="fix-head"><b>Live coordination without clobbering</b><span class="tag t-change">Improve</span><span class="prio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4h13l-3 4 3 4H5"></path></svg>High</span></div><ul class="srcs"><li><a href="integration-map.html#row-FIRE-03"><b>Integration</b><code>FIRE-03</code><span>GMS MCP and GMS Fire do not share ~/.gms-mcp/locks build or running-game leases, allowing concurrent Igor builds and runtime runs to collide</span></a></li></ul></div></li><li class="fix" style="--i:6"><span class="n">6</span><div><div class="fix-head"><b>Documented extension and data contract</b><span class="tag t-change">Improve</span><span class="prio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4h13l-3 4 3 4H5"></path></svg>High</span></div><ul class="srcs"><li><a href="integration-map.html#row-SHARE-02"><b>Integration</b><code>SHARE-02</code><span>No JSON Schemas ship for config files, unknown keys are silently ignored, and documented live_reload examples fail against GMS Fire</span></a></li></ul></div></li><li class="fix" style="--i:7"><span class="n">7</span><div><div class="fix-head"><b>End-to-end hand-off</b><span class="tag t-change">Improve</span><span class="prio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4h13l-3 4 3 4H5"></path></svg>High</span></div><ul class="srcs"><li><a href="integration-map.html#row-FIRE-04"><b>Integration</b><code>FIRE-04</code><span>MCP only wraps live-reload start/stop/status; agents must shell out manually to GMS Fire for sync, eval, restart and events</span></a></li></ul></div></li><li class="fix" style="--i:8"><span class="n">8</span><div><div class="fix-head"><b>End-to-end hand-off</b><span class="tag t-change">Improve</span><span class="prio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4h13l-3 4 3 4H5"></path></svg>High</span></div><ul class="srcs"><li><a href="integration-map.html#row-CLI-04"><b>Integration</b><code>CLI-04</code><span>Claude Code error-surfacing hooks silently skip gm_snapshot_compile, gm_test_run, gm_game_start and gm_live_reload_start.</span></a></li></ul></div></li><li class="fix" style="--i:9"><span class="n">9</span><div><div class="fix-head"><b>Shared contract and version check</b><span class="tag t-change">Improve</span><span class="prio"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 21V4h13l-3 4 3 4H5"></path></svg>High</span></div><ul class="srcs"><li><a href="integration-map.html#row-CLI-02"><b>Integration</b><code>CLI-02</code><span>.claude-plugin/plugin.json has no version or compatibility field and hooks/hooks.json silently skips current snapshot, test and live-game tools.</span></a></li></ul></div></li></ol></section>
+</main></div>
+<script>(() => {
+const module0 = (() => {
+// The small DOM helpers both pages use, written once: read the data blocks against their shapes, make a lookup
+// table, find by id, make an HTML or SVG element, draw a 24-unit path icon, name a count, write and read an
+// address, the reader's reduced-motion setting, timers and frames held by name, and a view transition that never
+// fails.
+// @gives $, address, cancel, decoded, el, hashId, later, namedGaps, nextFrame, pathIcon, plural, plurals,
+// @gives readBlocks, reduced, rowHash, sv, table, transition, waiting
+// Objects read from the data and the tables made from them inherit nothing, so a name the data spells like an
+// Object property (constructor, toString, __proto__) finds only its own entry, or none.
+const bare = (_, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.setPrototypeOf(v, null) : v);
+const read = (id) => JSON.parse(document.getElementById(id).textContent || "{}", bare);
+// A lookup table from [key, value] pairs, keyed by names from the data (ids, group values, kinds, file paths).
+const table = (pairs = []) => Object.assign(Object.create(null), Object.fromEntries(pairs));
+// What a value must be for the page to read it. A shape is "text", "number", "list" (any array), "record" (any
+// object), "any", [shape] (an array of them) or {key: shape} (an object holding each key; a "key?" may be absent
+// or null). Each part that is not is named by its path: rubric.group.column (text).
+const IS = {
+  text: (v) => typeof v === "string",
+  number: (v) => typeof v === "number" && Number.isFinite(v),
+  list: Array.isArray,
+  record: (v) => v !== null && typeof v === "object" && !Array.isArray(v),
+  any: () => true,
+};
+const SHAPE_WORD = { text: "text", number: "a number", list: "a list", record: "an object" };
+function shapeGaps(value, shape, at) {
+  if (typeof shape === "string") return IS[shape](value) ? [] : [`${at} (${SHAPE_WORD[shape]})`];
+  if (Array.isArray(shape)) {
+    if (!Array.isArray(value)) return [`${at} (a list)`];
+    for (const [n, item] of value.entries()) {
+      const gaps = shapeGaps(item, shape[0], `${at}[${n}]`);
+      if (gaps.length) return gaps; // the first item of the wrong shape stands for the rest
+    }
+    return [];
+  }
+  if (!IS.record(value)) return [`${at} (an object)`];
+  return Object.entries(shape).flatMap(([key, part]) => {
+    const name = key.replace(/\?$/, "");
+    return name !== key && value[name] == null ? [] : shapeGaps(value[name], part, `${at}.${name}`);
+  });
+}
+// Every data block the page reads, read once against the shape the page relies on: { blocks: each block's value by
+// id, gaps: the parts of any block that are not of its shape, or a block missing or unreadable }. No module reads
+// a block itself, so a page whose data is of another shape stops with one named notice (namedGaps), never a blank
+// frame or an error only the console sees.
+function readBlocks(shapes) {
+  const blocks = table();
+  const gaps = [];
+  for (const [id, shape] of Object.entries(shapes)) {
+    try {
+      blocks[id] = read(id);
+    } catch {
+      gaps.push(`the block “${id}”`);
+      continue;
+    }
+    gaps.push(...shapeGaps(blocks[id], shape, id));
+  }
+  return { blocks, gaps };
+}
+// The first five of a list of gaps, and how many more: what a page's notice names.
+const namedGaps = (gaps) => gaps.slice(0, 5).join(", ") + (gaps.length > 5 ? ` and ${gaps.length - 5} more` : "");
+const $ = (id) => document.getElementById(id);
+// An address on either page, the one way both write one: `#<kind>-<id>` (row-, item-, area-, flow-, inside-,
+// from-), the id percent-encoded, so no id can end the address early, read as a search or as another of its parts.
+const address = (kind, id) => `#${kind}-${encodeURIComponent(id)}`;
+// A row's address on its map page.
+const rowHash = (id) => address("row", id);
+// Text read from an address, decoded; a malformed escape stays as written.
+function decoded(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+// The id an address names for `kind`, decoded, or "" when it names none: what follows "#<kind>-", up to a search.
+function hashId(kind, hash = location.hash) {
+  const head = `#${kind}-`;
+  if (!hash.startsWith(head)) return "";
+  const end = hash.indexOf("?");
+  return decoded(hash.slice(head.length, end < 0 ? undefined : end));
+}
+const SVG = "http://www.w3.org/2000/svg";
+const el = (tag, cls, text) => {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+};
+// An SVG element with its attributes (an undefined or null one is left off), appended to `parent` when given.
+const sv = (tag, attrs = {}, parent) => {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) if (v !== undefined && v !== null) e.setAttribute(k, v);
+  if (parent) parent.append(e);
+  return e;
+};
+// An icon from one path in a 24 by 24 box, hidden from assistive technology: its label is the text beside it.
+const pathIcon = (d, cls = "ico") => {
+  const s = sv("svg", { viewBox: "0 0 24 24", class: cls, "aria-hidden": "true" });
+  sv("path", { d }, s);
+  return s;
+};
+// A noun's plural: "entry" to "entries", "process" kept, else an added "s".
+const plurals = (word) =>
+  /[^aeiou]y$/i.test(word) ? word.slice(0, -1) + "ies" : /s$/i.test(word) ? word : word + "s";
+// A count with its noun: "1 item", "3 items".
+const plural = (n, word) => `${n} ${n === 1 ? word : plurals(word)}`;
+const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+// A change drawn as a view transition where the browser offers one, the one way either page starts one. `update`
+// runs once whatever happens: a browser with no view transitions, one that refuses to start it (a page it will not
+// let opt in, a hidden page, another transition under way) or aborts it part way gets the plain change, and none of
+// the transition's promises is ever left to reject uncaught. The promise returned settles once the change is
+// on screen.
+function transition(update) {
+  let ran = false;
+  const run = () => {
+    if (!ran) (ran = true), update();
+  };
+  if (!document.startViewTransition) return Promise.resolve(run());
+  let t;
+  try {
+    t = document.startViewTransition(run);
+  } catch (e) {
+    return Promise.resolve(run());
+  }
+  for (const p of [t.ready, t.updateCallbackDone]) p?.catch(() => {});
+  return Promise.resolve(t.finished)
+    .catch(() => {})
+    .then(run);
+}
+// Timers and animation frames under way, held by a key (a name such as "sheet" or "player", or the element they
+// are about). Starting one under a key ends the one before it, so none is left running behind another and none
+// ends a later one early; waiting(key) says whether one is still to come.
+const pending = new Map();
+function cancel(key) {
+  const p = pending.get(key);
+  if (!p) return;
+  if (p.frame) cancelAnimationFrame(p.id);
+  else clearTimeout(p.id);
+  pending.delete(key);
+}
+function later(key, ms, fn) {
+  cancel(key);
+  const id = setTimeout(() => {
+    pending.delete(key);
+    fn();
+  }, ms);
+  pending.set(key, { id, frame: false });
+}
+// A frame's callback carries its key when that is a name ("player", "camera"), so a profile or a stack trace says
+// which it is.
+function nextFrame(key, fn) {
+  cancel(key);
+  const name = typeof key === "string" ? key : "frame";
+  const frame = {
+    [name]: (now) => {
+      pending.delete(key);
+      fn(now);
+    },
+  }[name];
+  pending.set(key, { id: requestAnimationFrame(frame), frame: true });
+}
+const waiting = (key) => pending.has(key);
+return { $, address, cancel, decoded, el, hashId, later, namedGaps, nextFrame, pathIcon, plural, plurals, readBlocks, reduced, rowHash, sv, table, transition, waiting };
+})();
+if (!module0) return;
+const { $, address, cancel, decoded, el, hashId, later, namedGaps, nextFrame, pathIcon, plural, plurals, readBlocks, reduced, rowHash, sv, table, transition, waiting } = module0;
+const module1 = (() => {
+// Relief: contour lines of a smooth noise field, seeded by the page's title, so every page and map has terrain of its
+// own and no shape is ever copied. drawRelief(host, seed, kind) lays one quiet SVG layer into `host` (a positioned
+// element) at the layer's own size, in pixels, so the lines keep one spacing on every screen; a host that changes size
+// shows more or less of the same terrain, never a stretched copy. Levels are evenly stepped, every fourth an index
+// line a little stronger, as a topographic sheet draws them. `kind` names where it sits (head, sheet, land), which
+// relief.css reads for its fade; `at` places the host inside a larger piece of ground (the territory map's tiles
+// share one terrain). The lines drift a few pixels and back over a minute and a half, under a fade that stays put, so
+// the ground breathes at rest without ever drawing the eye; every layer drifts in step (the tiles' terrain stays
+// whole), only while it is on screen, and not at all for a reader who asks for less motion.
+// @gives drawRelief
+// @uses sv
+
+// A seeded stream of numbers in [0, 1): the same title always grows the same terrain.
+function reliefRandom(seed) {
+  let h = 2166136261;
+  for (const ch of String(seed)) h = Math.imul(h ^ ch.codePointAt(0), 16777619);
+  return () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  };
+}
+// Gradient noise (Perlin's): a seeded gradient at each lattice point, blended with a quintic ease, so the field has
+// no visible lattice and its contours run smooth.
+function reliefNoise(seed) {
+  const rand = reliefRandom(seed);
+  const perm = Array.from({ length: 256 }, (_, i) => i);
+  for (let i = 255; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [perm[i], perm[j]] = [perm[j], perm[i]];
+  }
+  const grad = perm.map(() => {
+    const a = rand() * Math.PI * 2;
+    return [Math.cos(a), Math.sin(a)];
+  });
+  const g = (i, j) => grad[perm[(perm[i & 255] + j) & 255]];
+  const ease = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  return (x, y) => {
+    const [i, j] = [Math.floor(x), Math.floor(y)];
+    const [fx, fy] = [x - i, y - j];
+    const dot = (di, dj) => {
+      const [gx, gy] = g(i + di, j + dj);
+      return gx * (fx - di) + gy * (fy - dj);
+    };
+    const [u, v] = [ease(fx), ease(fy)];
+    const top = dot(0, 0) + (dot(1, 0) - dot(0, 0)) * u;
+    const low = dot(0, 1) + (dot(1, 1) - dot(0, 1)) * u;
+    return top + (low - top) * v;
+  };
+}
+// The terrain: three octaves of noise, the ground gently warped so hills lean and ridges bend as real ones do.
+// Coordinates are pixels; one hill is about 380 px across.
+function reliefField(seed) {
+  const n = reliefNoise(seed);
+  const warp = reliefNoise(`${seed}/warp`);
+  const S = 380;
+  return (px, py) => {
+    const x = px / S;
+    const y = py / S;
+    const wx = x + 0.35 * warp(x * 0.7 + 3.1, y * 0.7 + 1.7);
+    const wy = y + 0.35 * warp(x * 0.7 - 2.3, y * 0.7 + 5.9);
+    return n(wx, wy) + 0.5 * n(wx * 2.03 + 7.7, wy * 2.03 - 4.1) + 0.22 * n(wx * 4.1 - 1.3, wy * 4.1 + 9.2);
+  };
+}
+// One level's lines by marching squares, the crossings joined into whole lines and drawn as smooth curves through
+// them. Grid values are `f[r * (cols + 1) + c]`, `cell` pixels apart.
+function reliefLevel(f, cols, rows, level, cell) {
+  const H = (rows + 1) * cols;
+  const at = new Map();
+  const link = new Map();
+  const v = (c, r) => f[r * (cols + 1) + c];
+  const cut = (p, q) => (level - p) / (q - p);
+  const join = (a, b) => {
+    for (const [x, y] of [[a, b], [b, a]]) {
+      if (!link.has(x)) link.set(x, []);
+      link.get(x).push(y);
+    }
+  };
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) {
+      const [a, b, e, d] = [v(c, r), v(c + 1, r), v(c + 1, r + 1), v(c, r + 1)];
+      const up = [a, b, e, d].map((x) => x >= level);
+      // The cell's crossings: top, right, bottom, left.
+      const sides = [];
+      if (up[0] !== up[1]) {
+        const k = r * cols + c;
+        at.set(k, [(c + cut(a, b)) * cell, r * cell]);
+        sides.push(["t", k]);
+      }
+      if (up[1] !== up[2]) {
+        const k = H + r * (cols + 1) + c + 1;
+        at.set(k, [(c + 1) * cell, (r + cut(b, e)) * cell]);
+        sides.push(["r", k]);
+      }
+      if (up[3] !== up[2]) {
+        const k = (r + 1) * cols + c;
+        at.set(k, [(c + cut(d, e)) * cell, (r + 1) * cell]);
+        sides.push(["b", k]);
+      }
+      if (up[0] !== up[3]) {
+        const k = H + r * (cols + 1) + c;
+        at.set(k, [c * cell, (r + cut(a, d)) * cell]);
+        sides.push(["l", k]);
+      }
+      if (sides.length === 2) join(sides[0][1], sides[1][1]);
+      else if (sides.length === 4) {
+        // A saddle: the centre's side says which pair of opposite corners joins through the middle.
+        const k = Object.fromEntries(sides);
+        if ((a + b + e + d) / 4 >= level === up[0]) join(k.t, k.r), join(k.b, k.l);
+        else join(k.t, k.l), join(k.r, k.b);
+      }
+    }
+  const used = new Set();
+  const walk = (start) => {
+    const line = [start];
+    used.add(start);
+    for (let k = start; ; ) {
+      const next = (link.get(k) || []).find((n) => !used.has(n));
+      if (next == null) break;
+      used.add(next);
+      line.push(next);
+      k = next;
+    }
+    return line.map((k) => at.get(k));
+  };
+  const lines = [];
+  for (const [k, ns] of link) if (ns.length === 1 && !used.has(k)) lines.push([walk(k), false]);
+  for (const k of link.keys()) if (!used.has(k)) lines.push([walk(k), true]);
+  return lines
+    .filter(([pts]) => pts.length > 3)
+    .map(([pts, closed]) => reliefCurve(pts, closed))
+    .join("");
+}
+// A line through its points as quadratic curves between their midpoints: smooth, and still on the level.
+function reliefCurve(pts, closed) {
+  const p = (q) => `${q[0].toFixed(1)} ${q[1].toFixed(1)}`;
+  const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  if (closed) {
+    let d = `M${p(mid(pts.at(-1), pts[0]))}`;
+    pts.forEach((q, i) => (d += `Q${p(q)} ${p(mid(q, pts[(i + 1) % pts.length]))}`));
+    return `${d}Z`;
+  }
+  let d = `M${p(pts[0])}`;
+  for (let i = 1; i < pts.length - 1; i++) d += `Q${p(pts[i])} ${p(mid(pts[i], pts[i + 1]))}`;
+  return `${d}L${p(pts.at(-1))}`;
+}
+// The levels' spacing in field units: about 14 lines across a hill, the same on every page.
+const RELIEF_STEP = 0.085;
+// The ground is grown two cells past every edge of the layer, so the drift never shows where it ends.
+const RELIEF_PAD = 2;
+function reliefDraw(svg, field, w, h, at) {
+  const cell = 6;
+  const pad = RELIEF_PAD * cell;
+  const cols = Math.ceil(w / cell) + 2 * RELIEF_PAD;
+  const rows = Math.ceil(h / cell) + 2 * RELIEF_PAD;
+  const f = new Float32Array((cols + 1) * (rows + 1));
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let r = 0; r <= rows; r++)
+    for (let c = 0; c <= cols; c++) {
+      const x = field(at[0] + c * cell - pad, at[1] + r * cell - pad);
+      f[r * (cols + 1) + c] = x;
+      lo = Math.min(lo, x);
+      hi = Math.max(hi, x);
+    }
+  svg.setAttribute("viewBox", `0 0 ${cols * cell - 2 * pad} ${rows * cell - 2 * pad}`);
+  const g = svg.querySelector(":scope > g.drift") || sv("g", { class: "drift" }, svg);
+  const ground = sv("g", { transform: `translate(${-pad} ${-pad})` });
+  g.replaceChildren(ground);
+  for (let k = Math.ceil(lo / RELIEF_STEP); k * RELIEF_STEP < hi; k++) {
+    const d = reliefLevel(f, cols, rows, k * RELIEF_STEP, cell);
+    if (d) sv("path", { d, class: k % 4 === 0 ? "ix" : null }, ground);
+  }
+}
+// The drift: a full cycle in 90 s, at most 8 px aside and 4 px down, eased at both ends so it never starts or stops.
+const RELIEF_DRIFT = [
+  { transform: "translate(0px, 0px)" },
+  { transform: "translate(-8px, 4px)" },
+  { transform: "translate(0px, 0px)" },
+];
+const RELIEF_CYCLE = 90000;
+const reliefStill = matchMedia("(prefers-reduced-motion: reduce)");
+function reliefDrift(svg) {
+  const g = svg.querySelector(":scope > g.drift");
+  if (!g?.animate) return;
+  const a = g.animate(RELIEF_DRIFT, { duration: RELIEF_CYCLE, iterations: Infinity, easing: "ease-in-out" });
+  let shown = false;
+  // In step with the page's clock, so two layers side by side are always at the same point of their drift. Less
+  // motion takes the drift away altogether; off screen it waits where it is.
+  const run = () => {
+    if (reliefStill.matches) return a.cancel();
+    a.currentTime = (document.timeline.currentTime || 0) % RELIEF_CYCLE;
+    if (shown) a.play();
+    else a.pause();
+  };
+  run();
+  reliefStill.addEventListener("change", run);
+  new IntersectionObserver(([e]) => {
+    shown = e.isIntersecting;
+    run();
+  }).observe(svg);
+}
+function drawRelief(host, seed, kind = "head", at = () => [0, 0]) {
+  if (!host) return null;
+  let svg = host.querySelector(":scope > svg.relief");
+  if (!svg) {
+    svg = sv("svg", {
+      class: `relief ${kind}`,
+      preserveAspectRatio: "xMinYMin slice",
+      "aria-hidden": "true",
+      focusable: "false",
+    });
+    host.prepend(svg);
+  }
+  const field = reliefField(seed);
+  let drawn = "";
+  const draw = () => {
+    // Its size is the layer's own, as relief.css sets it; drawn a little over, so a small change redraws nothing.
+    const w = Math.ceil(svg.clientWidth / 24) * 24;
+    const h = Math.ceil(svg.clientHeight / 24) * 24;
+    const spot = at();
+    const key = `${w}x${h}@${spot.map(Math.round)}`;
+    if (!w || !h || key === drawn) return;
+    drawn = key;
+    reliefDraw(svg, field, w, h, spot);
+    if (!svg.dataset.drifts) {
+      svg.dataset.drifts = "1";
+      reliefDrift(svg);
+    }
+  };
+  draw();
+  new ResizeObserver(() => requestAnimationFrame(draw)).observe(svg);
+  return svg;
+}
+return { drawRelief };
+})();
+if (!module1) return;
+const { drawRelief } = module1;
+const module2 = (() => {
+// The appearance switch every map page, the city and the site's index pages share: "Dark", on or off.
+// startTheme() dresses the page's #theme button and makes it work; themeSwitch() makes another switch for the same
+// choice (the phone dock's sheet), kept in step with it.
+// @gives startTheme, themeSwitch
+// @uses $, el, transition
+
+// The appearance follows the device until the reader picks one: one switch, "Dark", on or off, so its word never
+// names the other state; its knob slides along the track. A press that sets the other appearance from the
+// device's keeps it, across maps and visits; a press back to the device's own appearance hands the choice back to
+// the device, so the page follows it again. Two states, never a third hidden one.
+const deviceShade = () => (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+const isDark = () => (document.documentElement.dataset.theme || deviceShade()) === "dark";
+const switches = () => document.querySelectorAll("#theme, .theme-switch");
+function dressSwitch(b) {
+  if (!b.querySelector(".track")) {
+    const track = el("span", "track");
+    track.setAttribute("aria-hidden", "true");
+    b.replaceChildren(track, el("span", "", "Dark"));
+  }
+  b.setAttribute("role", "switch");
+  b.setAttribute("aria-checked", String(isDark()));
+  b.setAttribute("aria-label", "Dark appearance");
+}
+const themeLabel = () => switches().forEach(dressSwitch);
+// The page changes appearance as one crossfade, the old appearance fading into the new (dock.css), as the views
+// crossfade; with reduced motion it simply changes.
+function switchTheme() {
+  const root = document.documentElement;
+  const want = isDark() ? "light" : "dark";
+  const apply = () => {
+    const own = want === deviceShade();
+    try {
+      if (own) localStorage.removeItem("map-theme");
+      else localStorage.setItem("map-theme", want);
+    } catch (e) {}
+    if (own) delete root.dataset.theme;
+    else root.dataset.theme = want;
+    themeLabel();
+  };
+  if (!document.startViewTransition) return apply();
+  root.classList.add("theme-vt");
+  transition(apply).then(() => root.classList.remove("theme-vt"));
+}
+function themeSwitch(cls) {
+  const b = el("button", `theme-switch ${cls}`);
+  b.type = "button";
+  dressSwitch(b);
+  b.addEventListener("click", switchTheme);
+  return b;
+}
+function startTheme() {
+  themeLabel();
+  matchMedia("(prefers-color-scheme: light)").addEventListener("change", themeLabel);
+  $("theme").addEventListener("click", switchTheme);
+}
+return { startTheme, themeSwitch };
+})();
+if (!module2) return;
+const { startTheme, themeSwitch } = module2;
+(() => {
+// The site's index pages (ux-map/scripts/site_index.py): the appearance switch and the head's contours, as the map
+// pages have them. The switch sits in the head at every size (site_index.py puts it there), as on the map pages.
+// @uses drawRelief, startTheme
+startTheme();
+const head = document.querySelector(".wrap > header");
+drawRelief(head, document.title, "head");
+})();
+})();</script>
+</body>
+</html>

@@ -1,0 +1,179 @@
+[
+ {
+  "key": "cause:Contract:unversioned",
+  "title": "Contract: unversioned on 7 rows in 3 surfaces",
+  "rows": [
+   "CLI-01",
+   "CLI-02",
+   "CLI-08",
+   "FIRE-01",
+   "FIRE-02",
+   "FIRE-04",
+   "SHARE-04"
+  ],
+  "areas": [
+   "GMS Fire",
+   "MCP clients and Claude plugin",
+   "Shared"
+  ]
+ },
+ {
+  "key": "cause:Coexistence:no-conflict-check",
+  "title": "Coexistence: no-conflict-check on 6 rows in 4 surfaces",
+  "rows": [
+   "FIRE-02",
+   "FIRE-04",
+   "FIRE-07",
+   "GM-04",
+   "HOOK-02",
+   "SHARE-04"
+  ],
+  "areas": [
+   "GMS Fire",
+   "GameMaker IDE and Igor",
+   "Open hooks and formats",
+   "Shared"
+  ]
+ },
+ {
+  "key": "cause:Contract:no-schema",
+  "title": "Contract: no-schema on 6 rows in 5 surfaces",
+  "rows": [
+   "CUST-01",
+   "FIRE-02",
+   "GM-02",
+   "HOOK-01",
+   "HOOK-03",
+   "SHARE-02"
+  ],
+  "areas": [
+   "Customisation",
+   "GMS Fire",
+   "GameMaker IDE and Igor",
+   "Open hooks and formats",
+   "Shared"
+  ]
+ },
+ {
+  "key": "cause:Contract:silent-skip",
+  "title": "Contract: silent-skip on 6 rows in 4 surfaces",
+  "rows": [
+   "CLI-02",
+   "CLI-04",
+   "CLI-08",
+   "CUST-03",
+   "GM-05",
+   "SHARE-02"
+  ],
+  "areas": [
+   "Customisation",
+   "GameMaker IDE and Igor",
+   "MCP clients and Claude plugin",
+   "Shared"
+  ]
+ },
+ {
+  "key": "cause:Reach:missing-hook",
+  "title": "Reach: missing-hook on 5 rows in 3 surfaces",
+  "rows": [
+   "CLI-02",
+   "CLI-04",
+   "CLI-08",
+   "FIRE-03",
+   "HOOK-02"
+  ],
+  "areas": [
+   "GMS Fire",
+   "MCP clients and Claude plugin",
+   "Open hooks and formats"
+  ]
+ },
+ {
+  "key": "cause:Setup:manual-wiring",
+  "title": "Setup: manual-wiring on 5 rows in 4 surfaces",
+  "rows": [
+   "CUST-02",
+   "FIRE-01",
+   "FIRE-07",
+   "HOOK-02",
+   "SHARE-01"
+  ],
+  "areas": [
+   "Customisation",
+   "GMS Fire",
+   "Open hooks and formats",
+   "Shared"
+  ]
+ },
+ {
+  "key": "cause:Continuity:slow-dev-loop",
+  "title": "Continuity: slow-dev-loop on 4 rows in 2 surfaces",
+  "rows": [
+   "CLI-02",
+   "CLI-04",
+   "CLI-08",
+   "FIRE-07"
+  ],
+  "areas": [
+   "GMS Fire",
+   "MCP clients and Claude plugin"
+  ]
+ },
+ {
+  "key": "cause:Contract:undocumented",
+  "title": "Contract: undocumented on 4 rows in 3 surfaces",
+  "rows": [
+   "FIRE-03",
+   "HOOK-02",
+   "SHARE-01",
+   "SHARE-04"
+  ],
+  "areas": [
+   "GMS Fire",
+   "Open hooks and formats",
+   "Shared"
+  ]
+ },
+ {
+  "key": "cause:Contract:vague-error",
+  "title": "Contract: vague-error on 4 rows in 2 surfaces",
+  "rows": [
+   "CLI-04",
+   "CLI-05",
+   "FIRE-05",
+   "FIRE-06"
+  ],
+  "areas": [
+   "GMS Fire",
+   "MCP clients and Claude plugin"
+  ]
+ },
+ {
+  "key": "cause:Reach:manual-glue-step",
+  "title": "Reach: manual-glue-step on 4 rows in 3 surfaces",
+  "rows": [
+   "CUST-02",
+   "FIRE-04",
+   "FIRE-07",
+   "GM-04"
+  ],
+  "areas": [
+   "Customisation",
+   "GMS Fire",
+   "GameMaker IDE and Igor"
+  ]
+ },
+ {
+  "key": "cause:Setup:broken-install",
+  "title": "Setup: broken-install on 3 rows in 2 surfaces",
+  "rows": [
+   "CLI-08",
+   "FIRE-01",
+   "FIRE-07"
+  ],
+  "areas": [
+   "GMS Fire",
+   "MCP clients and Claude plugin"
+  ]
+ }
+]

@@ -1,0 +1,1447 @@
+{
+ "SHARE-01": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "manual-wiring"
+     ],
+     "where": "documentation/CONFIGURATION.md",
+     "seen": "Integration prerequisites and platform limits (Windows/Linux isolated snapshots, HTML5 bridge, external hot reload) are split across README.md, CONFIGURATION.md, BRIDGE.md and COMPATIBILITY_MATRIX.md with no single setup matrix",
+     "fix": "Publish one canonical integration matrix linking each companion tool, runtime, client and OS prerequisite to its exact setup path"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "undocumented"
+     ],
+     "where": "documentation/COMPATIBILITY_MATRIX.md",
+     "seen": "Supported integrations, platform constraints and unsupported targets are only partially documented across four separate files rather than in one canonical support matrix",
+     "fix": "Consolidate every supported and unsupported integration boundary into one authoritative matrix and reference it from README.md"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "documentation/CONFIGURATION.md",
+     "seen": "Individual integration boundaries and gms-mcp-init opt-in options are documented, but developers have no single overview of every integration and what each can touch",
+     "fix": "Add a concise per-integration touchpoint and opt-out summary to the canonical integration matrix"
+    }
+   ]
+  }
+ },
+ "SHARE-02": {
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-schema"
+     ],
+     "where": "src/gms_helpers/project_config.py",
+     "seen": "No formal JSON Schema files ship for .gms-mcp.json or ~/.gms-mcp/config.json, and documented live_reload examples in CONFIGURATION.md and live_reload.py contradict GMS Fire's real CLI grammar",
+     "fix": "Ship versioned JSON Schema files for both config files and test all documented live_reload examples against the real GMS Fire CLI"
+    },
+    {
+     "holds": 2,
+     "clause": "contract-silent-skip",
+     "tags": [
+      "silent-skip"
+     ],
+     "where": "src/gms_helpers/project_config.py",
+     "seen": "Unknown keys in .gms-mcp.json and ~/.gms-mcp/config.json are ignored silently during config merge without warning or naming the bad field",
+     "fix": "Validate config keys against the schema and emit an error or warning naming the file and unknown field"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-file-lock"
+     ],
+     "where": "documentation/CONFIGURATION.md",
+     "seen": "Three-layer config precedence and mkdir locks are documented for GMS MCP itself, but no shared lock or state contract coordinates concurrent work with external tools like GMS Fire",
+     "fix": "Document and implement a shared build and running-game lock contract observed by both GMS MCP and external companions"
+    }
+   ]
+  }
+ },
+ "SHARE-03": {
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/bridge_installer.py",
+     "seen": "Bridge installer uses transactional rollback, SHA-256 generated markers and previewed uninstall, but release-hygiene removal of __mcp_ assets is manual and live-reload does not share build or game leases",
+     "fix": "Document and enforce live-reload lease participation and add an automated pre-release check for lingering __mcp_ bridge assets"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/bridge_installer.py",
+     "seen": "Bridge install/status/previewed uninstall and cooperative mkdir lock exclusion pass end-to-end checks, and live-reload tracks process identity separately under ~/.gms-mcp/live_reload/, but live-reload bypasses build/game leases",
+     "fix": "Have live-reload acquire shared build and running-game leases so concurrent external builds cannot contend with GMS MCP runs"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-safe-mode"
+     ],
+     "where": "src/gms_helpers/transactions.py",
+     "seen": "There is no unified safe-mode or vanilla switch to disable all external integrations at once, and __mcp_ bridge assets remain inside the project tree until manually uninstalled",
+     "fix": "Add a single safe-mode flag that disables bridge, live-reload and external hooks at once and surface a release-hygiene guard for installed bridge assets"
+    }
+   ]
+  }
+ },
+ "SHARE-04": {
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "clause": "contract-unversioned",
+     "tags": [
+      "unversioned"
+     ],
+     "where": "src/gms_mcp/client_registry.py",
+     "seen": "No version check or compatibility floor exists across releases for external live-reload tools like GMS Fire or Claude plugin hook schemas",
+     "fix": "Check companion CLI/schema versions and plugin hook tool coverage at startup or check time and report mismatches loudly"
+    },
+    {
+     "holds": 2,
+     "tags": [
+      "undocumented"
+     ],
+     "where": "documentation/CONFIGURATION.md",
+     "seen": "No deprecation window or migration policy is documented for .gms-mcp.json, live_reload command contracts or plugin hook schemas",
+     "fix": "Publish a compatibility and deprecation policy with explicit migration windows and versioned schema checks for config and companion seams"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-conflict-check"
+     ],
+     "where": "src/gms_mcp/client_registry.py",
+     "seen": "Without compatibility floors or version negotiation across companion tools and Claude plugin hooks, mismatched versions run side by side and silently drift as seen with GMS Fire CLI flags and omitted hooks",
+     "fix": "Verify companion tool and plugin hook compatibility ranges before running so version drift is caught before execution"
+    }
+   ]
+  }
+ },
+ "FIRE-01": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "clause": "setup-manual-wiring",
+     "tags": [
+      "manual-wiring"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "GMS Fire integration requires manually editing ~/.gms-mcp/config.json with four command lists and performs zero auto-detection of gms-fire on PATH or ~/.gms_fire host metadata",
+     "fix": "Auto-detect gms-fire on PATH and ~/.gms_fire host.json or provide a one-step setup command/preset in gms-mcp-init"
+    },
+    {
+     "holds": 1,
+     "tags": [
+      "broken-install"
+     ],
+     "where": "documentation/CONFIGURATION.md",
+     "measured": {
+      "value": 0,
+      "need": 4,
+      "unit": "commands"
+     },
+     "seen": "Copy-pasting the documented live_reload setup from CONFIGURATION.md and live_reload.py fails out of the box because it hardcodes repo-local 'fire' instead of installed 'gms-fire' and places --project before the subcommand across all 4 commands",
+     "fix": "Replace documented examples with the installed gms-fire binary and valid subcommand-first flag order, verified by CI against GMS Fire"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "clause": "contract-unversioned",
+     "tags": [
+      "unversioned"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "Live-reload setup performs no version or compatibility check against the configured GMS Fire executable",
+     "fix": "Probe gms-fire version and schema_version during setup and status checks and reject incompatible versions clearly"
+    },
+    {
+     "holds": 2,
+     "tags": [
+      "private-internals"
+     ],
+     "where": "documentation/CONFIGURATION.md",
+     "seen": "Documented setup examples hardcode the repo-local 'fire' wrapper and wrong --project flag placement that contradict the installed gms-fire CLI contract",
+     "fix": "Align CONFIGURATION.md and live_reload.py docstrings with gms-fire's public CLI grammar and verify them automatically"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "Executable live_reload commands are safely restricted to user-owned ~/.gms-mcp/config.json as argv lists rather than repo config or shell strings, but there is no built-in doctor or preset validation command before first run",
+     "fix": "Add a live-reload config check subcommand that validates executable presence and CLI grammar before running"
+    }
+   ]
+  }
+ },
+ "FIRE-02": {
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 1,
+     "tags": [
+      "no-schema"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "measured": {
+      "value": 0,
+      "need": 4,
+      "unit": "commands"
+     },
+     "seen": "All four documented commands put --project before the subcommand (rejected by GMS Fire's argparse subparsers) and documented status_file '.gms-fire/status.json' does not exist in GMS Fire (which writes ~/.gms_fire/<project>_<hash>/host.json)",
+     "fix": "Fix the documented subcommand-first CLI grammar and align status discovery with GMS Fire's real ~/.gms_fire host.json contract"
+    },
+    {
+     "holds": 3,
+     "clause": "contract-unversioned",
+     "tags": [
+      "unversioned"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "GMS MCP never checks GMS Fire's schema_version or CLI version across the seam",
+     "fix": "Validate GMS Fire's schema_version and supported CLI version range on every status and lifecycle hand-off"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-conflict-check"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "Because GMS MCP looks for a nonexistent .gms-fire/status.json and uses broken CLI argument order, it cannot reliably detect an already-running GMS Fire host for the same project",
+     "fix": "Read GMS Fire's canonical ~/.gms_fire/<project>_<hash>/host.json and verified status JSON before launching or stopping a host"
+    }
+   ]
+  }
+ },
+ "FIRE-03": {
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "missing-hook"
+     ],
+     "where": "src/gms_helpers/agent_locks.py",
+     "seen": "GMS MCP's cooperative mkdir locks do not cross the seam to GMS Fire's Igor builds or game runner despite GMS Fire's DESIGN.md requesting shared build and game locks",
+     "fix": "Bridge ~/.gms-mcp/locks build and running-game leases across both GMS MCP and GMS Fire"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "undocumented"
+     ],
+     "where": "src/gms_helpers/agent_locks.py",
+     "seen": "No shared lock protocol contract (lock names, paths and lease ownership rules) is agreed and wired between GMS MCP and GMS Fire",
+     "fix": "Publish a versioned shared-lock contract for build slots and running-game leases and adopt it in both tools"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "clause": "coexist-silent-clobber",
+     "tags": [
+      "no-file-lock"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "GMS MCP post-mutation verification and builds can invoke Igor and project runtimes concurrently with GMS Fire with no shared lock or collision warning",
+     "fix": "Require both GMS MCP and GMS Fire to acquire the shared build and project-runtime locks under ~/.gms-mcp/locks before compiling or launching"
+    }
+   ]
+  }
+ },
+ "FIRE-04": {
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "manual-glue-step"
+     ],
+     "where": "src/gms_mcp/server/tools/live_reload.py",
+     "seen": "Only start, stop and status are wrapped in src/gms_mcp/server/tools/live_reload.py; agents must shell out manually to GMS Fire CLI for sync --wait, eval, restart and events",
+     "fix": "Expose MCP tools (or a unified live-reload action) for sync --wait, eval, restart and events so the full edit-reload loop stays inside MCP"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "clause": "contract-unversioned",
+     "tags": [
+      "unversioned"
+     ],
+     "where": "src/gms_mcp/server/tools/live_reload.py",
+     "seen": "No versioned command or payload contract exists for live-reload sync, eval, restart or event streaming across the MCP-to-Fire seam",
+     "fix": "Define versioned JSON request/response contracts for sync, eval, restart and events and check compatibility with GMS Fire"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-conflict-check"
+     ],
+     "where": "src/gms_mcp/server/tools/live_reload.py",
+     "seen": "Because agents must shell out directly to GMS Fire for sync and eval outside GMS MCP's tool layer, asset mutations and hot-reload syncs run without shared coordination",
+     "fix": "Route sync, eval and restart through GMS MCP so mutations and live-reload operations serialize cleanly"
+    }
+   ]
+  }
+ },
+ "FIRE-05": {
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "vague-error"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "live_reload.status error extraction drops GMS Fire's stdout JSON error payload whenever stderr is empty, and start uses a fixed 3s wait before detaching without a readiness signal",
+     "fix": "Parse stdout JSON error fields and next-action hints on non-zero exit even when stderr is empty, and wait on an explicit readiness check instead of a fixed 3s delay"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "Structured tool failures and stop_preview give good visibility, but the fixed 3s start detach delay is hardcoded and dropped stdout JSON errors hide actionable failure details",
+     "fix": "Make start readiness timeout configurable and preserve full stdout JSON error payloads in the returned failure object"
+    }
+   ]
+  }
+ },
+ "FIRE-06": {
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "vague-error"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "Fallback status (configured=false) and untrusted project config warnings are clear, but the remediation snippet in LiveReloadError and CONFIGURATION.md still shows the broken --project-before-subcommand order",
+     "fix": "Update the remediation snippet in LiveReloadError and CONFIGURATION.md to use valid gms-fire subcommand-first syntax"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "GMS MCP degrades cleanly when GMS Fire is absent and verifies process_identity under ~/.gms-mcp/live_reload/<id>.json so stale PIDs never block restarts, but following LiveReloadError's remediation snippet still leads to a broken config",
+     "fix": "Correct the LiveReloadError remediation example so developers can recover from an unconfigured state on the first try"
+    }
+   ]
+  }
+ },
+ "FIRE-07": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "clause": "setup-manual-wiring",
+     "tags": [
+      "manual-wiring"
+     ],
+     "where": "documentation/CONFIGURATION.md",
+     "seen": "Setting up the verified GMS Fire live-reload scenario requires manually editing ~/.gms-mcp/config.json with command arrays",
+     "fix": "Provide automatic GMS Fire discovery or a guided preset generator that writes valid user config"
+    },
+    {
+     "holds": 1,
+     "tags": [
+      "broken-install"
+     ],
+     "where": "documentation/CONFIGURATION.md",
+     "measured": {
+      "value": 0,
+      "need": 4,
+      "unit": "commands"
+     },
+     "seen": "The live-reload-seam scenario fails because all four documented GMS Fire commands in CONFIGURATION.md place --project before the subcommand, which GMS Fire's subparsers reject",
+     "fix": "Correct all four documented commands in CONFIGURATION.md and live_reload.py to pass --project after the subcommand and use gms-fire"
+    }
+   ]
+  },
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "manual-glue-step"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "Untrusted project live_reload commands are properly rejected, but the documented command set cannot execute even start/stop/status against GMS Fire without manual rewriting, and sync/eval/events remain unwrapped",
+     "fix": "Fix the documented command grammar and wrap sync, eval, restart and events so the live-reload loop crosses the seam"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-conflict-check"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "Broken documented commands and a mismatched status_file path prevent GMS MCP from reliably inspecting or coordinating with a running GMS Fire host",
+     "fix": "Align status discovery with ~/.gms_fire host.json and coordinate build and game locks across both tools"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-fallback"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "Untrusted project live_reload commands are rejected safely with warnings, but recovering from the broken documented command contract requires manually rewriting all four commands in ~/.gms-mcp/config.json",
+     "fix": "Ship corrected defaults/presets and validate configured commands against gms-fire with actionable error guidance"
+    }
+   ]
+  },
+  "Continuity": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "slow-dev-loop"
+     ],
+     "where": "src/gms_helpers/live_reload.py",
+     "seen": "Day-to-day live-reload flow breaks on first use because documented commands fail against GMS Fire and agents still have to hand-edit user config and shell out for sync/eval",
+     "fix": "Ship working gms-fire presets and full MCP live-reload loop tools so edit-sync-eval runs without manual CLI detours"
+    }
+   ]
+  }
+ },
+ "GM-01": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/runtime_manager.py",
+     "seen": "GameMaker runtimes, Igor, YoYo Runner and prefabs library are auto-detected with exact project-runtime precedence, but isolated parallel snapshot setup is supported on macOS only",
+     "fix": "Extend isolated snapshot runtime setup to Windows and Linux or document explicit fallback setup steps per OS"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/runtime_manager.py",
+     "seen": "Runtime discovery, pinning and release-channel classification are clear in runtime_manager.py and CONFIGURATION.md, but channel detection relies on version-prefix heuristics and OS snapshot limits are not in a unified matrix",
+     "fix": "Document explicit OS runtime-feature support in one matrix and verify channel classification against GameMaker runtime metadata"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/runtime_manager.py",
+     "seen": "Developers can pin runtimes and exact recorded project runtimes take precedence with explicit local runtime trust, though isolated execution control is limited to macOS",
+     "fix": "Provide consistent isolated-execution controls and runtime trust reporting across macOS, Windows and Linux"
+    }
+   ]
+  }
+ },
+ "GM-02": {
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-schema"
+     ],
+     "where": "src/gms_helpers/bridge_installer.py",
+     "seen": "Trailing-comma GameMaker JSON, format versions and room instanceCreationOrder are handled, but there is no formal schema or automated contract check catching new .yy fields introduced by GameMaker IDE upgrades, and isolated runs only cover macOS VM",
+     "fix": "Add automated schema/compatibility regression fixtures against GameMaker IDE version upgrades and clarify YYC/non-macOS contract coverage"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/bridge_installer.py",
+     "seen": "Helpers preserve GameMaker JSON formatting and stamp generated bridge files so IDE and MCP can read the same project, but untested new .yy fields from IDE upgrades risk drift",
+     "fix": "Run round-trip preservation checks on newer GameMaker IDE .yy fixtures so unrecognized fields are guaranteed to survive mutations"
+    }
+   ]
+  }
+ },
+ "GM-03": {
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-way-only"
+     ],
+     "where": "src/gms_helpers/transactions.py",
+     "seen": "Cooperative mkdir locks coordinate concurrent GMS MCP agents cleanly, but coordination with an open GameMaker IDE is one-way best-effort process probing because the IDE does not observe ~/.gms-mcp/locks",
+     "fix": "Tighten IDE conflict detection (e.g. project-specific open check and safer default policy) and document the exact IDE reload boundary"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/agent_locks.py",
+     "seen": "The mkdir lock protocol, dead-owner reclamation and GMS_MCP_BLOCK_WHEN_IDE_OPEN toggle are well specified, but IDE detection relies on best-effort process probing with a short TTL cache",
+     "fix": "Document the IDE-detection TTL/process-probe limitations explicitly alongside lock guarantees and consider project-scoped IDE detection"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "clause": "coexist-silent-clobber",
+     "tags": [
+      "silent-clobber"
+     ],
+     "where": "src/gms_helpers/transactions.py",
+     "seen": "Default IDE mode only warns rather than blocking (GMS_MCP_BLOCK_WHEN_IDE_OPEN=1 is opt-in), and GameMaker IDE ignores ~/.gms-mcp/locks so saving in an open IDE can silently overwrite GMS MCP disk edits",
+     "fix": "Make blocking on open GameMaker IDE the default (with an explicit opt-out) or require explicit confirmation before mutating a project open in the IDE"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/agent_locks.py",
+     "seen": "Cooperative mkdir lock exclusion and stale-owner reclamation passed live verification and transactions roll back failed writes, but warn-only default IDE mode still leaves open-IDE overwrite races possible",
+     "fix": "Default to safe blocking when GameMaker IDE is open and surface clear recovery steps if a conflict occurs"
+    }
+   ]
+  },
+  "Continuity": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "requires-restart"
+     ],
+     "where": "src/gms_helpers/transactions.py",
+     "seen": "Concurrent MCP agents retry locks smoothly, but working alongside an open GameMaker IDE requires either closing/pausing the IDE or manually reloading the project in the IDE after disk edits",
+     "fix": "Streamline the IDE hand-off workflow with clear reload cues and safe default conflict blocking"
+    }
+   ]
+  }
+ },
+ "GM-04": {
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "manual-glue-step"
+     ],
+     "where": "src/gms_mcp/server/tools/live_game.py",
+     "seen": "Snapshot builds, bridge commands and inline screenshots work smoothly on macOS, but Windows/Linux lack isolated snapshot runs, bridge logging requires __mcp_log instead of show_debug_message, and GameMaker IDE requires manual reload after disk edits",
+     "fix": "Add Windows/Linux isolated snapshot support and document or automate a bridge log hook and IDE reload cue"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "documentation/BRIDGE.md",
+     "seen": "BRIDGE.md and tool docstrings clearly list the pre-run checklist (bridge installed, __mcp_bridge in startup room, instanceCreationOrder populated, __mcp_log used), but enforcement relies on agents following the checklist rather than an automatic preflight validator",
+     "fix": "Add an automatic preflight check in gm_game_start/bridge tools that verifies startup room placement and instanceCreationOrder before launch"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-conflict-check"
+     ],
+     "where": "documentation/BRIDGE.md",
+     "seen": "Only one game per project can connect to the bridge at a time (requiring gm_run_stop first) and disk edits do not coordinate live with an open GameMaker IDE",
+     "fix": "Auto-detect or allocate per-session bridge ports for isolated runs and surface active-session conflicts before launch"
+    }
+   ]
+  }
+ },
+ "GM-05": {
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "silent-skip"
+     ],
+     "where": "documentation/CONFIGURATION.md",
+     "seen": "Igor retries, runtime trust warnings and bridge timeouts are structured in docs, but Claude Code's hooks/hooks.json and notify-errors.sh omit gm_snapshot_compile, gm_game_start, gm_test_run and gm_live_reload_start failures",
+     "fix": "Add the four missing tools to hooks/hooks.json and notify-errors.sh and add a test keeping hooks synced with the registered tool list"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "documentation/CONFIGURATION.md",
+     "seen": "Igor retry counts and build concurrency are configurable in .gms-mcp.json with structured error payloads, but developers lose automated error surfacing in Claude Code for snapshot, game-start, test and live-reload failures",
+     "fix": "Register all compile, run, test and live-reload tools in hooks/hooks.json so every failure surfaces consistently"
+    }
+   ]
+  }
+ },
+ "GM-06": {
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/project_config.py",
+     "seen": "project_config.py and CONFIGURATION.md document disabling post_mutation verification via .gms-mcp.json, but default 'smart' mode does not specify an automatic graceful skip when Igor is absent",
+     "fix": "Document and implement an automatic no-runtime fallback for 'smart' post_mutation verification that reports skipped compile checks cleanly"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-safe-mode"
+     ],
+     "where": "src/gms_helpers/project_config.py",
+     "seen": "Default 'smart' post_mutation verification still attempts compile checks on machines without Igor unless the developer manually configures verification.post_mutation to 'off'",
+     "fix": "Auto-detect missing Igor in 'smart' mode and fall back to static validation with a clear notice, or provide a single offline/no-runtime safe mode"
+    }
+   ]
+  }
+ },
+ "CLI-01": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "gms-mcp init generates portable stdio configs for supported clients, but Streamable HTTP setup is not configured by init and requires manual transport and token configuration",
+     "fix": "Add a Streamable HTTP setup mode to gms-mcp init that writes validated transport and token settings"
+    }
+   ]
+  },
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Init covers stdio configs across registered clients, while Streamable HTTP setup stays outside init and bundled Claude plugin hooks only match legacy gm_run and gm_compile",
+     "fix": "Support Streamable HTTP in init and update bundled hooks/hooks.json matchers to cover current snapshot, test and live-game tools"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "clause": "contract-unversioned",
+     "tags": [
+      "unversioned"
+     ],
+     "seen": "Bundled .claude-plugin/plugin.json omits a plugin version and minimum Claude Code compatibility field, and hooks/hooks.json matchers drifted behind current tool names",
+     "fix": "Add version and compatibility metadata to .claude-plugin/plugin.json and verify hooks/hooks.json matchers against registered tool names"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Client config generation merges server entries atomically with backup and validates JSON and TOML, though multi-client TOML merge behavior was only verified statically and not across live client reloads",
+     "fix": "Add round-trip tests merging alongside existing Codex and Cursor user entries and verify reload behavior"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Dry-run previews and atomic backups protect client config files during setup, but init does not detect or warn that bundled hooks/hooks.json matchers are stale",
+     "fix": "Validate bundled hook matchers against current server tool names during setup checks"
+    }
+   ]
+  },
+  "Continuity": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Portable workspace configs make per-project client setup repeatable, but enabling Streamable HTTP still requires manual configuration outside init",
+     "fix": "Expose Streamable HTTP and profile switching through gms-mcp init so teams can reproduce setups in one step"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Setup provides dry-run previews, backups and workspace/global scope choices, though removing generated client entries or toggling Streamable HTTP lacks a dedicated clean disconnect step",
+     "fix": "Add a symmetric uninstall action to client config setup that cleanly strips only the gms-mcp entry"
+    }
+   ]
+  }
+ },
+ "CLI-02": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Client config formats validate cleanly and warn on legacy .codex/mcp.toml, but installing the bundled Claude plugin wires stale hook matchers out of the box",
+     "fix": "Update hooks/hooks.json and add version metadata to .claude-plugin/plugin.json so plugin installation matches current tools"
+    }
+   ]
+  },
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "missing-hook"
+     ],
+     "seen": "PostToolUse and PostToolUseFailure matchers in hooks/hooks.json only match legacy gm_run and gm_compile, missing gm_snapshot_compile, gm_game_start, gm_test_run and gm_live_reload_start",
+     "fix": "Expand hooks/hooks.json matchers to cover gm_snapshot_compile, gm_game_start, gm_test_run and gm_live_reload_start"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "clause": "contract-silent-skip",
+     "tags": [
+      "silent-skip"
+     ],
+     "seen": "hooks/hooks.json PostToolUse and PostToolUseFailure matchers only match legacy gm_run and gm_compile, so failures in gm_snapshot_compile, gm_game_start, gm_test_run and gm_live_reload_start are silently skipped (plugin-and-hooks check failed)",
+     "fix": "Update hooks/hooks.json matchers to cover all current compile, test and live-game tool names"
+    },
+    {
+     "holds": 3,
+     "clause": "contract-unversioned",
+     "tags": [
+      "unversioned"
+     ],
+     "seen": ".claude-plugin/plugin.json lacks an explicit plugin version or minimum Claude Code compatibility field",
+     "fix": "Add a semver version and minimum Claude Code compatibility range to .claude-plugin/plugin.json"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Protocol negotiation and per-client config schemas coexist cleanly across clients, though plugin hook matchers drifted out of step with workspace tool renames",
+     "fix": "Keep hooks/hooks.json tool matchers generated or tested against the registered MCP tool catalog"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Unsupported MCP capabilities degrade cleanly and HTTP auth fails fast, but stale hook matchers in hooks/hooks.json silently drop error notifications for snapshot and live-game tools",
+     "fix": "Align hooks/hooks.json with active compile, test and live-game tool names and verify in CI"
+    }
+   ]
+  },
+  "Continuity": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "slow-dev-loop"
+     ],
+     "seen": "Claude Code sessions using recommended gm_snapshot_compile, gm_test_run, gm_game_start and gm_live_reload_start tools receive no automatic PostToolUse error surfacing",
+     "fix": "Update hooks/hooks.json matchers so all active build, test and live-reload tools surface failures automatically"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "gm_capabilities exposes effective profiles and flags clearly, but .claude-plugin/plugin.json omits a version field so developers cannot see or pin which plugin revision is installed",
+     "fix": "Add an explicit semver version and compatibility range to .claude-plugin/plugin.json"
+    }
+   ]
+  }
+ },
+ "CLI-03": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Config setup merges into existing JSON and TOML files atomically with backups, though Codex TOML edits have not been verified against live client restarts",
+     "fix": "Add integration tests verifying merged TOML and JSON configs survive live Codex and Cursor restarts"
+    }
+   ]
+  },
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Coordination spans config merges, transport isolation and shared ~/.gms-mcp/locks across MCP clients, while session-start.sh only scans up to depth 2 for .yyp files",
+     "fix": "Document or make the .yyp discovery depth configurable and verify live multi-client TOML merges"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Config writers validate JSON and TOML structure and relative workspace paths before writing, though no formal schema governs merged client config or lock owner payloads",
+     "fix": "Publish schema checks for generated client configs and lock owner files"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Cooperative mkdir locks serialize concurrent MCP clients on project mutations and atomic backups protect config files, but TOML merge behavior was not tested live while Codex or Cursor holds or reloads the file",
+     "fix": "Test live concurrent config reloads across Codex and Cursor and guard config file merges against concurrent init runs"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Atomic writes with backups and pre-write validation protect existing configs and session-start.sh exits cleanly when gms-mcp or .yyp is absent, though recovery from partially malformed TOML files was only inspected in code",
+     "fix": "Add negative-case tests for malformed TOML sections during client config merge"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Atomic backups and workspace-relative paths preserve user config ownership, though existing gms server entries lack an explicit field-level diff before replacement",
+     "fix": "Print a clear diff of changed server keys before modifying an existing client config entry"
+    }
+   ]
+  }
+ },
+ "CLI-04": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Session startup detection, progress updates and inline screenshots work without extra wiring, though bundled Claude hook matchers require an update before error hand-off covers current tools",
+     "fix": "Ship updated hooks/hooks.json matchers covering snapshot, test and live-game tools"
+    }
+   ]
+  },
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "missing-hook"
+     ],
+     "seen": "hooks/hooks.json only triggers notify-errors.sh on legacy gm_run and gm_compile, leaving gm_snapshot_compile, gm_test_run, gm_game_start and gm_live_reload_start unhooked",
+     "fix": "Update PostToolUse and PostToolUseFailure matchers in hooks/hooks.json to include all current compile, test, game and live-reload tools"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "clause": "contract-silent-skip",
+     "tags": [
+      "silent-skip"
+     ],
+     "seen": "PostToolUse and PostToolUseFailure matchers in hooks/hooks.json silently skip failures from gm_snapshot_compile, gm_test_run, gm_game_start and gm_live_reload_start",
+     "fix": "Match all current compile, test and live-game tool names in hooks/hooks.json"
+    },
+    {
+     "holds": 3,
+     "tags": [
+      "vague-error"
+     ],
+     "seen": "hooks/notify-errors.sh extracts errors from stdin JSON using regex grep rather than structured JSON parsing, risking clipped or missed failure context",
+     "fix": "Parse the hook JSON payload with python3 or jq to extract structured error fields"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Hook matchers support both plugin and workspace .mcp.json prefixes, but hardcode the server name gms so custom server names miss hook firing",
+     "fix": "Allow custom configured server names or document the gms server-name requirement for Claude hooks"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-crash-attribution"
+     ],
+     "seen": "Compile and runtime failures from gm_snapshot_compile, gm_test_run, gm_game_start and gm_live_reload_start never trigger notify-errors.sh, and grep extraction can clip multi-line errors",
+     "fix": "Hook all current compile, test and live tools and parse structured error payloads in notify-errors.sh"
+    }
+   ]
+  },
+  "Continuity": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "slow-dev-loop"
+     ],
+     "seen": "Developers using recommended snapshot, test and live-game tools in Claude Code lose automatic failure surfacing at the end of failed tool runs",
+     "fix": "Update hooks/hooks.json matchers and verify end-to-end failure surfacing across snapshot and live tools"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Toolset profiles tailor exposed tools cleanly, though Claude hooks lack a dedicated per-project opt-out setting separate from disabling the whole plugin",
+     "fix": "Respect an environment or .gms-mcp.json flag in session-start.sh and notify-errors.sh to let developers mute hooks individually"
+    }
+   ]
+  }
+ },
+ "CLI-05": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Malformed client configs and invalid Streamable HTTP auth fail fast with descriptive errors, though client-side presentation of setup errors was only reviewed in code",
+     "fix": "Add live client error-UX checks for malformed configs and invalid HTTP tokens"
+    }
+   ]
+  },
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Structured MCP tool errors, HTTP 413 and lock-contention errors cross the boundary cleanly, but notify-errors.sh clips multi-line hook errors via regex grep",
+     "fix": "Parse structured JSON error fields in notify-errors.sh and cover all current compile and test tools"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "vague-error"
+     ],
+     "seen": "hooks/notify-errors.sh parses raw hook JSON stdin with heuristic regex grep rather than a JSON parser, which can clip multi-line errors or extract unrelated fragments",
+     "fix": "Replace the grep heuristic in notify-errors.sh with structured JSON parsing that extracts exact error messages and file/line locations"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Lock contention returns structured PROJECT_BUSY with retryable:true across concurrent clients, though multi-client error handling was inspected in code only",
+     "fix": "Exercise concurrent lock-contention error reporting across two live MCP clients"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Refusals on missing Resolve capability and bad HTTP auth keep mutations gated cleanly, while notify-errors.sh hardcodes fixed grep truncation windows",
+     "fix": "Emit full structured error summaries or allow configurable verbosity in notify-errors.sh"
+    }
+   ]
+  }
+ },
+ "CLI-06": {
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Standalone CLI and text-plus-structured dashboard fallbacks preserve core work without MCP clients or MCP Apps, though interactive Resolve flows have no documented non-MCP fallback for basic clients",
+     "fix": "Document and verify non-interactive fallback flags for every Resolve-dependent mutation on clients without input-required support"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Capability negotiation and offline fallback flags are documented clearly in CONFIGURATION.md, but client capability downgrade behavior lacks an automated contract test",
+     "fix": "Add an automated test exercising MCP capability downgrade for clients lacking MCP Apps and Resolve"
+    }
+   ]
+  }
+ },
+ "CLI-07": {
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Scenario verifies CLIENT_SPECS, CODEX_WORKSPACE_CONFIG_RELPATH and 3 generated JSON client configs, but skips generated Codex TOML, VS Code and Streamable HTTP targets",
+     "fix": "Extend the client-configs scenario to generate and parse Codex TOML and VS Code configs alongside JSON clients"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Generated client configs pass internal structural checks, though they are not validated against published per-client config schemas or desktop client loaders",
+     "fix": "Validate generated JSON and TOML outputs against explicit per-client config schemas in the scenario"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Scenario confirms isolated generated configs are valid, but does not test merging into pre-existing multi-server Cursor, Claude or Codex configs",
+     "fix": "Add a merge case with pre-existing unrelated MCP servers to the client-configs scenario"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Scenario verifies happy-path generation in a temporary workspace without exercising recovery when an existing client config file is malformed",
+     "fix": "Add a corrupted-input case to client-configs to verify backups and clear errors"
+    }
+   ]
+  },
+  "Continuity": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Portable generated configs work cleanly across workspaces, though live client startup and reload after config regeneration remain outside the automated scenario",
+     "fix": "Document or automate a smoke check loading a generated workspace config into at least one live MCP client"
+    }
+   ]
+  }
+ },
+ "CLI-08": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "broken-install"
+     ],
+     "seen": "Bundled Claude plugin installs hooks/hooks.json with stale matchers that fail the plugin-and-hooks check for all current snapshot, test and live-game tools",
+     "fix": "Update hooks/hooks.json matchers and add version metadata to .claude-plugin/plugin.json so plugin install works out of the box"
+    }
+   ]
+  },
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "missing-hook"
+     ],
+     "seen": "plugin-and-hooks scenario failed because hooks/hooks.json matches only legacy gm_run and gm_compile and misses gm_snapshot_compile, gm_game_start, gm_test_run and gm_live_reload_start",
+     "fix": "Add gm_snapshot_compile, gm_game_start, gm_test_run and gm_live_reload_start to PostToolUse and PostToolUseFailure matchers in hooks/hooks.json"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "clause": "contract-silent-skip",
+     "tags": [
+      "silent-skip"
+     ],
+     "seen": "hooks/hooks.json silently skips PostToolUse and PostToolUseFailure hand-offs for gm_snapshot_compile, gm_game_start, gm_test_run and gm_live_reload_start (plugin-and-hooks check failed)",
+     "fix": "Update hooks/hooks.json matchers to cover all current compile, test and live-game tools and keep plugin-and-hooks passing in CI"
+    },
+    {
+     "holds": 3,
+     "clause": "contract-unversioned",
+     "tags": [
+      "unversioned"
+     ],
+     "seen": ".claude-plugin/plugin.json has no explicit version or minimum Claude Code compatibility field",
+     "fix": "Declare a semver version and compatibility range in .claude-plugin/plugin.json"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Hook matchers distinguish plugin and workspace prefixes without colliding with other plugins, but assume the server is named gms",
+     "fix": "Support or document non-default server names alongside updating the tool list in hooks/hooks.json"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-crash-attribution"
+     ],
+     "seen": "Failures in gm_snapshot_compile, gm_game_start, gm_test_run and gm_live_reload_start produce zero hook error surfacing in Claude Code (plugin-and-hooks check failed)",
+     "fix": "Match all active compile, test and live-game tools in hooks/hooks.json and parse structured JSON error fields in notify-errors.sh"
+    }
+   ]
+  },
+  "Continuity": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "slow-dev-loop"
+     ],
+     "seen": "Developers running recommended snapshot, test and live-game tools in Claude Code get no automatic error surfacing from the plugin hooks",
+     "fix": "Update hooks/hooks.json matchers so every compile, test and live-reload failure surfaces inline in the loop"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Plugin hooks are transparent local scripts, but .claude-plugin/plugin.json omits a version field and hooks cannot be toggled individually",
+     "fix": "Add version metadata to .claude-plugin/plugin.json and support a per-hook disable flag"
+    }
+   ]
+  }
+ },
+ "CUST-01": {
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-schema"
+     ],
+     "seen": ".gms-mcp.json and ~/.gms-mcp/config.json are documented only in Markdown with a placeholder \"$schema\": \"gms-mcp-config-v1\" string and no published machine-readable JSON Schema",
+     "fix": "Publish versioned JSON Schema files for .gms-mcp.json and ~/.gms-mcp/config.json and validate configs against them"
+    }
+   ]
+  }
+ },
+ "CUST-02": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "clause": "setup-manual-wiring",
+     "tags": [
+      "manual-wiring"
+     ],
+     "seen": "Executable live_reload presets cannot be shared via .gms-mcp.json and there is no guided import or approval command, so each teammate must manually edit ~/.gms-mcp/config.json before first use",
+     "fix": "Add an interactive opt-in preset import command that previews and writes approved live_reload commands into ~/.gms-mcp/config.json"
+    }
+   ]
+  },
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "manual-glue-step"
+     ],
+     "seen": "Project conventions and toolset profiles share cleanly via git, while live-reload companion presets have no export, import or opt-in approval path across teammates",
+     "fix": "Support a reviewable team preset template with an explicit user-approval import step into ~/.gms-mcp/config.json"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "The split between repo .gms-mcp.json and user ~/.gms-mcp/config.json is documented, but no formal schema or preset format exists for shareable companion tool presets",
+     "fix": "Define a documented, schema-backed preset format for reviewable user-config imports"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Layered user and project configs keep machine-specific settings separate from committed conventions, though no diff or conflict check helps teammates reconcile local ~/.gms-mcp/config.json overrides",
+     "fix": "Show effective merged settings and source layer per key in a config inspection command"
+    }
+   ]
+  }
+ },
+ "CUST-03": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Known config keys validate on load and gms-mcp-init can write defaults, but typos in new config files are silently ignored and there is no dedicated reset command",
+     "fix": "Warn on unknown keys during init and load and add a clean config reset command"
+    }
+   ]
+  },
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Validation covers all DEFAULTS types, regexes and untrusted live_reload commands, while unknown-key detection and a dedicated CLI reset command are absent",
+     "fix": "Add unknown-key warnings or rejection and a single CLI reset-to-defaults command"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "clause": "contract-silent-skip",
+     "tags": [
+      "silent-skip"
+     ],
+     "seen": "_checked_config silently passes unknown top-level and nested keys untouched, so typos like liveReload or builds go unnoticed with no warning or error",
+     "fix": "Warn on or reject unknown keys in _checked_config with closest-key suggestions"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Layered validation catches bad types and project-level live_reload commands across files, though mistyped keys in either layer are silently ignored rather than flagged",
+     "fix": "Report unknown keys with their source file during layered config merge"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Invalid types fail clearly, untrusted project commands degrade safely with warnings and deleting .gms-mcp.json restores defaults, though resetting a broken config requires manual file editing or deletion",
+     "fix": "Provide a single CLI config reset command with dry-run and backup support"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Validation errors identify file and key cleanly, but silently ignored unknown keys hide typos and resetting requires manually deleting JSON or re-running gms-mcp-init",
+     "fix": "Add a config validate/show-effective command that flags unknown keys and a dedicated reset command"
+    }
+   ]
+  }
+ },
+ "HOOK-01": {
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "tags": [
+      "no-schema"
+     ],
+     "seen": "BRIDGE.md, CONFIGURATION.md and agent_locks.py clearly document protocols v2-v4 and mkdir locks with examples, but no formal versioned JSON Schema files ship for bridge messages or lock .owner records",
+     "fix": "Publish versioned JSON Schema files for bridge wire messages and lock .owner records alongside BRIDGE.md"
+    }
+   ]
+  },
+  "Continuity": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Open formats let external scripts and games interoperate cleanly, though the bridge checklist requires using __mcp_log() instead of show_debug_message() and stopping any running game first",
+     "fix": "Document or provide a helper wrapper that bridges or mirrors standard debug output where feasible"
+    }
+   ]
+  }
+ },
+ "HOOK-02": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "manual-wiring"
+     ],
+     "seen": "No outbound webhook, NDJSON event stream or post-mutation hook registration exists for external companion tools outside an MCP session, forcing manual filesystem polling setups",
+     "fix": "Add a documented opt-in outbound event sink such as an NDJSON event log or post-mutation hook configurable in user settings"
+    }
+   ]
+  },
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "missing-hook"
+     ],
+     "seen": "MCP subscriptions and TCP bridge LOG streams exist inside active sessions, but external companion tools have no outbound webhook, NDJSON event log or post-mutation hook and must poll the filesystem",
+     "fix": "Emit structured mutation, build and game lifecycle events to a documented opt-in outbound event stream or hook"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 2,
+     "tags": [
+      "undocumented"
+     ],
+     "seen": "No documented event schema, versioned payload or hook contract exists for external companion tools to observe mutations or build lifecycle events",
+     "fix": "Publish a versioned outbound event schema such as NDJSON lifecycle records for mutation, build and runtime events"
+    }
+   ]
+  },
+  "Coexistence": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-conflict-check"
+     ],
+     "seen": "Because GMS MCP emits no outbound mutation or build-lifecycle events to companion tools, external watchers must poll the filesystem independently and cannot reactively coordinate around active edits or builds",
+     "fix": "Emit start and completion lifecycle events so companion watchers can pause or sync cleanly around GMS MCP mutations and builds"
+    }
+   ]
+  },
+  "Control": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "opaque-changes"
+     ],
+     "seen": "Outside an active MCP client session, GMS MCP provides no structured outbound event log or configurable notification stream showing what mutations or builds occurred",
+     "fix": "Provide an opt-in, scoped outbound event log or hook with explicit event filtering in user config"
+    }
+   ]
+  }
+ },
+ "HOOK-03": {
+  "Setup": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Bridge handshake, preview_id and host_id guards work automatically, while Streamable HTTP bearer token validation requires manual token provisioning",
+     "fix": "Add guided bearer-token generation and validation in gms-mcp init for Streamable HTTP"
+    }
+   ]
+  },
+  "Contract": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "tags": [
+      "no-schema"
+     ],
+     "seen": "Inbound guards enforce protocol versions, limits and structured error codes consistently, though no formal JSON Schema publishes the inbound request and error payloads",
+     "fix": "Publish formal schemas and automated negative-case checks for inbound bridge and Streamable HTTP guards"
+    }
+   ]
+  },
+  "Resilience": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "preview_id enforcement passed in bridge-lifecycle, while TCP bridge HELLO timeout/size guards and Streamable HTTP 413 and Host/Origin rejections were only reviewed in code and docs",
+     "fix": "Add live negative-case tests exercising bridge HELLO/protocol/size rejections and Streamable HTTP auth and 413 checks"
+    }
+   ]
+  },
+  "Continuity": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Structured error codes and preview_id checks give predictable inbound feedback, though live end-to-end inbound validation for TCP bridge and Streamable HTTP was not automated alongside bridge-lifecycle",
+     "fix": "Include automated end-to-end HTTP and TCP bridge inbound validation probes in integration_checks.py"
+    }
+   ]
+  }
+ },
+ "HOOK-04": {
+  "Reach": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Scenario verifies install, status and previewed uninstall cleanly on a synthetic project, but does not launch YoYo Runner to test live TCP bridge traffic",
+     "fix": "Add an optional live YoYo Runner smoke test verifying HELLO, CMD/RSP and LOG traffic after bridge installation"
+    }
+   ]
+  },
+  "Continuity": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "seen": "Asset install, status and previewed uninstall run cleanly and reversibly, though the live scenario does not verify the full compile-and-connect loop with YoYo Runner",
+     "fix": "Extend the scenario where Igor and YoYo Runner are available to verify a live bridge connection after install"
+    }
+   ]
+  }
+ }
+}

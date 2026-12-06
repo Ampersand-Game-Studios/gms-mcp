@@ -1,0 +1,70 @@
+{
+  "audience": "GameMaker developers and coding agents running GMS MCP alongside GMS Fire, GameMaker IDE and MCP clients",
+  "provisional": true,
+  "surfaces": [
+    {
+      "type": "companion",
+      "label": "GMS Fire",
+      "code": "FIRE",
+      "target": "GMS Fire live-reload host and CLI driven via ~/.gms-mcp/config.json live_reload and gm_live_reload_*"
+    },
+    {
+      "type": "companion",
+      "label": "GameMaker IDE and Igor",
+      "code": "GM",
+      "target": "GameMaker Studio IDE concurrent-edit detection, Igor compiler, YoYo Runner and prefabs library"
+    },
+    {
+      "type": "companion",
+      "label": "MCP clients and Claude plugin",
+      "code": "CLI",
+      "target": "Cursor, Codex, Claude Code (.claude-plugin, hooks/hooks.json), VS Code and Antigravity via gms-mcp init and stdio or Streamable HTTP"
+    },
+    "customise",
+    "hooks"
+  ],
+  "scenarios": [
+    {
+      "name": "GMS Fire live-reload contract and config check",
+      "goal": "Reject untrusted project-level live_reload commands and verify documented GMS Fire CLI invocation matches GMS Fire's real subcommand grammar.",
+      "surfaces": ["GMS Fire"],
+      "check": {"run": "python3 docs/design/integration_checks.py live-reload-seam", "timeout": 20}
+    },
+    {
+      "name": "Bridge install, status and previewed uninstall",
+      "goal": "Install __mcp_bridge into a GameMaker project, confirm installed status, preview removal and cleanly uninstall with no remnants.",
+      "surfaces": ["Open hooks and formats"],
+      "check": {"run": "python3 docs/design/integration_checks.py bridge-lifecycle", "timeout": 20}
+    },
+    {
+      "name": "Multi-client MCP config generation",
+      "goal": "Verify client registry targets and generate valid portable MCP config files for Cursor, Claude Code and Antigravity.",
+      "surfaces": ["MCP clients and Claude plugin"],
+      "check": {"run": "python3 docs/design/integration_checks.py client-configs", "timeout": 20}
+    },
+    {
+      "name": "Claude plugin hooks cover snapshot and live tools",
+      "goal": "Confirm .claude-plugin/plugin.json and hooks/hooks.json surface failures from current snapshot, test and live-game tools rather than only legacy gm_run/gm_compile.",
+      "surfaces": ["MCP clients and Claude plugin"],
+      "check": {"run": "python3 docs/design/integration_checks.py plugin-and-hooks", "timeout": 20}
+    }
+  ],
+  "live": [
+    {
+      "name": "Cooperative mkdir lock exclusion and release",
+      "run": "python3 docs/design/integration_checks.py cooperative-locks",
+      "timeout": 20
+    }
+  ],
+  "measures": ["Setup", "Reach", "Contract", "Coexistence", "Resilience", "Continuity", "Control"],
+  "by_mode": {
+    "Setup": ["Setup", "Contract", "Control"],
+    "Contract": ["Contract", "Coexistence"],
+    "Sync": ["Reach", "Contract", "Coexistence", "Resilience", "Continuity"],
+    "Authoring": ["Setup", "Reach", "Contract", "Continuity"],
+    "Management": ["Setup", "Coexistence", "Resilience", "Continuity", "Control"],
+    "Resilience": ["Contract", "Resilience", "Control"],
+    "Scenario": ["Setup", "Reach", "Coexistence", "Resilience", "Continuity"]
+  },
+  "ignore": [".venv/**", "build/**", "dist/**", ".gmcache/**", ".gms_mcp/**", "gamemaker/**", "services/telemetry/node_modules/**"]
+}

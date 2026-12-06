@@ -1,0 +1,14 @@
+[
+  {
+    "title": "Integration surfaces and live checks",
+    "lede": "Checked on GMS MCP dev@1147821 (with uncommitted edits reviewed as-is). Live checks ran in temporary directories.",
+    "columns": ["Surface", "Status", "Live evidence"],
+    "rows": [
+      ["GMS Fire", "Contract broken", "FAIL: CONFIGURATION.md puts --project before fire subcommand (4 commands); only start/stop/status wrapped; no lock sharing"],
+      ["GameMaker IDE and Igor", "Solid on macOS VM", "OK: cooperative mkdir lock exclusion verified; IDE detection warns by default; Windows/Linux isolated runs unsupported"],
+      ["MCP clients and Claude plugin", "Mixed", "OK: 9 clients in registry, 3 configs generated; FAIL: hooks/hooks.json misses gm_snapshot_compile, gm_game_start, gm_test_run, gm_live_reload_start"],
+      ["Customisation", "Strong", "Three-layer config merge with type validation; unknown keys ignored silently; no preset import for live_reload"],
+      ["Open hooks and formats", "Strong bridge, no outbound events", "OK: __mcp_bridge install -> status -> previewed uninstall clean; no outbound event stream for external companions"]
+    ]
+  }
+]

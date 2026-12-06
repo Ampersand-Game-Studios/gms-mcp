@@ -1,0 +1,236 @@
+{
+ "SHARE-01": {
+  "Setup": [
+   "manual-wiring"
+  ],
+  "Contract": [
+   "undocumented"
+  ]
+ },
+ "SHARE-02": {
+  "Contract": [
+   "no-schema",
+   "silent-skip"
+  ],
+  "Coexistence": [
+   "no-file-lock"
+  ]
+ },
+ "SHARE-03": {
+  "Control": [
+   "no-safe-mode"
+  ]
+ },
+ "SHARE-04": {
+  "Contract": [
+   "unversioned",
+   "undocumented"
+  ],
+  "Coexistence": [
+   "no-conflict-check"
+  ]
+ },
+ "FIRE-01": {
+  "Setup": [
+   "manual-wiring",
+   "broken-install"
+  ],
+  "Contract": [
+   "unversioned",
+   "private-internals"
+  ]
+ },
+ "FIRE-02": {
+  "Contract": [
+   "no-schema",
+   "unversioned"
+  ],
+  "Coexistence": [
+   "no-conflict-check"
+  ]
+ },
+ "FIRE-03": {
+  "Reach": [
+   "missing-hook"
+  ],
+  "Contract": [
+   "undocumented"
+  ],
+  "Coexistence": [
+   "no-file-lock"
+  ]
+ },
+ "FIRE-04": {
+  "Reach": [
+   "manual-glue-step"
+  ],
+  "Contract": [
+   "unversioned"
+  ],
+  "Coexistence": [
+   "no-conflict-check"
+  ]
+ },
+ "FIRE-05": {
+  "Contract": [
+   "vague-error"
+  ]
+ },
+ "FIRE-06": {
+  "Contract": [
+   "vague-error"
+  ]
+ },
+ "FIRE-07": {
+  "Setup": [
+   "manual-wiring",
+   "broken-install"
+  ],
+  "Reach": [
+   "manual-glue-step"
+  ],
+  "Coexistence": [
+   "no-conflict-check"
+  ],
+  "Resilience": [
+   "no-fallback"
+  ],
+  "Continuity": [
+   "slow-dev-loop"
+  ]
+ },
+ "GM-02": {
+  "Contract": [
+   "no-schema"
+  ]
+ },
+ "GM-03": {
+  "Reach": [
+   "one-way-only"
+  ],
+  "Coexistence": [
+   "silent-clobber"
+  ],
+  "Continuity": [
+   "requires-restart"
+  ]
+ },
+ "GM-04": {
+  "Reach": [
+   "manual-glue-step"
+  ],
+  "Coexistence": [
+   "no-conflict-check"
+  ]
+ },
+ "GM-05": {
+  "Contract": [
+   "silent-skip"
+  ]
+ },
+ "GM-06": {
+  "Control": [
+   "no-safe-mode"
+  ]
+ },
+ "CLI-01": {
+  "Contract": [
+   "unversioned"
+  ]
+ },
+ "CLI-02": {
+  "Reach": [
+   "missing-hook"
+  ],
+  "Contract": [
+   "silent-skip",
+   "unversioned"
+  ],
+  "Continuity": [
+   "slow-dev-loop"
+  ]
+ },
+ "CLI-04": {
+  "Reach": [
+   "missing-hook"
+  ],
+  "Contract": [
+   "silent-skip",
+   "vague-error"
+  ],
+  "Resilience": [
+   "no-crash-attribution"
+  ],
+  "Continuity": [
+   "slow-dev-loop"
+  ]
+ },
+ "CLI-05": {
+  "Contract": [
+   "vague-error"
+  ]
+ },
+ "CLI-08": {
+  "Setup": [
+   "broken-install"
+  ],
+  "Reach": [
+   "missing-hook"
+  ],
+  "Contract": [
+   "silent-skip",
+   "unversioned"
+  ],
+  "Resilience": [
+   "no-crash-attribution"
+  ],
+  "Continuity": [
+   "slow-dev-loop"
+  ]
+ },
+ "CUST-01": {
+  "Contract": [
+   "no-schema"
+  ]
+ },
+ "CUST-02": {
+  "Setup": [
+   "manual-wiring"
+  ],
+  "Reach": [
+   "manual-glue-step"
+  ]
+ },
+ "CUST-03": {
+  "Contract": [
+   "silent-skip"
+  ]
+ },
+ "HOOK-01": {
+  "Contract": [
+   "no-schema"
+  ]
+ },
+ "HOOK-02": {
+  "Setup": [
+   "manual-wiring"
+  ],
+  "Reach": [
+   "missing-hook"
+  ],
+  "Contract": [
+   "undocumented"
+  ],
+  "Coexistence": [
+   "no-conflict-check"
+  ],
+  "Control": [
+   "opaque-changes"
+  ]
+ },
+ "HOOK-03": {
+  "Contract": [
+   "no-schema"
+  ]
+ }
+}
