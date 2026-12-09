@@ -159,6 +159,20 @@ def bridge_launch_environment(environment: dict[str, str]):
         _BRIDGE_LAUNCH_ENVIRONMENT.reset(reset_handle)
 
 
+def _write_run_meta(run_dir: Path, *, label: str, run_id: str | None, pid: int | None = None) -> None:
+    """Persist run_id -> label metadata beside run.log so gm_run_log can resolve a run_id."""
+    if not run_id:
+        return
+    run_dir.mkdir(parents=True, exist_ok=True)
+    meta_path = run_dir / "run_meta.json"
+    if meta_path.is_symlink():
+        return
+    payload: dict[str, Any] = {"label": label, "run_id": run_id}
+    if pid is not None:
+        payload["pid"] = pid
+    meta_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
 def _launch_game(runner: Path, staging: Path, game_file: Path, run_dir: Path, environment: dict[str, str]):
     """Launch with explicit session credentials, removing any inherited bridge settings."""
     env = {
@@ -332,6 +346,7 @@ def _start(
             macos_runner_starts={str(process.pid): identity.started} if identity else {},
         )
         session.run_id = persisted.run_id
+        _write_run_meta(run_dir, label=session.label, run_id=session.run_id, pid=process.pid)
     except BaseException:
         snapshot_build.stop_process(process)
         _cleanup(session)
@@ -356,6 +371,7 @@ def _start(
     public["endpoint"] = bridge.hello
     public["running"] = session.alive
     if not session.alive:
+        public["exit_code"] = session.process.poll()
         public["ok"] = False
         public["status"] = "GAME_EXITED"
         public["message"] = (
@@ -608,6 +624,7 @@ def _archive_persisted(project_root: str | Path, persisted: Any) -> None:
     save_dir, staging, log, work = _persisted_paths(project_root, persisted)
     run_dir = snapshot_build.runs_directory(project_root, persisted.runtime_label or "run")
     run_dir.mkdir(parents=True, exist_ok=True)
+    _write_run_meta(run_dir, label=persisted.runtime_label or "run", run_id=persisted.run_id, pid=persisted.pid)
     if log is not None and log.is_file():
         destination = run_dir / "run.log"
         if destination.is_symlink():
@@ -662,6 +679,7 @@ def _cleanup(session: LiveSession) -> list[Path]:
         shots: list[Path] = []
         try:
             session.run_dir.mkdir(parents=True, exist_ok=True)
+            _write_run_meta(session.run_dir, label=session.label, run_id=session.run_id, pid=session.process.pid)
             if session.debug_log.is_symlink() or (session.run_dir / "run.log").is_symlink():
                 raise LiveSessionError("Refusing to archive a run-log symlink.")
             if session.debug_log.is_file():

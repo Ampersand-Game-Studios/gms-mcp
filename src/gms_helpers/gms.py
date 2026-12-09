@@ -5,10 +5,13 @@ Unified interface for all GameMaker development tools.
 """
 
 import argparse
+import contextlib
+import io
 import os
 import platform
 import sys
 import time
+from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 
 from gms_mcp.star_cta import HELP_EPILOG
@@ -24,6 +27,12 @@ from gms_mcp.telemetry import (
 )
 
 # Import utilities for directory validation
+from .cli_output import (
+    CLI_JSON_SCHEMA_VERSION,
+    build_cli_exception_envelope,
+    build_cli_json_envelope,
+    emit_cli_json,
+)
 from .utils import find_yyp, resolve_project_directory
 from .exceptions import GMSError
 from .operation_policy import (
@@ -59,6 +68,7 @@ Examples:
   gms workflow duplicate scripts/old.yy new_script
   gms room layer add r_level background my_bg
   gms maintenance auto --fix --verbose
+  gms --json room instances list r_level   # Stable JSON output (schema v1.0)
   gms run start --output-location temp     # Use IDE-style temp directory (default)
   gms run start --output-location project  # Use classic output folder in project
 
@@ -78,6 +88,12 @@ Examples:
         choices=["inherit", "on", "off"],
         default="inherit",
         help="Telemetry override for this run (default: inherit)",
+    )
+    parser.add_argument(
+        "--json",
+        dest="json_output",
+        action="store_true",
+        help=f"Emit stable machine-readable JSON output (schema v{CLI_JSON_SCHEMA_VERSION})",
     )
 
     # Create subcommand parsers
@@ -1282,7 +1298,7 @@ def _promote_global_options(argv: list[str]) -> list[str]:
             break
         option = token.split("=", 1)[0]
         action = current._option_string_actions.get(option)
-        if option in {"--project-root", "--telemetry"}:
+        if option in {"--project-root", "--telemetry", "--json"}:
             action = parser._option_string_actions[option]
         count = 1
         if action is not None and "=" not in token:
@@ -1291,7 +1307,7 @@ def _promote_global_options(argv: list[str]) -> list[str]:
             elif isinstance(action.nargs, int):
                 count += action.nargs
         tokens = argv[index : index + count]
-        if option in {"--project-root", "--telemetry"}:
+        if option in {"--project-root", "--telemetry", "--json"}:
             global_tokens.extend(tokens)
         else:
             remainder.extend(tokens)
@@ -1304,8 +1320,75 @@ def _promote_global_options(argv: list[str]) -> list[str]:
     return global_tokens + remainder
 
 
+def _first_command_token(argv: list[str]) -> str | None:
+    index = 0
+    while index < len(argv):
+        token = argv[index]
+        if token == "--":
+            return argv[index + 1] if index + 1 < len(argv) else None
+        if token == "--json":
+            index += 1
+            continue
+        if token in {"--project-root", "--telemetry"}:
+            index += 2
+            continue
+        if token.startswith("--project-root=") or token.startswith("--telemetry="):
+            index += 1
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        return token
+    return None
+
+
 def _is_non_project_command(argv: list[str]) -> bool:
-    return len(argv) > 0 and argv[0] in _NON_PROJECT_CATEGORIES
+    first = _first_command_token(argv)
+    return first is not None and first in _NON_PROJECT_CATEGORIES
+
+
+def _installed_package_version() -> str:
+    try:
+        return package_version("gms-mcp")
+    except PackageNotFoundError:
+        return "unknown"
+
+
+def _parse_args_with_json_support(
+    parser: argparse.ArgumentParser, argv: list[str], *, json_output: bool
+) -> argparse.Namespace | None:
+    if not json_output:
+        return parser.parse_args(argv)
+    err_buf = io.StringIO()
+    out_buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+            return parser.parse_args(argv)
+    except SystemExit as exc:
+        code = int(getattr(exc, "code", 1) or 0)
+        stderr_text = err_buf.getvalue().strip()
+        stdout_text = out_buf.getvalue().strip()
+        message = stderr_text.splitlines()[-1] if stderr_text else "Invalid CLI arguments"
+        envelope = build_cli_json_envelope(
+            command="cli",
+            ok=(code == 0),
+            exit_code=code,
+            message=message,
+            error=(
+                None
+                if code == 0
+                else {
+                    "code": "invalid_arguments",
+                    "type": "argument_error",
+                    "message": message,
+                    "details": {"argv": argv},
+                }
+            ),
+            stdout=stdout_text,
+            stderr=stderr_text,
+        )
+        emit_cli_json(envelope)
+        return None
 
 
 def _cli_command_name(args: argparse.Namespace) -> str:
@@ -1446,10 +1529,35 @@ def main():
     argv = _promote_global_options(sys.argv[1:])
     parser = create_parser()
     telemetry_override = extract_cli_override(argv)
+    json_output = "--json" in argv
 
     # Allow help/version from any directory without requiring project discovery.
     if any(a in ("-h", "--help", "--version") for a in argv):
         start = time.monotonic()
+        if "--version" in argv and json_output and not any(a in ("-h", "--help") for a in argv):
+            pkg_version = _installed_package_version()
+            emit_cli_json(
+                build_cli_json_envelope(
+                    command="version",
+                    ok=True,
+                    exit_code=0,
+                    message="GMS Tools 2.0",
+                    result={
+                        "version": "GMS Tools 2.0",
+                        "package_version": pkg_version,
+                        "schema_version": CLI_JSON_SCHEMA_VERSION,
+                    },
+                )
+            )
+            duration_ms = int((time.monotonic() - start) * 1000)
+            _queue_cli_event(
+                telemetry_override=telemetry_override,
+                tool_name="version",
+                tool_family="meta",
+                result="ok",
+                duration_ms=duration_ms,
+            )
+            return True
         try:
             parser.parse_args(argv)
             duration_ms = int((time.monotonic() - start) * 1000)
@@ -1475,29 +1583,50 @@ def main():
             )
             return int(getattr(e, "code", 1) or 0) == 0
 
-    # Skills commands don't require a GameMaker project
+    # Skills and telemetry commands don't require a GameMaker project
     if _is_non_project_command(argv):
-        args = parser.parse_args(argv)
+        args = _parse_args_with_json_support(parser, argv, json_output=json_output)
+        if args is None:
+            return False
+        json_output = bool(getattr(args, "json_output", json_output))
         start = time.monotonic()
         tool_name = _cli_command_name(args)
         tool_family = _cli_tool_family(args)
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
         try:
-            result = _execute_project_command(args)
+            if json_output:
+                with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                    result = _execute_project_command(args)
+            else:
+                result = _execute_project_command(args)
             duration_ms = int((time.monotonic() - start) * 1000)
+            ok = operation_succeeded(result)
+            if json_output:
+                emit_cli_json(
+                    build_cli_json_envelope(
+                        command=tool_name,
+                        result=result,
+                        ok=ok,
+                        stdout=out_buf.getvalue(),
+                        stderr=err_buf.getvalue(),
+                    )
+                )
             if getattr(args, "category", None) != "telemetry":
                 _queue_cli_event(
                     telemetry_override=telemetry_override,
                     tool_name=tool_name,
                     tool_family=tool_family,
-                    result="ok" if operation_succeeded(result) else "error",
+                    result="ok" if ok else "error",
                     duration_ms=duration_ms,
                     arguments=args,
                 )
-                _maybe_prompt_after_cli(
-                    telemetry_override=telemetry_override,
-                    allow_prompt=operation_succeeded(result) and not is_write_free_operation(tool_name, args),
-                )
-            return operation_succeeded(result)
+                if not json_output:
+                    _maybe_prompt_after_cli(
+                        telemetry_override=telemetry_override,
+                        allow_prompt=ok and not is_write_free_operation(tool_name, args),
+                    )
+            return ok
         except Exception as e:
             duration_ms = int((time.monotonic() - start) * 1000)
             _queue_cli_event(
@@ -1509,17 +1638,36 @@ def main():
                 duration_ms=duration_ms,
                 arguments=args,
             )
-            print(f"[ERROR] {e}")
+            if json_output:
+                emit_cli_json(
+                    build_cli_exception_envelope(
+                        command=tool_name,
+                        exc=e,
+                        stdout=out_buf.getvalue(),
+                        stderr=err_buf.getvalue(),
+                    )
+                )
+            else:
+                print(f"[ERROR] {e}")
             return False
 
-    args = parser.parse_args(argv)
+    args = _parse_args_with_json_support(parser, argv, json_output=json_output)
+    if args is None:
+        return False
+    json_output = bool(getattr(args, "json_output", json_output))
+    tool_name = _cli_command_name(args)
+    tool_family = _cli_tool_family(args)
+
     try:
         project_dir = resolve_project_directory(args.project_root).resolve()
         approved = os.environ.get("GMS_MCP_APPROVED_PROJECT_ROOT")
         if approved is not None and project_dir != Path(approved).resolve():
             raise ValueError("Resolved project directory differs from GMS_MCP_APPROVED_PROJECT_ROOT")
     except Exception as e:
-        print(f"[ERROR] {e}")
+        if json_output:
+            emit_cli_json(build_cli_exception_envelope(command=tool_name, exc=e))
+        else:
+            print(f"[ERROR] {e}")
         return False
 
     # Run the CLI from the resolved directory so all helper modules can keep using relative paths.
@@ -1531,22 +1679,39 @@ def main():
         try:
             find_yyp(project_dir)
         except GMSError as e:
-            print(f"[ERROR] {e.message}")
+            if json_output:
+                emit_cli_json(build_cli_exception_envelope(command=tool_name, exc=e))
+            else:
+                print(f"[ERROR] {e.message}")
             raise
 
         # Normalize project_root after chdir so downstream handlers resolve correctly.
         # (If the user passed --project-root gamemaker from repo root, leaving it as-is would resolve to gamemaker/gamemaker)
         args.project_root = "."
         telemetry_override = getattr(args, "telemetry", telemetry_override)
-        tool_name = _cli_command_name(args)
-        tool_family = _cli_tool_family(args)
         start = time.monotonic()
+        out_buf = io.StringIO()
+        err_buf = io.StringIO()
 
         # Route to appropriate handler
         try:
-            result = _execute_project_command(args)
+            if json_output:
+                with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                    result = _execute_project_command(args)
+            else:
+                result = _execute_project_command(args)
             duration_ms = int((time.monotonic() - start) * 1000)
             ok = operation_succeeded(result)
+            if json_output:
+                emit_cli_json(
+                    build_cli_json_envelope(
+                        command=tool_name,
+                        result=result,
+                        ok=ok,
+                        stdout=out_buf.getvalue(),
+                        stderr=err_buf.getvalue(),
+                    )
+                )
             _queue_cli_event(
                 telemetry_override=telemetry_override,
                 tool_name=tool_name,
@@ -1555,12 +1720,13 @@ def main():
                 duration_ms=duration_ms,
                 arguments=args,
             )
-            _maybe_prompt_after_cli(
-                telemetry_override=telemetry_override,
-                allow_prompt=ok
-                and getattr(args, "category", None) != "telemetry"
-                and not is_write_free_operation(tool_name, args),
-            )
+            if not json_output:
+                _maybe_prompt_after_cli(
+                    telemetry_override=telemetry_override,
+                    allow_prompt=ok
+                    and getattr(args, "category", None) != "telemetry"
+                    and not is_write_free_operation(tool_name, args),
+                )
             return ok
         except GMSError as e:
             duration_ms = int((time.monotonic() - start) * 1000)
@@ -1573,9 +1739,19 @@ def main():
                 duration_ms=duration_ms,
                 arguments=args,
             )
-            print(f"[ERROR] {e.message}")
+            if json_output:
+                emit_cli_json(
+                    build_cli_exception_envelope(
+                        command=tool_name,
+                        exc=e,
+                        stdout=out_buf.getvalue(),
+                        stderr=err_buf.getvalue(),
+                    )
+                )
+            else:
+                print(f"[ERROR] {e.message}")
             raise
-        except KeyboardInterrupt:
+        except KeyboardInterrupt as e:
             duration_ms = int((time.monotonic() - start) * 1000)
             _queue_cli_event(
                 telemetry_override=telemetry_override,
@@ -1586,7 +1762,17 @@ def main():
                 duration_ms=duration_ms,
                 arguments=args,
             )
-            print("\n[WARN]  Operation cancelled by user")
+            if json_output:
+                emit_cli_json(
+                    build_cli_exception_envelope(
+                        command=tool_name,
+                        exc=e,
+                        stdout=out_buf.getvalue(),
+                        stderr=err_buf.getvalue(),
+                    )
+                )
+            else:
+                print("\n[WARN]  Operation cancelled by user")
             return False
         except Exception as e:
             duration_ms = int((time.monotonic() - start) * 1000)
@@ -1599,10 +1785,20 @@ def main():
                 duration_ms=duration_ms,
                 arguments=args,
             )
-            print(f"[ERROR] Unexpected error: {e}")
-            import traceback
+            if json_output:
+                emit_cli_json(
+                    build_cli_exception_envelope(
+                        command=tool_name,
+                        exc=e,
+                        stdout=out_buf.getvalue(),
+                        stderr=err_buf.getvalue(),
+                    )
+                )
+            else:
+                print(f"[ERROR] Unexpected error: {e}")
+                import traceback
 
-            traceback.print_exc()
+                traceback.print_exc()
             return False
     finally:
         os.chdir(previous_cwd)
