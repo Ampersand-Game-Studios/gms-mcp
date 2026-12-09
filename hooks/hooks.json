@@ -18,7 +18,7 @@
     ],
     "PostToolUse": [
       {
-        "matcher": "^mcp__(plugin_gms-mcp_)?gms__(gm_run|gm_compile)$",
+        "matcher": "^mcp__(plugin_gms-mcp_)?gms__(gm_run|gm_compile|gm_snapshot_compile|gm_test_run|gm_build_status|gm_game_start)$",
         "hooks": [
           {
             "type": "command",
@@ -33,7 +33,7 @@
     ],
     "PostToolUseFailure": [
       {
-        "matcher": "^mcp__(plugin_gms-mcp_)?gms__(gm_run|gm_compile)$",
+        "matcher": "^mcp__(plugin_gms-mcp_)?gms__(gm_run|gm_compile|gm_snapshot_compile|gm_test_run|gm_build_status|gm_game_start)$",
         "hooks": [
           {
             "type": "command",
