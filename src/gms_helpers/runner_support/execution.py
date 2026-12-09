@@ -31,7 +31,26 @@ class RunnerExecutionMixin:
         runtime_type = ensure_igor_supported_runtime_type(runtime_type)
         if platform_target == "macOS":
             self.find_project_file()
-            from .. import live_session
+            from .. import live_session, snapshot_build
+            from ..runner_output import is_runner_line
+
+            def _record_macos_run_output(
+                run_label: str, run_id: Optional[str], fallback_lines: Optional[list[str]] = None
+            ) -> list[str]:
+                run_dir = snapshot_build.runs_directory(self.project_root, run_label)
+                run_log_path = run_dir / "run.log"
+                lines: list[str] = []
+                if run_log_path.is_file():
+                    lines = snapshot_build.tail_lines(run_log_path, 200, omit=is_runner_line)
+                    self.last_run_log = snapshot_build._relative(self.project_root, run_log_path)
+                elif fallback_lines:
+                    lines = [str(line) for line in fallback_lines]
+                self.last_run_id = run_id
+                self.last_run_label = run_label
+                self.last_run_output = lines
+                for line in lines:
+                    print(line)
+                return lines
 
             try:
                 result = live_session.start(
@@ -41,29 +60,57 @@ class RunnerExecutionMixin:
                     runtime_version=self.runtime_version,
                     connect_timeout_seconds=0.5,
                 )
+                run_label = str(result.get("label") or "run")
+                run_id = result.get("run_id")
                 if not result.get("running"):
+                    if not background and result.get("status") == "GAME_EXITED":
+                        lines = _record_macos_run_output(
+                            run_label,
+                            run_id,
+                            fallback_lines=result.get("log_tail") if isinstance(result.get("log_tail"), list) else None,
+                        )
+                        exit_code = result.get("exit_code")
+                        if exit_code == 0:
+                            return True
+                        detail = (
+                            f"Game exited with code {exit_code}."
+                            if exit_code is not None
+                            else result.get("message", "Game exited during start-up.")
+                        )
+                        if lines:
+                            detail = f"{detail} Last log line: {lines[-1]}"
+                        self._remember_failure(detail)
+                        return False
                     self._remember_failure(result.get("message", "Game did not start"))
                     return result if background else False
                 managed = live_session.get_session(self.project_root)
                 if managed is None or managed.run_id != result.get("run_id"):
                     raise live_session.LiveSessionError("The owned game session ended before it could be returned.")
                 self.game_process = managed.process
+                managed_label = str(getattr(managed, "label", None) or run_label)
                 if background:
                     persisted = self._session_manager.get_current_session()
                     if persisted is None or persisted.run_id != managed.run_id:
                         raise live_session.LiveSessionError("The owned game session exited during startup.")
+                    self.last_run_id = persisted.run_id
+                    self.last_run_label = managed_label
                     return {
                         **result,
                         "ok": True,
                         "background": True,
+                        "label": managed_label,
                         "run_id": persisted.run_id,
                         "exe_path": persisted.exe_path,
                     }
                 managed.process.wait()
+                exit_code = managed.process.returncode
                 # Natural-exit cleanup may already have released this project's
                 # lease and allowed a replacement session. Clean only our handle.
                 live_session._cleanup(managed)
-                return managed.process.returncode == 0
+                _record_macos_run_output(managed_label, managed.run_id)
+                if exit_code != 0:
+                    self._remember_failure(f"Game exited with code {exit_code}")
+                return exit_code == 0
             except Exception as exc:
                 self._remember_failure(str(exc))
                 return {"ok": False, "background": True, "message": str(exc)} if background else False

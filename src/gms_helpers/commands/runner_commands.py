@@ -120,8 +120,24 @@ def handle_runner_run(args) -> Union[RunnerResult, Dict[str, Any]]:
         result = runner.run_project_direct(platform, runtime, background, output_location)
 
         if isinstance(result, bool):
+            run_data: Dict[str, Any] = {}
+            if getattr(runner, "last_run_id", None):
+                run_data["run_id"] = runner.last_run_id
+            if getattr(runner, "last_run_label", None):
+                run_data["label"] = runner.last_run_label
+            if getattr(runner, "last_run_log", None):
+                run_data["run_log"] = runner.last_run_log
+            last_output = getattr(runner, "last_run_output", None)
+            if isinstance(last_output, list):
+                run_data["log_tail"] = list(last_output)
             if result:
-                return RunnerResult(success=True, message="Game run completed successfully", exit_code=0)
+                return RunnerResult(
+                    success=True,
+                    message="Game run completed successfully",
+                    exit_code=0,
+                    output_path=runner.last_run_log,
+                    data=run_data,
+                )
             return RunnerResult(
                 success=False,
                 message=runner.last_failure_message or "Game run failed",
@@ -132,6 +148,8 @@ def handle_runner_run(args) -> Union[RunnerResult, Dict[str, Any]]:
                     details={"platform": platform, "runtime": runtime, "background": background},
                 ),
                 exit_code=1,
+                output_path=runner.last_run_log,
+                data=run_data,
             )
         if isinstance(result, dict):
             return _normalize_runner_dict(result, operation="run")

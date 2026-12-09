@@ -97,7 +97,7 @@ def register(mcp: Any, ContextType: Any, *, read_only: bool = False) -> None:
 
     @mcp.tool()
     def gm_run_log(
-        label: str = "test",
+        label: str = "",
         which: str = "run",
         lines: int = 200,
         pattern: str = "",
@@ -105,18 +105,21 @@ def register(mcp: Any, ContextType: Any, *, read_only: bool = False) -> None:
         ctx: Context | None = None,
     ) -> Dict[str, Any]:
         """
-        Read the log of an earlier gm_test_run or gm_snapshot_compile.
+        Read the log of an earlier gm_run, gm_game_start, gm_test_run, or gm_snapshot_compile.
 
+        label can be a run label ("run", "live", "test", "compile"), a run_id returned by gm_run,
+        or omitted/empty to read the most recent saved run.
         which: "run" (the game's show_debug_message lines), "build" (Igor's compile log) or
         "runner" (the runner's stderr). pattern, a regular expression, keeps matching lines
-        (e.g. "\\[TEST\\]" or "ERROR"). Returns the last `lines` lines and the run's screenshots
-        as gm_test_run gives them.
+        (e.g. "\\[TEST\\]" or "ERROR"). Returns the last `lines` lines and any screenshots.
         """
         _ = ctx
         from gms_helpers.snapshot_build import read_run_artifact
 
         try:
-            return read_run_artifact(_resolve_project_directory(project_root), label, which, lines, pattern or None)
+            return read_run_artifact(
+                _resolve_project_directory(project_root), label or None, which, lines, pattern or None
+            )
         except Exception as exc:  # noqa: BLE001
             return _failure("gm_run_log", exc)
 

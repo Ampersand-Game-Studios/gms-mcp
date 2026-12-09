@@ -136,6 +136,7 @@ class RunSessionManager:
     """
 
     CURRENT_SESSION_FILE = "current.json"
+    LOG_INDEX_FILE = "log_index.json"
     _run_id_lock = threading.Lock()
     _last_run_id_ns = 0
 
@@ -155,6 +156,77 @@ class RunSessionManager:
     def _current_session_path(self) -> Path:
         """Get path to current session file."""
         return self.sessions_dir / self.CURRENT_SESSION_FILE
+
+    def _log_index_path(self) -> Path:
+        """Get path to persisted run_id -> log_file index."""
+        return self.sessions_dir / self.LOG_INDEX_FILE
+
+    def _record_log_mapping(self, run_id: str, log_file: str, *, keep: int = 20) -> None:
+        """Persist run_id -> log_file mapping so gm_run_log works even after clear_session()."""
+        log_path = Path(log_file)
+        try:
+            resolved_dir = self.sessions_dir.resolve()
+            resolved_log = log_path.resolve()
+            if not resolved_log.is_relative_to(resolved_dir):
+                return
+        except OSError:
+            return
+        index_path = self._log_index_path()
+        entries: Dict[str, str] = {}
+        if index_path.is_file() and not index_path.is_symlink():
+            try:
+                raw = json.loads(index_path.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    entries = {str(k): str(v) for k, v in raw.items() if isinstance(k, str) and isinstance(v, str)}
+            except (OSError, ValueError):
+                entries = {}
+        entries[run_id] = str(resolved_log)
+        if len(entries) > keep:
+            for stale_key in list(entries.keys())[:-keep]:
+                entries.pop(stale_key, None)
+        atomic_write_text(index_path, json.dumps(entries, indent=2) + "\n")
+
+    def resolve_session_log(self, run_id: str) -> Optional[Path]:
+        """Resolve a session's log file by run_id (active session or persisted index)."""
+        if not run_id or "/" in run_id or "\\" in run_id or ".." in run_id:
+            return None
+        current = self.get_current_session()
+        if current is not None and current.run_id == run_id and current.log_file:
+            candidate = Path(current.log_file)
+            if candidate.is_file() and not candidate.is_symlink():
+                return candidate
+        index_path = self._log_index_path()
+        if index_path.is_file() and not index_path.is_symlink():
+            try:
+                raw = json.loads(index_path.read_text(encoding="utf-8"))
+                recorded = raw.get(run_id) if isinstance(raw, dict) else None
+                if isinstance(recorded, str) and recorded:
+                    candidate = Path(recorded)
+                    resolved_dir = self.sessions_dir.resolve()
+                    if (
+                        candidate.is_file()
+                        and not candidate.is_symlink()
+                        and candidate.resolve().is_relative_to(resolved_dir)
+                    ):
+                        return candidate
+            except (OSError, ValueError):
+                pass
+        direct = self.sessions_dir / f"{run_id}.log"
+        if direct.is_file() and not direct.is_symlink():
+            return direct
+        return None
+
+    def resolve_live_label_log(self, label: str) -> Optional[tuple[str, Path]]:
+        """If an isolated runtime session with ``label`` is active, return its (run_id, live_log)."""
+        current = self.get_current_session()
+        if current is None or not current.isolated_runtime or not current.log_file:
+            return None
+        if (current.runtime_label or "run") != label:
+            return None
+        candidate = Path(current.log_file)
+        if candidate.is_file() and not candidate.is_symlink():
+            return current.run_id, candidate
+        return None
 
     def new_log_path(self, keep: int = 10) -> Path:
         """Return a fresh log path for a background run's output, keeping only the newest ``keep`` logs."""
@@ -247,6 +319,8 @@ class RunSessionManager:
         # Write session to disk
         session_path = self._current_session_path()
         atomic_write_text(session_path, json.dumps(session.to_dict(), indent=2) + "\n")
+        if log_file:
+            self._record_log_mapping(session.run_id, log_file)
 
         print(f"[SESSION] Created session {session.run_id} (PID: {pid})", file=sys.stderr)
         return session
