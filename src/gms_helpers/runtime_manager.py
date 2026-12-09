@@ -40,12 +40,12 @@ def classify_runtime_channel(version: str) -> str:
     if not normalized:
         return "unknown"
 
+    parts = normalized.split(".")
+    if len(parts) > 1 and parts[1].isdigit() and int(parts[1]) >= 100:
+        return "beta"
+
     if normalized.startswith(("2.", "2022.", "2026.")):
         return "lts"
-
-    parts = normalized.split(".")
-    if len(parts) > 1 and parts[1].isdigit() and int(parts[1]) >= 1000:
-        return "beta"
 
     return "stable"
 
