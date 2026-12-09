@@ -304,7 +304,7 @@ uv run --frozen python scripts/run_real_gamemaker_smoke.py \
 
 uv run --frozen python scripts/run_real_gamemaker_smoke.py \
   --fixture-name gm-2026-lts \
-  --expected-runtime-version 2026.1.0.28 \
+  --expected-runtime-version 2026.1.1.30 \
   --required
 ```
 
