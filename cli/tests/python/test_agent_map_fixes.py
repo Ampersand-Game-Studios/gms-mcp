@@ -119,6 +119,17 @@ class TestCliJsonContract(unittest.TestCase):
                     self.assertIsNone(payload["error"])
                     self.assertIn("diagnostics", payload["data"])
 
+    def test_help_json_envelope(self):
+        for argv in (["--json", "--help"], ["room", "--help", "--json"]):
+            with self.subTest(argv=argv):
+                ok, payload = self._run_gms(argv)
+                self.assertTrue(ok)
+                self.assertTrue(payload["ok"])
+                self.assertEqual(payload["command"], "help")
+                self.assertEqual(payload["exit_code"], 0)
+                self.assertIsNone(payload["error"])
+                self.assertIn("usage:", payload["data"].get("help", "").lower())
+
     def test_invalid_arguments_emit_json_error_envelope(self):
         stdout_buf = io.StringIO()
         stderr_buf = io.StringIO()
@@ -219,6 +230,11 @@ class TestRunOutputAndRunLog(unittest.TestCase):
                 after_clear_res = snapshot_build.read_run_artifact(project, session.run_id)
                 self.assertTrue(after_clear_res["ok"])
                 self.assertEqual(after_clear_res["lines"], ["WIN_GAME_OK"])
+                # Default omitted-label lookup also finds the cleared persisted classic session log.
+                default_after_clear = snapshot_build.read_run_artifact(project, None)
+                self.assertTrue(default_after_clear["ok"])
+                self.assertEqual(default_after_clear["lines"], ["WIN_GAME_OK"])
+                self.assertEqual(default_after_clear["run_id"], session.run_id)
 
                 # Active second macOS run with reused label "run" resolves to live debug.txt, not stale run.log.
                 live_debug = Path(tmpdir) / "live_debug.txt"
@@ -242,6 +258,21 @@ class TestRunOutputAndRunLog(unittest.TestCase):
             with self.assertRaises(snapshot_build.SnapshotError) as ctx:
                 snapshot_build.read_run_artifact(project, "nonexistent_label")
             self.assertIn("run", str(ctx.exception))
+
+    def test_omitted_label_rejects_symlinked_runs_ancestor(self):
+        if os.name == "nt":
+            self.skipTest("POSIX symlink test")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            project = _create_minimal_project(root / "game")
+            outside = root / "outside_runs"
+            (outside / "stolen").mkdir(parents=True)
+            (outside / "stolen" / "run.log").write_text("SECRET_LOG\n", encoding="utf-8")
+            (project / ".gms_mcp").mkdir()
+            (project / ".gms_mcp" / "runs").symlink_to(outside)
+            with self.assertRaises(snapshot_build.SnapshotError) as ctx:
+                snapshot_build.read_run_artifact(project, None)
+            self.assertIn("symlink", str(ctx.exception).lower())
 
     def test_macos_foreground_run_returns_game_output_and_metadata(self):
         with tempfile.TemporaryDirectory() as tmpdir:

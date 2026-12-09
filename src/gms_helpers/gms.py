@@ -1355,7 +1355,7 @@ def _installed_package_version() -> str:
 
 
 def _parse_args_with_json_support(
-    parser: argparse.ArgumentParser, argv: list[str], *, json_output: bool
+    parser: argparse.ArgumentParser, argv: list[str], *, json_output: bool, command_hint: str = "cli"
 ) -> argparse.Namespace:
     if not json_output:
         return parser.parse_args(argv)
@@ -1368,22 +1368,30 @@ def _parse_args_with_json_support(
         code = int(getattr(exc, "code", 1) or 0)
         stderr_text = err_buf.getvalue().strip()
         stdout_text = out_buf.getvalue().strip()
+        if code == 0:
+            envelope = build_cli_json_envelope(
+                command=command_hint,
+                ok=True,
+                exit_code=0,
+                message=f"{command_hint} output generated." if stdout_text else f"{command_hint} completed.",
+                result={"help": stdout_text} if command_hint == "help" and stdout_text else {},
+                stdout=stdout_text,
+                stderr=stderr_text,
+            )
+            emit_cli_json(envelope)
+            raise SystemExit(0) from None
         message = stderr_text.splitlines()[-1] if stderr_text else "Invalid CLI arguments"
         envelope = build_cli_json_envelope(
-            command="cli",
-            ok=(code == 0),
+            command=command_hint,
+            ok=False,
             exit_code=code,
             message=message,
-            error=(
-                None
-                if code == 0
-                else {
-                    "code": "invalid_arguments",
-                    "type": "argument_error",
-                    "message": message,
-                    "details": {"argv": argv},
-                }
-            ),
+            error={
+                "code": "invalid_arguments",
+                "type": "argument_error",
+                "message": message,
+                "details": {"argv": argv},
+            },
             stdout=stdout_text,
             stderr=stderr_text,
         )
@@ -1559,7 +1567,14 @@ def main():
             )
             return True
         try:
-            parser.parse_args(argv)
+            _parse_args_with_json_support(
+                parser,
+                argv,
+                json_output=json_output,
+                command_hint="version"
+                if "--version" in argv and not any(a in ("-h", "--help") for a in argv)
+                else "help",
+            )
             duration_ms = int((time.monotonic() - start) * 1000)
             tool_name = "version" if "--version" in argv else "help"
             _queue_cli_event(
@@ -1572,16 +1587,19 @@ def main():
             return True
         except SystemExit as e:
             duration_ms = int((time.monotonic() - start) * 1000)
+            code = int(getattr(e, "code", 1) or 0)
             tool_name = "version" if "--version" in argv else "help"
             _queue_cli_event(
                 telemetry_override=telemetry_override,
                 tool_name=tool_name,
                 tool_family="meta",
-                result="ok" if int(getattr(e, "code", 1) or 0) == 0 else "error",
-                error_family=None if int(getattr(e, "code", 1) or 0) == 0 else "system_exit",
+                result="ok" if code == 0 else "error",
+                error_family=None if code == 0 else "system_exit",
                 duration_ms=duration_ms,
             )
-            return int(getattr(e, "code", 1) or 0) == 0
+            if json_output and code != 0:
+                raise
+            return code == 0
 
     # Skills and telemetry commands don't require a GameMaker project
     if _is_non_project_command(argv):
