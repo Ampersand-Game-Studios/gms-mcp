@@ -102,11 +102,34 @@ class TestRuntimeManager(unittest.TestCase):
             self.assertEqual(self.manager.select(), stable)
             self.assertIn("records no runtime", self.manager.selection_note)
 
+    def test_select_does_not_pick_2026_nightly_beta_for_lts_or_unrecorded_project(self):
+        beta_2026 = RuntimeInfo("2026.200.0.1156", "/beta2026", "/beta2026/Igor", True, "beta")
+        lts_2026 = RuntimeInfo("2026.1.1.30", "/lts2026", "/lts2026/Igor", True, "lts")
+
+        (self.project_root / "TestGame.yyp").write_text('{"MetaData":{"IDEVersion":"2026.1.1.34"}}', encoding="utf-8")
+        with mock.patch.object(RuntimeManager, "list_installed", return_value=[beta_2026, lts_2026]):
+            self.assertEqual(self.manager.select(), lts_2026)
+
+        (self.project_root / "TestGame.yyp").write_text("{}", encoding="utf-8")
+        with mock.patch.object(RuntimeManager, "list_installed", return_value=[beta_2026, lts_2026]):
+            self.assertEqual(self.manager.select(), lts_2026)
+
+        (self.project_root / "TestGame.yyp").write_text(
+            '{"MetaData":{"IDEVersion":"2026.200.0.1230"}}', encoding="utf-8"
+        )
+        with mock.patch.object(RuntimeManager, "list_installed", return_value=[beta_2026, lts_2026]):
+            self.assertEqual(self.manager.select(), beta_2026)
+
     def test_classify_runtime_channel_handles_lts2026_and_beta_series(self):
         self.assertEqual(classify_runtime_channel("2026.0.0.23"), "lts")
         self.assertEqual(classify_runtime_channel("runtime-2026.0.0.23"), "lts")
+        self.assertEqual(classify_runtime_channel("2026.1.1.30"), "lts")
+        self.assertEqual(classify_runtime_channel("2026.100.0.1133"), "beta")
+        self.assertEqual(classify_runtime_channel("2026.200.0.1156"), "beta")
+        self.assertEqual(classify_runtime_channel("runtime-2026.200.0.1156"), "beta")
         self.assertEqual(classify_runtime_channel("2022.0.3.80"), "lts")
         self.assertEqual(classify_runtime_channel("2.3.7.606"), "lts")
+        self.assertEqual(classify_runtime_channel("2024.800.0.600"), "beta")
         self.assertEqual(classify_runtime_channel("2024.1400.5.12"), "beta")
         self.assertEqual(classify_runtime_channel("2024.14.4.268"), "stable")
         self.assertEqual(classify_runtime_channel(""), "unknown")
