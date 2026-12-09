@@ -43,6 +43,7 @@ dev = [
   "Pillow>=13,<14",
   "opentelemetry-sdk>=1.45.2,<2",
   "pip-audit>=2.9,<3",
+  "filelock>=4.3.0,<5",
   "ruff>=0.9,<1",
   "pyright>=1.1.390,<2",
   # Needed for type-checking on Python 3.11+ where the runtime uses tomllib.
