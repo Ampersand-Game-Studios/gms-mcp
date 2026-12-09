@@ -1765,7 +1765,7 @@ def _resolve_run_artifact_path(
     raw_label = (label or "").strip()
 
     if not raw_label:
-        candidates: list[tuple[float, str, Path]] = []
+        candidates: list[tuple[float, str, Path, Path | None, str | None]] = []
         if runs_root.is_dir():
             for child in runs_root.iterdir():
                 if not child.is_dir() or child.is_symlink():
@@ -1773,13 +1773,30 @@ def _resolve_run_artifact_path(
                 candidate = child / artifact_name
                 if candidate.is_file() and not candidate.is_symlink():
                     try:
-                        candidates.append((candidate.stat().st_mtime, child.name, candidate))
+                        candidates.append(
+                            (candidate.stat().st_mtime, child.name, candidate, child, _read_run_id(child))
+                        )
                     except OSError:
                         continue
+        if which == "run":
+            from .run_session import RunSessionManager
+
+            session_manager = RunSessionManager(root)
+            current_session = session_manager.get_current_session()
+            if current_session is not None and current_session.log_file:
+                live_candidate = Path(current_session.log_file)
+                if live_candidate.is_file() and not live_candidate.is_symlink():
+                    try:
+                        live_label = current_session.runtime_label or "run"
+                        candidates.append(
+                            (live_candidate.stat().st_mtime, live_label, live_candidate, None, current_session.run_id)
+                        )
+                    except OSError:
+                        pass
         if candidates:
             candidates.sort(key=lambda item: item[0], reverse=True)
-            _, chosen_label, chosen_path = candidates[0]
-            return chosen_label, chosen_path, chosen_path.parent, _read_run_id(chosen_path.parent)
+            _, chosen_label, chosen_path, chosen_dir, chosen_run_id = candidates[0]
+            return chosen_label, chosen_path, chosen_dir, chosen_run_id
         available = sorted(p.name for p in runs_root.glob("*") if p.is_dir()) if runs_root.is_dir() else []
         raise SnapshotError(
             f"No {artifact_name} found in saved runs. Labels with saved runs: "
@@ -1787,6 +1804,30 @@ def _resolve_run_artifact_path(
         )
 
     cleaned = safe_label(raw_label)
+
+    # For run logs, check active/persisted RunSessionManager sessions first so an active run
+    # resolves to its live log (never a previous run's archived run.log) and non-macOS classic
+    # background runs resolve through ~/.gms-mcp/sessions/<project_identity>/.
+    if which == "run":
+        from .run_session import RunSessionManager
+
+        session_manager = RunSessionManager(root)
+        session_log = session_manager.resolve_session_log(raw_label)
+        if session_log is not None:
+            current_session = session_manager.get_current_session()
+            resolved_label = (
+                current_session.runtime_label or "run"
+                if current_session is not None
+                and current_session.run_id == raw_label
+                and current_session.isolated_runtime
+                else cleaned
+            )
+            return resolved_label, session_log, None, raw_label
+        live_by_label = session_manager.resolve_live_label_log(cleaned)
+        if live_by_label is not None:
+            live_run_id, live_log = live_by_label
+            return cleaned, live_log, None, live_run_id
+
     direct_dir = runs_directory(root, cleaned)
     direct_path = direct_dir / artifact_name
     if direct_path.is_file() and not direct_path.is_symlink():
@@ -1802,12 +1843,6 @@ def _resolve_run_artifact_path(
                 candidate = child / artifact_name
                 if candidate.is_file() and not candidate.is_symlink():
                     return child.name, candidate, child, saved_run_id
-
-    # Check non-macOS RunSessionManager logs stored at .gms_mcp/sessions/<run_id>.log.
-    if which == "run":
-        session_log = root / ".gms_mcp" / "sessions" / f"{cleaned}.log"
-        if session_log.is_file() and not session_log.is_symlink():
-            return cleaned, session_log, None, raw_label
 
     available = sorted(p.name for p in runs_root.glob("*") if p.is_dir()) if runs_root.is_dir() else []
     raise SnapshotError(

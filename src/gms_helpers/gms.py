@@ -1356,7 +1356,7 @@ def _installed_package_version() -> str:
 
 def _parse_args_with_json_support(
     parser: argparse.ArgumentParser, argv: list[str], *, json_output: bool
-) -> argparse.Namespace | None:
+) -> argparse.Namespace:
     if not json_output:
         return parser.parse_args(argv)
     err_buf = io.StringIO()
@@ -1388,7 +1388,7 @@ def _parse_args_with_json_support(
             stderr=stderr_text,
         )
         emit_cli_json(envelope)
-        return None
+        raise SystemExit(code) from None
 
 
 def _cli_command_name(args: argparse.Namespace) -> str:
@@ -1586,8 +1586,6 @@ def main():
     # Skills and telemetry commands don't require a GameMaker project
     if _is_non_project_command(argv):
         args = _parse_args_with_json_support(parser, argv, json_output=json_output)
-        if args is None:
-            return False
         json_output = bool(getattr(args, "json_output", json_output))
         start = time.monotonic()
         tool_name = _cli_command_name(args)
@@ -1652,8 +1650,6 @@ def main():
             return False
 
     args = _parse_args_with_json_support(parser, argv, json_output=json_output)
-    if args is None:
-        return False
     json_output = bool(getattr(args, "json_output", json_output))
     tool_name = _cli_command_name(args)
     tool_family = _cli_tool_family(args)

@@ -120,10 +120,23 @@ class TestCliJsonContract(unittest.TestCase):
                     self.assertIn("diagnostics", payload["data"])
 
     def test_invalid_arguments_emit_json_error_envelope(self):
-        ok, payload = self._run_gms(["--json", "asset", "list"])
-        self.assertFalse(ok)
+        stdout_buf = io.StringIO()
+        stderr_buf = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["gms", "--json", "asset", "list"]),
+            patch.dict(os.environ, {"GMS_MCP_TELEMETRY": "off"}, clear=False),
+            contextlib.redirect_stdout(stdout_buf),
+            contextlib.redirect_stderr(stderr_buf),
+        ):
+            with self.assertRaises(SystemExit) as ctx:
+                gms.main()
+        self.assertEqual(stderr_buf.getvalue(), "")
+        payload = json.loads(stdout_buf.getvalue())
+        self.assertEqual(set(payload.keys()), REQUIRED_ENVELOPE_KEYS)
+        self.assertEqual(payload["schema_version"], CLI_JSON_SCHEMA_VERSION)
         self.assertFalse(payload["ok"])
-        self.assertNotEqual(payload["exit_code"], 0)
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertEqual(payload["exit_code"], 2)
         self.assertIsInstance(payload["error"], dict)
         self.assertEqual(payload["error"]["code"], "invalid_arguments")
 
@@ -183,13 +196,47 @@ class TestRunOutputAndRunLog(unittest.TestCase):
             self.assertEqual(newer_res["label"], "test")
             self.assertEqual(newer_res["lines"], ["[TEST] PASS newer"])
 
-            # Session log fallback in .gms_mcp/sessions/<run_id>.log
-            sessions_dir = project / ".gms_mcp" / "sessions"
-            sessions_dir.mkdir(parents=True, exist_ok=True)
-            (sessions_dir / "win_run_42.log").write_text("WIN_GAME_OK\n", encoding="utf-8")
-            win_res = snapshot_build.read_run_artifact(project, "win_run_42")
-            self.assertTrue(win_res["ok"])
-            self.assertEqual(win_res["lines"], ["WIN_GAME_OK"])
+            # Non-macOS RunSessionManager classic background run under ~/.gms-mcp/sessions/<id>/
+            # (new_log_path() and create_session() generate distinct IDs; must work active and after clear_session).
+            from gms_helpers.run_session import RunSessionManager
+
+            state_root = Path(tmpdir) / "state_sessions"
+            with patch.object(RunSessionManager, "_state_root", staticmethod(lambda: state_root)):
+                manager = RunSessionManager(project)
+                log_path = manager.new_log_path()
+                log_path.write_text("WIN_GAME_OK\n", encoding="utf-8")
+                session = manager.create_session(
+                    pid=os.getpid(),
+                    exe_path=str(project / "TestProj.yyp"),
+                    platform_target="Windows",
+                    log_file=str(log_path),
+                )
+                self.assertNotEqual(log_path.stem, session.run_id)
+                active_res = snapshot_build.read_run_artifact(project, session.run_id)
+                self.assertTrue(active_res["ok"])
+                self.assertEqual(active_res["lines"], ["WIN_GAME_OK"])
+                manager.clear_session(session.run_id)
+                after_clear_res = snapshot_build.read_run_artifact(project, session.run_id)
+                self.assertTrue(after_clear_res["ok"])
+                self.assertEqual(after_clear_res["lines"], ["WIN_GAME_OK"])
+
+                # Active second macOS run with reused label "run" resolves to live debug.txt, not stale run.log.
+                live_debug = Path(tmpdir) / "live_debug.txt"
+                live_debug.write_text("SECOND_RUN_LIVE\n", encoding="utf-8")
+                mac_session = manager.create_session(
+                    pid=os.getpid(),
+                    exe_path=str(Path(tmpdir) / "game.ios"),
+                    platform_target="macOS",
+                    log_file=str(live_debug),
+                    isolated_runtime=True,
+                    runtime_label="run",
+                )
+                by_new_id = snapshot_build.read_run_artifact(project, mac_session.run_id)
+                self.assertEqual(by_new_id["lines"], ["SECOND_RUN_LIVE"])
+                by_reused_label = snapshot_build.read_run_artifact(project, "run")
+                self.assertEqual(by_reused_label["lines"], ["SECOND_RUN_LIVE"])
+                self.assertEqual(by_reused_label["run_id"], mac_session.run_id)
+                manager.clear_session(mac_session.run_id)
 
             # Explicit unknown label still errors clearly.
             with self.assertRaises(snapshot_build.SnapshotError) as ctx:

@@ -346,7 +346,6 @@ def _start(
             macos_runner_starts={str(process.pid): identity.started} if identity else {},
         )
         session.run_id = persisted.run_id
-        _write_run_meta(run_dir, label=session.label, run_id=session.run_id, pid=process.pid)
     except BaseException:
         snapshot_build.stop_process(process)
         _cleanup(session)
