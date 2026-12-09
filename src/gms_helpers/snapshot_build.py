@@ -1757,22 +1757,146 @@ def _run_test_pipeline(
         shutil.rmtree(work, ignore_errors=True)
 
 
+def _safe_runs_root(root: Path) -> Path | None:
+    """Return ``root/.gms_mcp/runs`` only when no ancestor in the project is a symlink."""
+    gms_dir = root / ".gms_mcp"
+    runs_root = gms_dir / "runs"
+    if gms_dir.is_symlink() or runs_root.is_symlink():
+        raise SnapshotError("Run artifact directories must not contain symlinks.")
+    if not runs_root.exists():
+        return None
+    if runs_root.resolve() != runs_root or not runs_root.is_dir():
+        raise SnapshotError("Run artifact directories must not contain symlinks.")
+    return runs_root
+
+
+def _resolve_run_artifact_path(
+    root: Path, label: str | None, artifact_name: str, *, which: str
+) -> tuple[str, Path, Path | None, str | None]:
+    """Resolve a run artifact by label, run_id, or (when omitted) most recent run."""
+    runs_root = _safe_runs_root(root)
+    raw_label = (label or "").strip()
+
+    if not raw_label:
+        candidates: list[tuple[float, str, Path, Path | None, str | None]] = []
+        if runs_root is not None:
+            for child in runs_root.iterdir():
+                if not child.is_dir() or child.is_symlink():
+                    continue
+                candidate = child / artifact_name
+                if candidate.is_file() and not candidate.is_symlink():
+                    try:
+                        candidates.append(
+                            (candidate.stat().st_mtime, child.name, candidate, child, _read_run_id(child))
+                        )
+                    except OSError:
+                        continue
+        if which == "run":
+            from .run_session import RunSessionManager
+
+            session_manager = RunSessionManager(root)
+            seen_run_ids: set[str] = set()
+            current_session = session_manager.get_current_session()
+            if current_session is not None and current_session.log_file:
+                live_candidate = Path(current_session.log_file)
+                if live_candidate.is_file() and not live_candidate.is_symlink():
+                    try:
+                        live_label = current_session.runtime_label or "run"
+                        candidates.append(
+                            (live_candidate.stat().st_mtime, live_label, live_candidate, None, current_session.run_id)
+                        )
+                        seen_run_ids.add(current_session.run_id)
+                    except OSError:
+                        pass
+            for indexed_run_id, indexed_log in session_manager.list_indexed_session_logs():
+                if indexed_run_id in seen_run_ids:
+                    continue
+                try:
+                    candidates.append((indexed_log.stat().st_mtime, indexed_run_id, indexed_log, None, indexed_run_id))
+                except OSError:
+                    continue
+        if candidates:
+            candidates.sort(key=lambda item: item[0], reverse=True)
+            _, chosen_label, chosen_path, chosen_dir, chosen_run_id = candidates[0]
+            return chosen_label, chosen_path, chosen_dir, chosen_run_id
+        available = sorted(p.name for p in runs_root.glob("*") if p.is_dir()) if runs_root is not None else []
+        raise SnapshotError(
+            f"No {artifact_name} found in saved runs. Labels with saved runs: "
+            f"{', '.join(available) or 'none yet'}. Run gm_run, gm_game_start, gm_test_run, or gm_snapshot_compile first."
+        )
+
+    cleaned = safe_label(raw_label)
+
+    # For run logs, check active/persisted RunSessionManager sessions first so an active run
+    # resolves to its live log (never a previous run's archived run.log) and non-macOS classic
+    # background runs resolve through ~/.gms-mcp/sessions/<project_identity>/.
+    if which == "run":
+        from .run_session import RunSessionManager
+
+        session_manager = RunSessionManager(root)
+        session_log = session_manager.resolve_session_log(raw_label)
+        if session_log is not None:
+            current_session = session_manager.get_current_session()
+            resolved_label = (
+                current_session.runtime_label or "run"
+                if current_session is not None
+                and current_session.run_id == raw_label
+                and current_session.isolated_runtime
+                else cleaned
+            )
+            return resolved_label, session_log, None, raw_label
+        live_by_label = session_manager.resolve_live_label_log(cleaned)
+        if live_by_label is not None:
+            live_run_id, live_log = live_by_label
+            return cleaned, live_log, None, live_run_id
+
+    direct_dir = runs_directory(root, cleaned)
+    direct_path = direct_dir / artifact_name
+    if direct_path.is_file() and not direct_path.is_symlink():
+        return cleaned, direct_path, direct_dir, _read_run_id(direct_dir)
+
+    # Check if raw_label matches a run_id recorded in any saved run's run_meta.json.
+    if runs_root is not None:
+        for child in sorted(runs_root.iterdir()):
+            if not child.is_dir() or child.is_symlink():
+                continue
+            saved_run_id = _read_run_id(child)
+            if saved_run_id and saved_run_id == raw_label:
+                candidate = child / artifact_name
+                if candidate.is_file() and not candidate.is_symlink():
+                    return child.name, candidate, child, saved_run_id
+
+    available = sorted(p.name for p in runs_root.glob("*") if p.is_dir()) if runs_root is not None else []
+    raise SnapshotError(
+        f"No {artifact_name} for label or run_id '{cleaned}'. Labels with saved runs: "
+        f"{', '.join(available) or 'none yet'}. Pass a saved label, a run_id from gm_run, "
+        "or omit label to read the most recent run."
+    )
+
+
+def _read_run_id(run_dir: Path) -> str | None:
+    import json
+
+    meta_path = run_dir / "run_meta.json"
+    if not meta_path.is_file() or meta_path.is_symlink():
+        return None
+    try:
+        data = json.loads(meta_path.read_text(encoding="utf-8"))
+        run_id = data.get("run_id") if isinstance(data, dict) else None
+        return str(run_id) if run_id else None
+    except (OSError, ValueError):
+        return None
+
+
 def read_run_artifact(
-    project_root: str | Path, label: str, which: str = "run", lines: int = 200, pattern: str | None = None
+    project_root: str | Path, label: str | None = None, which: str = "run", lines: int = 200, pattern: str | None = None
 ) -> dict[str, Any]:
-    """Read the run log or build log of an earlier labelled run."""
+    """Read the run log or build log of an earlier labelled run or gm_run session."""
     root = Path(project_root).resolve()
-    run_dir = runs_directory(root, label)
     names = {"run": "run.log", "build": "build.log", "runner": "runner_stderr.log"}
     if which not in names:
         raise SnapshotError("which must be one of: run (game log), build (Igor log), runner (runner stderr).")
-    path = run_dir / names[which]
-    if not path.is_file():
-        available = sorted(p.name for p in (root / ".gms_mcp" / "runs").glob("*") if p.is_dir())
-        raise SnapshotError(
-            f"No {names[which]} for label '{safe_label(label)}'. Labels with saved runs: "
-            f"{', '.join(available) or 'none yet'}. Run gm_test_run or gm_snapshot_compile first."
-        )
+    resolved_label, path, run_dir, run_id = _resolve_run_artifact_path(root, label, names[which], which=which)
     content = path.read_text(encoding="utf-8", errors="replace").splitlines()
     if not pattern:
         # The once-a-second frame reports would crowd out the game's own lines; a pattern can still find them.
@@ -1785,14 +1909,18 @@ def read_run_artifact(
         except ValueError as exc:
             raise SnapshotError(f"Regex search failed: {exc}") from exc
     selected = content[-max(1, min(int(lines), 2000)) :]
-    return {
+    payload: dict[str, Any] = {
         "ok": True,
-        "label": safe_label(label),
+        "label": resolved_label,
         "log": _relative(root, path),
         "total_lines": len(content),
         "lines": selected,
-        **screenshot_listing(root, run_dir / "shots"),
     }
+    if run_id:
+        payload["run_id"] = run_id
+    if run_dir is not None:
+        payload.update(screenshot_listing(root, run_dir / "shots"))
+    return payload
 
 
 def run_test(

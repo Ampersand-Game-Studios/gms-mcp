@@ -101,10 +101,17 @@ Start read-only to check the project boundary, then choose the access you need:
 | `standard` | Complete core toolset, including mutation and build workflows. |
 | `full` | Core plus all optional toolsets. Separately gated integrations still require their own configuration. |
 
-To enable editing and the wider tool catalogue for Cursor:
+To enable editing and the wider tool catalogue:
 
 ```bash
+# Cursor
 gms-mcp-init --client cursor --scope workspace --action app-setup --profile full
+
+# Codex
+gms-mcp-init --client codex --scope workspace --action app-setup --config-path .codex/config.toml --profile full
+
+# Claude Code
+gms-mcp-init --client claude-code --scope workspace --action app-setup --profile full
 ```
 
 Use your chosen client and supported scope instead of `cursor`/`workspace` where appropriate. **`standard` and `full` allow writes and do not require every mutation to be a dry run.** Destructive MCP tools (`gm_safe_delete`, `gm_room_ops_delete`, `gm_maintenance_prune_missing`, `gm_maintenance_dedupe_resources`, `gm_room_tilemap_patch` and the texture-group writers) preview by default; pass `dry_run=false` to apply. Commit or back up your game first, avoid concurrent IDE edits, and restart the MCP connection after changing a profile. These profiles configure the MCP server, not the permissions of the standalone `gms` CLI or your AI client's other tools.
@@ -158,6 +165,7 @@ Run these from your game's project folder:
 ```bash
 gms --help
 gms --project-root . texture-groups list
+gms --json --project-root . texture-groups list   # Stable JSON output (schema v1.0)
 gms maintenance normalize-names
 ```
 
