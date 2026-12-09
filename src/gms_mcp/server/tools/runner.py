@@ -371,6 +371,13 @@ def register(
                 tail_lines=tail_lines,
                 quiet=quiet,
             )
+            raw_direct_result = getattr(direct, "result", None)
+            direct_result: Dict[str, Any] = raw_direct_result if isinstance(raw_direct_result, dict) else {}
+            raw_direct_data = direct_result.get("data")
+            direct_data: Dict[str, Any] = raw_direct_data if isinstance(raw_direct_data, dict) else {}
+            for key in ("run_id", "label", "run_log", "log_tail"):
+                if key in direct_data and key not in result:
+                    result[key] = direct_data[key]
             result["bridge_enabled"] = bridge_enabled
             if bridge_enabled and bridge_server:
                 result["bridge_port"] = bridge_server.port

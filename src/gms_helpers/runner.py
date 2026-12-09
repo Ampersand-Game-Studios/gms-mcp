@@ -45,6 +45,10 @@ class GameMakerRunner(
         self.last_failure_retryable = False
         self.infrastructure_attempt_count = 0
         self.retried_infrastructure_failure = False
+        self.last_run_id: Optional[str] = None
+        self.last_run_label: Optional[str] = None
+        self.last_run_log: Optional[str] = None
+        self.last_run_output: Optional[list[str]] = None
         self._runtime_manager = RuntimeManager(self.project_root)
         self._session_manager = RunSessionManager(self.project_root)
 
