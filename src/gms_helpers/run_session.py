@@ -228,6 +228,34 @@ class RunSessionManager:
             return current.run_id, candidate
         return None
 
+    def list_indexed_session_logs(self) -> list[tuple[str, Path]]:
+        """Return valid persisted ``(run_id, log_path)`` pairs from ``log_index.json``."""
+        index_path = self._log_index_path()
+        if not index_path.is_file() or index_path.is_symlink():
+            return []
+        try:
+            raw = json.loads(index_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        if not isinstance(raw, dict):
+            return []
+        resolved_dir = self.sessions_dir.resolve()
+        results: list[tuple[str, Path]] = []
+        for run_id, recorded in raw.items():
+            if not isinstance(run_id, str) or not isinstance(recorded, str) or not recorded:
+                continue
+            candidate = Path(recorded)
+            try:
+                if (
+                    candidate.is_file()
+                    and not candidate.is_symlink()
+                    and candidate.resolve().is_relative_to(resolved_dir)
+                ):
+                    results.append((run_id, candidate))
+            except OSError:
+                continue
+        return results
+
     def new_log_path(self, keep: int = 10) -> Path:
         """Return a fresh log path for a background run's output, keeping only the newest ``keep`` logs."""
         sessions_dir = self._ensure_sessions_dir()
