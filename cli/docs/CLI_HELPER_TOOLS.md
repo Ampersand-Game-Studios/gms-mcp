@@ -217,8 +217,38 @@ All CLI calls and tests will automatically respect the location when either of t
 Example - ad-hoc command:
 ```bash
 # One-off
-gms --project-root gamemaker asset list
+gms --project-root gamemaker diagnostics
+
+# Machine-readable JSON output (schema v1.0)
+gms --json --project-root gamemaker diagnostics
 ```
+
+## Machine-Readable JSON Output Contract (`--json`)
+
+Every `gms` command accepts the global `--json` flag (placed before or after the subcommand) to emit a single, stable JSON object on `stdout` instead of human-oriented terminal text or tables. Interactive telemetry prompts are automatically suppressed when `--json` is used.
+
+```bash
+gms --json --project-root gamemaker room list
+gms --project-root gamemaker event list o_player --json
+gms --json --version
+```
+
+### Schema v1.0 Envelope
+
+Every `--json` invocation writes one JSON object with these fixed top-level fields:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `schema_version` | `string` | Contract version (`"1.0"`). Additive fields may be introduced within `1.x`; breaking changes increment the major version. |
+| `ok` | `boolean` | `true` when the command succeeded, `false` otherwise. |
+| `command` | `string` | Canonical dotted command name (e.g. `diagnostics`, `room.instances.list`, `asset.create.script`, `version`). |
+| `exit_code` | `integer` | Process exit code (`0` on success, non-zero on failure). |
+| `message` | `string` | Short summary of the outcome. |
+| `data` | `object` | Structured command payload (for example `rooms`, `layers`, `events`, `items`, `diagnostics`, or `run_log`). |
+| `warnings` | `array<string>` | Non-fatal warnings emitted by the operation. |
+| `error` | `object \| null` | `null` on success; `{code, type, message, details}` on failure. |
+| `stdout` | `string` | Captured human-readable stdout produced by the handler, if any. |
+| `stderr` | `string` | Captured stderr produced by the handler, if any. |
 
 Example - persistent (PowerShell):
 ```powershell

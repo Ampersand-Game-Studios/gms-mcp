@@ -1329,6 +1329,9 @@ class TestClaudeCodeSupport(unittest.TestCase):
                     self.assertIn("gm_run|gm_compile", groups[0]["matcher"])
                     self.assertRegex("mcp__plugin_gms-mcp_gms__gm_compile", groups[0]["matcher"])
                     self.assertRegex("mcp__gms__gm_run", groups[0]["matcher"])
+                    self.assertRegex("mcp__gms__gm_snapshot_compile", groups[0]["matcher"])
+                    self.assertRegex("mcp__gms__gm_test_run", groups[0]["matcher"])
+                    self.assertRegex("mcp__gms__gm_build_status", groups[0]["matcher"])
                     self.assertNotRegex("mcp__other__gm_run", groups[0]["matcher"])
                     self.assertNotRegex("mcp__gms__gm_run_status", groups[0]["matcher"])
 
