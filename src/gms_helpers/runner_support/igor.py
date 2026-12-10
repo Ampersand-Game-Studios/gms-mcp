@@ -22,6 +22,8 @@ class RunnerIgorMixin:
         self.last_action_label = action_label
         self.last_failure_message = None
         self.last_failure_retryable = False
+        self.last_compile_errors = []
+        self.last_compile_error_locations = []
 
     def _remember_failure(self, message: str, *, retryable: bool = False) -> None:
         """Store the most recent runner failure for command wrappers."""
@@ -400,6 +402,21 @@ class RunnerIgorMixin:
                             runtime_version=self.runtime_version,
                         )
                     if not build.ok:
+                        self.last_compile_error_locations = list(public.get("error_locations") or [])
+                        self.last_compile_errors = list(public.get("errors") or [])
+                        if self.last_compile_error_locations:
+                            for loc in self.last_compile_error_locations:
+                                if isinstance(loc, dict):
+                                    path = loc.get("file") or ""
+                                    line = loc.get("line")
+                                    msg = loc.get("message") or ""
+                                    if path and line is not None and msg:
+                                        print(f"{path}:{line}: {msg}")
+                                    elif msg:
+                                        print(msg)
+                        elif self.last_compile_errors:
+                            for err in self.last_compile_errors:
+                                print(err)
                         self._remember_failure(public.get("message", "Snapshot compile failed"))
                     return build.ok
                 finally:
