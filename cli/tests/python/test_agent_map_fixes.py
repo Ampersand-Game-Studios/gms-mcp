@@ -438,8 +438,11 @@ class TestRunOutputAndRunLog(unittest.TestCase):
                         "message": "malformed assignment statement",
                     }
                 ],
-                "errors": ["Error : gml_Object_o_boot_Create_0(0) : malformed assignment statement"],
-                "message": "The compiler reported 1 error. Fix them and build again.",
+                "errors": [
+                    "Error : gml_Object_o_boot_Create_0(0) : malformed assignment statement",
+                    "Error : Project failed asset validation",
+                ],
+                "message": "The compiler reported 2 errors. Fix them and build again.",
             }
             stdout_buf = io.StringIO()
             args = argparse.Namespace(
@@ -461,6 +464,8 @@ class TestRunOutputAndRunLog(unittest.TestCase):
 
             self.assertFalse(result.success)
             self.assertIn("objects/o_boot/Create_0.gml:1: malformed assignment statement", stdout_buf.getvalue())
+            self.assertNotIn("gml_Object_o_boot_Create_0(0)", stdout_buf.getvalue())
+            self.assertIn("Error : Project failed asset validation", stdout_buf.getvalue())
             self.assertEqual(result.data["error_locations"], fake_public["error_locations"])
 
 
@@ -546,7 +551,7 @@ class TestClaudePluginHooks(unittest.TestCase):
         self.assertIn("objects/o_player/Create_0.gml:12", out2["hookSpecificOutput"]["additionalContext"])
 
         # 3. FastMCP wire shape: structuredContent wrapped under {"result": {...}} with error_locations
-        #    Must not duplicate raw Igor error lines when structured error_locations are present.
+        #    Must suppress only raw errors represented in error_locations while preserving unlocated errors.
         wire_payload = {
             "hook_event_name": "PostToolUse",
             "tool_name": "mcp__plugin_gms-mcp_gms__gm_snapshot_compile",
@@ -563,8 +568,11 @@ class TestClaudePluginHooks(unittest.TestCase):
                                 "message": 'unexpected symbol ";" in expression',
                             }
                         ],
-                        "errors": ['Final Compile...Error : gml_Object_o_boot_Create_0(0) : unexpected symbol ";"'],
-                        "message": "The compiler reported 1 error.",
+                        "errors": [
+                            'Final Compile...Error : gml_Object_o_boot_Create_0(0) : unexpected symbol ";" in expression',
+                            "Error : Project failed asset validation",
+                        ],
+                        "message": "The compiler reported 2 errors.",
                     }
                 },
             },
@@ -582,18 +590,20 @@ class TestClaudePluginHooks(unittest.TestCase):
         ctx_wire = out_wire["hookSpecificOutput"]["additionalContext"]
         self.assertIn("objects/o_boot/Create_0.gml:1", ctx_wire)
         self.assertIn('unexpected symbol ";" in expression', ctx_wire)
+        self.assertIn("Error : Project failed asset validation", ctx_wire)
         self.assertNotIn("Final Compile...Error", ctx_wire)
         self.assertNotIn("gml_Object_o_boot_Create_0(0)", ctx_wire)
         self.assertNotIn('\\"', ctx_wire)
 
-        # 4. Run/test failure headers and truncation notice (+N more)
+        # 4. Run/test failure headers (including status-first for gm_build_status) and overflow keeping advice
         test_fail_payload = {
             "hook_event_name": "PostToolUse",
-            "tool_name": "mcp__gms__gm_test_run",
+            "tool_name": "mcp__gms__gm_build_status",
             "tool_response": {
                 "ok": False,
                 "status": "TEST_FAILED",
                 "errors": [f"scripts/s_{i}/s_{i}.gml:{i}: assertion failed" for i in range(1, 14)],
+                "message": "13 tests failed. Fix them and run again.",
             },
         }
         proc_test_fail = subprocess.run(
@@ -606,8 +616,9 @@ class TestClaudePluginHooks(unittest.TestCase):
         )
         self.assertEqual(proc_test_fail.returncode, 0, proc_test_fail.stderr)
         ctx_test_fail = json.loads(proc_test_fail.stdout)["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("Test issues detected (gm_test_run, TEST_FAILED)", ctx_test_fail)
+        self.assertIn("Test issues detected (gm_build_status, TEST_FAILED)", ctx_test_fail)
         self.assertIn("... (+3 more)", ctx_test_fail)
+        self.assertIn("13 tests failed. Fix them and run again.", ctx_test_fail)
 
         run_fail_payload = {
             "hook_event_name": "PostToolUse",
