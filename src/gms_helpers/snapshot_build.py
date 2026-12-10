@@ -1061,11 +1061,12 @@ def compile_snapshot(
         )
         return result
     if result.errors:
+        n = len(result.errors)
+        noun = "error" if n == 1 else "errors"
         result.message = (
-            f"The compiler reported {len(result.errors)} error(s). Fix them and build again; each error line "
-            "names the script or object event and the line number. If the errors are in files you are not "
-            "working on, someone else's edit is half done: build with isolate_paths (the base revision plus "
-            "only your files) instead."
+            f"The compiler reported {n} {noun}. Fix them and build again. "
+            "If the errors are in files you are not working on, run gm_snapshot_compile with isolate_paths "
+            "(the base revision plus only your files)."
         )
     elif crashed:
         result.message = (

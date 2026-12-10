@@ -65,6 +65,14 @@ def handle_runner_compile(args) -> RunnerResult:
         else:
             failure_message = runner.last_failure_message or "Build validation failed!"
             print(f"[ERROR] {failure_message}")
+            failure_data: Dict[str, Any] = {
+                "infrastructure_attempt_count": runner.infrastructure_attempt_count,
+                "retried_infrastructure_failure": runner.retried_infrastructure_failure,
+            }
+            if getattr(runner, "last_compile_error_locations", None):
+                failure_data["error_locations"] = list(runner.last_compile_error_locations)
+            if getattr(runner, "last_compile_errors", None):
+                failure_data["errors"] = list(runner.last_compile_errors)
             return RunnerResult(
                 success=False,
                 message=failure_message,
@@ -75,10 +83,7 @@ def handle_runner_compile(args) -> RunnerResult:
                     details={"platform": platform, "runtime": runtime},
                 ),
                 exit_code=1,
-                data={
-                    "infrastructure_attempt_count": runner.infrastructure_attempt_count,
-                    "retried_infrastructure_failure": runner.retried_infrastructure_failure,
-                },
+                data=failure_data,
             )
 
     except Exception as e:
