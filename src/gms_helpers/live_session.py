@@ -173,6 +173,28 @@ def _write_run_meta(run_dir: Path, *, label: str, run_id: str | None, pid: int |
     meta_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
 
+def _archive_run_log(
+    run_dir: Path,
+    source_log: Path | None,
+    *,
+    label: str,
+    run_id: str | None,
+    pid: int | None = None,
+) -> Path | None:
+    """Archive ``source_log`` alongside ``run_meta.json``, or clear stale archive files if absent."""
+    destination = run_dir / "run.log"
+    meta_path = run_dir / "run_meta.json"
+    if (source_log is not None and source_log.is_symlink()) or destination.is_symlink() or meta_path.is_symlink():
+        raise LiveSessionError("Refusing to archive a run-log symlink.")
+    if source_log is not None and source_log.is_file():
+        snapshot_build.copy_artifact(source_log, destination)
+        _write_run_meta(run_dir, label=label, run_id=run_id, pid=pid)
+        return destination
+    destination.unlink(missing_ok=True)
+    meta_path.unlink(missing_ok=True)
+    return None
+
+
 def _launch_game(runner: Path, staging: Path, game_file: Path, run_dir: Path, environment: dict[str, str]):
     """Launch with explicit session credentials, removing any inherited bridge settings."""
     env = {
@@ -623,12 +645,13 @@ def _archive_persisted(project_root: str | Path, persisted: Any) -> None:
     save_dir, staging, log, work = _persisted_paths(project_root, persisted)
     run_dir = snapshot_build.runs_directory(project_root, persisted.runtime_label or "run")
     run_dir.mkdir(parents=True, exist_ok=True)
-    _write_run_meta(run_dir, label=persisted.runtime_label or "run", run_id=persisted.run_id, pid=persisted.pid)
-    if log is not None and log.is_file():
-        destination = run_dir / "run.log"
-        if destination.is_symlink():
-            raise LiveSessionError("Refusing to overwrite a run-log symlink.")
-        snapshot_build.copy_artifact(log, destination)
+    _archive_run_log(
+        run_dir,
+        log,
+        label=persisted.runtime_label or "run",
+        run_id=persisted.run_id,
+        pid=persisted.pid,
+    )
     snapshot_build.collect_screenshots(
         run_dir / "shots",
         str(project_setting(project_root, "test.screenshot_prefix", "__agent_shot_")),
@@ -678,13 +701,16 @@ def _cleanup(session: LiveSession) -> list[Path]:
         shots: list[Path] = []
         try:
             session.run_dir.mkdir(parents=True, exist_ok=True)
-            _write_run_meta(session.run_dir, label=session.label, run_id=session.run_id, pid=session.process.pid)
-            if session.debug_log.is_symlink() or (session.run_dir / "run.log").is_symlink():
-                raise LiveSessionError("Refusing to archive a run-log symlink.")
-            if session.debug_log.is_file():
-                snapshot_build.copy_artifact(session.debug_log, session.run_dir / "run.log")
+            archived_log = _archive_run_log(
+                session.run_dir,
+                session.debug_log,
+                label=session.label,
+                run_id=session.run_id,
+                pid=session.process.pid,
+            )
+            if archived_log is not None:
                 # Keep log access available after staging is removed.
-                session.debug_log = session.run_dir / "run.log"
+                session.debug_log = archived_log
             shots = snapshot_build.collect_screenshots(
                 session.run_dir / "shots", session.screenshot_prefix, session.started_wall, session.save_dir
             )
