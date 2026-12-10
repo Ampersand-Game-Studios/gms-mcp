@@ -680,6 +680,22 @@ _OBJECT_EVENT_UNIT = re.compile(
 )
 
 
+def parse_compiled_unit_error(error: str) -> tuple[str, int, str] | None:
+    """Parse an Igor compiled-unit error line into (relative_path, 1-based line, message)."""
+    match = _COMPILED_UNIT.search(error)
+    if match is None:
+        return None
+    name = match.group("name")
+    if match.group("kind") == "GlobalScript":
+        relative = f"scripts/{name}/{name}.gml"
+    else:
+        event = _OBJECT_EVENT_UNIT.match(name)
+        if event is None:
+            return None
+        relative = f"objects/{event.group('object')}/{event.group('event')}_{event.group('number')}.gml"
+    return relative, int(match.group("line")) + 1, match.group("message").strip()
+
+
 def locate_compile_errors(
     project_root: Path, errors: list[str], *, compiled_root: Path | None = None
 ) -> list[dict[str, Any]]:
@@ -698,22 +714,14 @@ def locate_compile_errors(
     project = Path(project_root)
     root = Path(compiled_root) if compiled_root is not None else project
     for error in errors:
-        match = _COMPILED_UNIT.search(error)
-        if match is None:
+        parsed = parse_compiled_unit_error(error)
+        if parsed is None:
             continue
-        name = match.group("name")
-        if match.group("kind") == "GlobalScript":
-            relative = f"scripts/{name}/{name}.gml"
-        else:
-            event = _OBJECT_EVENT_UNIT.match(name)
-            if event is None:
-                continue
-            relative = f"objects/{event.group('object')}/{event.group('event')}_{event.group('number')}.gml"
+        relative, line, message = parsed
         path = root / relative
         if path.is_symlink() or not path.is_file():
             continue
-        line = int(match.group("line")) + 1
-        entry: dict[str, Any] = {"file": relative, "line": line, "message": match.group("message").strip()}
+        entry: dict[str, Any] = {"file": relative, "line": line, "message": message}
         if compiled_root is not None and not (project / relative).is_file():
             entry["only_in_build"] = True
         try:
@@ -1061,11 +1069,12 @@ def compile_snapshot(
         )
         return result
     if result.errors:
+        n = len(result.errors)
+        noun = "error" if n == 1 else "errors"
         result.message = (
-            f"The compiler reported {len(result.errors)} error(s). Fix them and build again; each error line "
-            "names the script or object event and the line number. If the errors are in files you are not "
-            "working on, someone else's edit is half done: build with isolate_paths (the base revision plus "
-            "only your files) instead."
+            f"The compiler reported {n} {noun}. Fix them and build again. "
+            "If the errors are in files you are not working on, run gm_snapshot_compile with isolate_paths "
+            "(the base revision plus only your files)."
         )
     elif crashed:
         result.message = (
