@@ -22,6 +22,8 @@ class RunnerIgorMixin:
         self.last_action_label = action_label
         self.last_failure_message = None
         self.last_failure_retryable = False
+        self.last_compile_errors = []
+        self.last_compile_error_locations = []
 
     def _remember_failure(self, message: str, *, retryable: bool = False) -> None:
         """Store the most recent runner failure for command wrappers."""
@@ -400,6 +402,26 @@ class RunnerIgorMixin:
                             runtime_version=self.runtime_version,
                         )
                     if not build.ok:
+                        self.last_compile_error_locations = list(public.get("error_locations") or [])
+                        self.last_compile_errors = list(public.get("errors") or [])
+                        located_keys = set()
+                        for loc in self.last_compile_error_locations:
+                            if isinstance(loc, dict):
+                                path = str(loc.get("file") or "")
+                                line = loc.get("line")
+                                msg = str(loc.get("message") or "").strip()
+                                if path and line is not None and msg:
+                                    located_keys.add((path, int(line), " ".join(msg.split())))
+                                    print(f"{path}:{line}: {msg}")
+                                elif msg:
+                                    print(msg)
+                        for err in self.last_compile_errors:
+                            parsed_err = snapshot_build.parse_compiled_unit_error(str(err))
+                            if parsed_err is not None:
+                                rel, err_line, err_msg = parsed_err
+                                if (rel, err_line, " ".join(err_msg.split())) in located_keys:
+                                    continue
+                            print(err)
                         self._remember_failure(public.get("message", "Snapshot compile failed"))
                     return build.ok
                 finally:

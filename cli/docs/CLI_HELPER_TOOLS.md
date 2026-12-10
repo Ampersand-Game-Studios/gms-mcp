@@ -223,12 +223,25 @@ gms --project-root gamemaker diagnostics
 gms --json --project-root gamemaker diagnostics
 ```
 
+Example - persistent (PowerShell):
+```powershell
+$Env:PROJECT_ROOT = "$PWD\gamemaker"
+```
+
+Example - persistent (bash/zsh):
+```bash
+export PROJECT_ROOT="$(git rev-parse --show-toplevel)/gamemaker"
+```
+
+If neither flag nor env-var is supplied the CLI falls back to searching upward from the current working directory for a `.yyp` file (and also checks for a `gamemaker/` folder while searching).
+
 ## Machine-Readable JSON Output Contract (`--json`)
 
 Every `gms` command accepts the global `--json` flag (placed before or after the subcommand) to emit a single, stable JSON object on `stdout` instead of human-oriented terminal text or tables. Interactive telemetry prompts are automatically suppressed when `--json` is used.
 
 ```bash
-gms --json --project-root gamemaker room list
+gms --json --project-root gamemaker room ops list
+gms --json --project-root gamemaker room instance list r_level
 gms --project-root gamemaker event list o_player --json
 gms --json --version
 ```
@@ -241,7 +254,7 @@ Every `--json` invocation writes one JSON object with these fixed top-level fiel
 | --- | --- | --- |
 | `schema_version` | `string` | Contract version (`"1.0"`). Additive fields may be introduced within `1.x`; breaking changes increment the major version. |
 | `ok` | `boolean` | `true` when the command succeeded, `false` otherwise. |
-| `command` | `string` | Canonical dotted command name (e.g. `diagnostics`, `room.instances.list`, `asset.create.script`, `version`). |
+| `command` | `string` | Canonical dotted command name (e.g. `diagnostics`, `room.ops.list`, `room.instance.list`, `asset.create.script`, `version`). |
 | `exit_code` | `integer` | Process exit code (`0` on success, non-zero on failure). |
 | `message` | `string` | Short summary of the outcome. |
 | `data` | `object` | Structured command payload (for example `rooms`, `layers`, `events`, `items`, `diagnostics`, or `run_log`). |
@@ -249,18 +262,6 @@ Every `--json` invocation writes one JSON object with these fixed top-level fiel
 | `error` | `object \| null` | `null` on success; `{code, type, message, details}` on failure. |
 | `stdout` | `string` | Captured human-readable stdout produced by the handler, if any. |
 | `stderr` | `string` | Captured stderr produced by the handler, if any. |
-
-Example - persistent (PowerShell):
-```powershell
-$Env:PROJECT_ROOT = "$PWD\gamemaker"
-```
-
-Example - persistent (bash/zsh):
-```bash
-export PROJECT_ROOT="$(git rev-parse --show-toplevel)/gamemaker"
-```
-
-If neither flag nor env-var is supplied the CLI falls back to searching upward from the current working directory for a `.yyp` file (and also checks for a `gamemaker/` folder while searching).
 
 ## **CRITICAL: PowerShell Syntax**
 
