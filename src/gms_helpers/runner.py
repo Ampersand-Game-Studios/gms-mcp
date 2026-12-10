@@ -49,6 +49,8 @@ class GameMakerRunner(
         self.last_run_label: Optional[str] = None
         self.last_run_log: Optional[str] = None
         self.last_run_output: Optional[list[str]] = None
+        self.last_compile_errors: list[str] = []
+        self.last_compile_error_locations: list[Dict[str, Any]] = []
         self._runtime_manager = RuntimeManager(self.project_root)
         self._session_manager = RunSessionManager(self.project_root)
 

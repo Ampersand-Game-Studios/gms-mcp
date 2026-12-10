@@ -25,7 +25,7 @@ if str(SRC_ROOT) not in sys.path:
 
 from gms_helpers import gms, live_session, snapshot_build
 from gms_helpers.cli_output import CLI_JSON_SCHEMA_VERSION
-from gms_helpers.commands.runner_commands import handle_runner_run
+from gms_helpers.commands.runner_commands import handle_runner_compile, handle_runner_run
 from gms_helpers.exceptions import ProjectNotFoundError
 
 
@@ -424,6 +424,45 @@ class TestRunOutputAndRunLog(unittest.TestCase):
             self.assertIn("QUICK_TEST_OK", stdout_buf.getvalue())
             self.assertEqual(result.data["log_tail"], ["QUICK_TEST_OK"])
 
+    def test_macos_compile_failure_prints_and_returns_error_locations(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            project = _create_minimal_project(Path(tmpdir) / "game")
+            fake_build = MagicMock(ok=False)
+            fake_public = {
+                "ok": False,
+                "status": "BUILD_FAILED",
+                "error_locations": [
+                    {
+                        "file": "objects/o_boot/Create_0.gml",
+                        "line": 1,
+                        "message": "malformed assignment statement",
+                    }
+                ],
+                "errors": ["Error : gml_Object_o_boot_Create_0(0) : malformed assignment statement"],
+                "message": "The compiler reported 1 error. Fix them and build again.",
+            }
+            stdout_buf = io.StringIO()
+            args = argparse.Namespace(
+                project_root=str(project),
+                platform="macOS",
+                runtime="VM",
+                runtime_version=None,
+            )
+            with (
+                patch("gms_helpers.snapshot_build.label_pipeline"),
+                patch(
+                    "gms_helpers.snapshot_build.snapshot_compile",
+                    return_value=(fake_public, fake_build, None, None),
+                ),
+                patch("gms_helpers.runner.gamemaker_machine_operation"),
+                contextlib.redirect_stdout(stdout_buf),
+            ):
+                result = handle_runner_compile(args)
+
+            self.assertFalse(result.success)
+            self.assertIn("objects/o_boot/Create_0.gml:1: malformed assignment statement", stdout_buf.getvalue())
+            self.assertEqual(result.data["error_locations"], fake_public["error_locations"])
+
 
 class TestClaudePluginHooks(unittest.TestCase):
     """MCP-19: hooks.json matcher coverage and structured hookSpecificOutput.additionalContext."""
@@ -507,6 +546,7 @@ class TestClaudePluginHooks(unittest.TestCase):
         self.assertIn("objects/o_player/Create_0.gml:12", out2["hookSpecificOutput"]["additionalContext"])
 
         # 3. FastMCP wire shape: structuredContent wrapped under {"result": {...}} with error_locations
+        #    Must not duplicate raw Igor error lines when structured error_locations are present.
         wire_payload = {
             "hook_event_name": "PostToolUse",
             "tool_name": "mcp__plugin_gms-mcp_gms__gm_snapshot_compile",
@@ -523,7 +563,8 @@ class TestClaudePluginHooks(unittest.TestCase):
                                 "message": 'unexpected symbol ";" in expression',
                             }
                         ],
-                        "message": "The compiler reported 1 error(s).",
+                        "errors": ['Final Compile...Error : gml_Object_o_boot_Create_0(0) : unexpected symbol ";"'],
+                        "message": "The compiler reported 1 error.",
                     }
                 },
             },
@@ -541,9 +582,59 @@ class TestClaudePluginHooks(unittest.TestCase):
         ctx_wire = out_wire["hookSpecificOutput"]["additionalContext"]
         self.assertIn("objects/o_boot/Create_0.gml:1", ctx_wire)
         self.assertIn('unexpected symbol ";" in expression', ctx_wire)
+        self.assertNotIn("Final Compile...Error", ctx_wire)
+        self.assertNotIn("gml_Object_o_boot_Create_0(0)", ctx_wire)
         self.assertNotIn('\\"', ctx_wire)
 
-        # 4. Clean success emits nothing
+        # 4. Run/test failure headers and truncation notice (+N more)
+        test_fail_payload = {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "mcp__gms__gm_test_run",
+            "tool_response": {
+                "ok": False,
+                "status": "TEST_FAILED",
+                "errors": [f"scripts/s_{i}/s_{i}.gml:{i}: assertion failed" for i in range(1, 14)],
+            },
+        }
+        proc_test_fail = subprocess.run(
+            [bash, str(script)],
+            input=json.dumps(test_fail_payload),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(proc_test_fail.returncode, 0, proc_test_fail.stderr)
+        ctx_test_fail = json.loads(proc_test_fail.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Test issues detected (gm_test_run, TEST_FAILED)", ctx_test_fail)
+        self.assertIn("... (+3 more)", ctx_test_fail)
+
+        run_fail_payload = {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "mcp__gms__gm_run",
+            "tool_response": {
+                "ok": False,
+                "status": "GAME_EXITED",
+                "error": "Process exited with code 1",
+                "stdout": "objects/o_boot/Create_0.gml:1: malformed assignment\n[ERROR] The compiler reported 1 error.\n",
+            },
+        }
+        proc_run_fail = subprocess.run(
+            [bash, str(script)],
+            input=json.dumps(run_fail_payload),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(proc_run_fail.returncode, 0, proc_run_fail.stderr)
+        ctx_run_fail = json.loads(proc_run_fail.stdout)["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("Run issues detected (gm_run, GAME_EXITED)", ctx_run_fail)
+        self.assertIn("objects/o_boot/Create_0.gml:1: malformed assignment", ctx_run_fail)
+        self.assertNotIn("Process exited with code 1", ctx_run_fail)
+        self.assertNotIn("[ERROR]", ctx_run_fail)
+
+        # 5. Clean success emits nothing
         ok_payload = {
             "hook_event_name": "PostToolUse",
             "tool_name": "mcp__gms__gm_snapshot_compile",
@@ -567,8 +658,28 @@ class TestDocsExamples(unittest.TestCase):
     def test_cli_docs_have_no_nonexistent_asset_list_and_document_json(self):
         doc_text = (REPO_ROOT / "cli" / "docs" / "CLI_HELPER_TOOLS.md").read_text(encoding="utf-8")
         self.assertNotIn("asset list", doc_text)
+        self.assertNotIn("room list", doc_text)
+        self.assertNotIn("room instances list", doc_text)
+        self.assertNotIn("room.instances.list", doc_text)
+        self.assertIn("room ops list", doc_text)
+        self.assertIn("room instance list", doc_text)
+        self.assertIn("room.instance.list", doc_text)
         self.assertIn("--json", doc_text)
         self.assertIn("schema_version", doc_text)
+        # PROJECT_ROOT examples must appear before the JSON contract section
+        self.assertLess(
+            doc_text.index("Example - persistent (PowerShell):"),
+            doc_text.index("## Machine-Readable JSON Output Contract"),
+        )
+
+    def test_help_epilog_examples_parse(self):
+        parser = gms.create_parser()
+        epilog = parser.epilog or ""
+        self.assertNotIn("room instances list", epilog)
+        self.assertIn("gms --json room instance list r_level", epilog)
+        parsed = parser.parse_args(["--json", "room", "instance", "list", "r_level"])
+        self.assertTrue(parsed.json_output)
+        self.assertEqual(parsed.category, "room")
 
     def test_readme_includes_claude_code_editing_profile_example(self):
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
