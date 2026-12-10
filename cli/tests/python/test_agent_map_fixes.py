@@ -274,6 +274,74 @@ class TestRunOutputAndRunLog(unittest.TestCase):
                 snapshot_build.read_run_artifact(project, None)
             self.assertIn("symlink", str(ctx.exception).lower())
 
+    def test_cleanup_and_archive_clear_stale_log_when_debug_log_missing(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            project = _create_minimal_project(root / "game")
+            run_dir = snapshot_build.runs_directory(project, "run")
+            run_dir.mkdir(parents=True, exist_ok=True)
+            (run_dir / "run.log").write_text("STALE_PREVIOUS_RUN\n", encoding="utf-8")
+            live_session._write_run_meta(run_dir, label="run", run_id="run_old_1", pid=111)
+
+            # 1. _cleanup with missing debug.txt clears stale run.log and run_meta.json.
+            staging = root / "session_missing"
+            staging.mkdir()
+            work_dir = root / "work_missing"
+            work_dir.mkdir()
+            save_dir = root / "save_dir"
+            save_dir.mkdir()
+            fake_session = live_session.LiveSession(
+                project_root=project,
+                label="run",
+                process=MagicMock(pid=222),
+                bridge=MagicMock(),
+                lock=MagicMock(),
+                label_lock=MagicMock(),
+                save_dir=save_dir,
+                staging=staging,
+                debug_log=staging / "debug.txt",
+                run_dir=run_dir,
+                work_dir=work_dir,
+                run_id="run_new_2",
+            )
+            live_session._cleanup(fake_session)
+            self.assertFalse((run_dir / "run.log").exists())
+            self.assertFalse((run_dir / "run_meta.json").exists())
+
+            # 2. _archive_run_log with an existing debug.txt writes both together.
+            fresh_debug = root / "fresh_debug.txt"
+            fresh_debug.write_text("NEW_RUN_OUTPUT\n", encoding="utf-8")
+            archived = live_session._archive_run_log(run_dir, fresh_debug, label="run", run_id="run_new_3", pid=333)
+            self.assertEqual(archived, run_dir / "run.log")
+            self.assertEqual((run_dir / "run.log").read_text(encoding="utf-8"), "NEW_RUN_OUTPUT\n")
+            meta = json.loads((run_dir / "run_meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["run_id"], "run_new_3")
+
+            # 3. _archive_persisted with missing debug.txt also clears stale archive files.
+            from gms_helpers.run_session import RunSessionManager
+
+            state_root = root / "sessions_state"
+            with patch.object(RunSessionManager, "_state_root", staticmethod(lambda: state_root)):
+                manager = RunSessionManager(project)
+                persisted_staging = root / "session_persisted"
+                persisted_staging.mkdir()
+                persisted = manager.create_session(
+                    pid=os.getpid(),
+                    exe_path=str(persisted_staging / "game.ios"),
+                    platform_target="macOS",
+                    log_file=str(persisted_staging / "debug.txt"),
+                    isolated_runtime=True,
+                    runtime_label="run",
+                    runtime_save_dir=str(save_dir),
+                )
+                with patch(
+                    "gms_helpers.live_session._persisted_paths",
+                    return_value=(save_dir, persisted_staging, persisted_staging / "debug.txt", None),
+                ):
+                    live_session._archive_persisted(project, persisted)
+            self.assertFalse((run_dir / "run.log").exists())
+            self.assertFalse((run_dir / "run_meta.json").exists())
+
     def test_macos_foreground_run_returns_game_output_and_metadata(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             project = _create_minimal_project(Path(tmpdir) / "game")
