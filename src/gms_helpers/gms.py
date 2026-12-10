@@ -68,7 +68,7 @@ Examples:
   gms workflow duplicate scripts/old.yy new_script
   gms room layer add r_level background my_bg
   gms maintenance auto --fix --verbose
-  gms --json room instances list r_level   # Stable JSON output (schema v1.0)
+  gms --json room instance list r_level    # Stable JSON output (schema v1.0)
   gms run start --output-location temp     # Use IDE-style temp directory (default)
   gms run start --output-location project  # Use classic output folder in project
 
