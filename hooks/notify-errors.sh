@@ -41,26 +41,32 @@ def parse_maybe_json(value):
     return value
 
 
+def unwrap_result_dict(obj):
+    if isinstance(obj, dict) and isinstance(obj.get("result"), dict) and "ok" not in obj and "status" not in obj:
+        return obj["result"]
+    return obj
+
+
 def extract_response_dict(payload):
     raw = payload.get("tool_response")
     parsed = parse_maybe_json(raw)
     if isinstance(parsed, dict):
         if isinstance(parsed.get("structuredContent"), dict):
-            return parsed["structuredContent"]
+            return unwrap_result_dict(parsed["structuredContent"])
         content = parsed.get("content")
         if isinstance(content, list):
             for block in content:
                 if isinstance(block, dict) and isinstance(block.get("text"), str):
                     inner = parse_maybe_json(block["text"])
                     if isinstance(inner, dict):
-                        return inner
-        return parsed
+                        return unwrap_result_dict(inner)
+        return unwrap_result_dict(parsed)
     if isinstance(parsed, list):
         for block in parsed:
             if isinstance(block, dict) and isinstance(block.get("text"), str):
                 inner = parse_maybe_json(block["text"])
                 if isinstance(inner, dict):
-                    return inner
+                    return unwrap_result_dict(inner)
     return {}
 
 
@@ -76,25 +82,26 @@ def collect_error_lines(payload, response):
     lines = []
     seen = set()
 
-    raw_errors = response.get("errors")
-    if isinstance(raw_errors, list):
-        for entry in raw_errors:
-            if isinstance(entry, dict):
-                location = entry.get("file") or entry.get("script") or entry.get("path") or ""
-                line_no = entry.get("line")
-                msg = entry.get("message") or entry.get("error") or ""
-                if location and line_no is not None:
-                    prefix = f"{location}:{line_no}"
-                elif location:
-                    prefix = str(location)
-                else:
-                    prefix = ""
-                if prefix and msg:
-                    add_line(lines, seen, f"{prefix}: {msg}")
-                elif msg or prefix:
-                    add_line(lines, seen, msg or prefix)
-            elif entry:
-                add_line(lines, seen, entry)
+    for field_name in ("error_locations", "errors"):
+        raw_errors = response.get(field_name)
+        if isinstance(raw_errors, list):
+            for entry in raw_errors:
+                if isinstance(entry, dict):
+                    location = entry.get("file") or entry.get("script") or entry.get("path") or ""
+                    line_no = entry.get("line")
+                    msg = entry.get("message") or entry.get("error") or ""
+                    if location and line_no is not None:
+                        prefix = f"{location}:{line_no}"
+                    elif location:
+                        prefix = str(location)
+                    else:
+                        prefix = ""
+                    if prefix and msg:
+                        add_line(lines, seen, f"{prefix}: {msg}")
+                    elif msg or prefix:
+                        add_line(lines, seen, msg or prefix)
+                elif entry:
+                    add_line(lines, seen, entry)
 
     runtime_errors = response.get("runtime_errors")
     if isinstance(runtime_errors, list):

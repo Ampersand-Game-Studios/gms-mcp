@@ -506,7 +506,44 @@ class TestClaudePluginHooks(unittest.TestCase):
         self.assertEqual(out2["hookSpecificOutput"]["hookEventName"], "PostToolUseFailure")
         self.assertIn("objects/o_player/Create_0.gml:12", out2["hookSpecificOutput"]["additionalContext"])
 
-        # 3. Clean success emits nothing
+        # 3. FastMCP wire shape: structuredContent wrapped under {"result": {...}} with error_locations
+        wire_payload = {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "mcp__plugin_gms-mcp_gms__gm_snapshot_compile",
+            "tool_response": {
+                "content": [{"type": "text", "text": json.dumps({"ok": False, "status": "BUILD_FAILED"})}],
+                "structuredContent": {
+                    "result": {
+                        "ok": False,
+                        "status": "BUILD_FAILED",
+                        "error_locations": [
+                            {
+                                "file": "objects/o_boot/Create_0.gml",
+                                "line": 1,
+                                "message": 'unexpected symbol ";" in expression',
+                            }
+                        ],
+                        "message": "The compiler reported 1 error(s).",
+                    }
+                },
+            },
+        }
+        proc_wire = subprocess.run(
+            [bash, str(script)],
+            input=json.dumps(wire_payload),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(proc_wire.returncode, 0, proc_wire.stderr)
+        out_wire = json.loads(proc_wire.stdout)
+        ctx_wire = out_wire["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("objects/o_boot/Create_0.gml:1", ctx_wire)
+        self.assertIn('unexpected symbol ";" in expression', ctx_wire)
+        self.assertNotIn('\\"', ctx_wire)
+
+        # 4. Clean success emits nothing
         ok_payload = {
             "hook_event_name": "PostToolUse",
             "tool_name": "mcp__gms__gm_snapshot_compile",
