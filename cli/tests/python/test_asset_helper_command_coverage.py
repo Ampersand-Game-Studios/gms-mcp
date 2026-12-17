@@ -860,8 +860,11 @@ class TestMaintenanceCommands(unittest.TestCase):
                     SimpleNamespace(output=str(output_file)),
                 )
             self.assertTrue(result)
-            self.assertIn("Comprehensive audit complete", output)
+            self.assertIn("[OK] Audit complete", output)
+            self.assertNotIn("Phase", output)
             saved = json.loads(output_file.read_text(encoding="utf-8"))
+            self.assertNotIn("phase", saved)
+            self.assertNotIn("status", saved)
             self.assertEqual(saved["counts"]["truly_orphan"], 2)
 
         with (
@@ -881,11 +884,12 @@ class TestMaintenanceCommands(unittest.TestCase):
         ):
             result, output = _capture_output(
                 asset_helper.maint_purge_command,
-                SimpleNamespace(apply=True, delete=True, keep=[], project_root="/tmp/project"),
+                SimpleNamespace(apply=True, keep=[], project_root="/tmp/project"),
             )
         # A move error is a failed purge, not a success.
         self.assertFalse(result)
-        self.assertIn("Final deletion from trash folder not yet implemented", output)
+        self.assertIn("[PACKAGE] MOVE MODE: Moving files to trash folder...", output)
+        self.assertNotIn("delet", output.lower())
         self.assertIn("[ERROR] warn", output)
 
         with patch(
@@ -917,17 +921,15 @@ class TestMaintenanceCommands(unittest.TestCase):
         self.assertFalse(result)
         self.assertIn("[ERROR] bad project", output)
 
-    def test_test_command_and_purge_no_orphans(self):
-        result, output = _capture_output(asset_helper.maint_test_command, SimpleNamespace())
-        self.assertTrue(result)
-        self.assertIn("Maintenance system initialized", output)
+    def test_purge_no_orphans_and_no_placeholder_commands(self):
+        self.assertFalse(hasattr(asset_helper, "maint_test_command"))
 
         with (
             patch("gms_helpers.asset_cli.maintenance.find_orphaned_assets", return_value=[]),
         ):
             result, output = _capture_output(
                 asset_helper.maint_purge_command,
-                SimpleNamespace(apply=False, delete=False, keep=[], project_root="/tmp/project"),
+                SimpleNamespace(apply=False, keep=[], project_root="/tmp/project"),
             )
         self.assertTrue(result)
         self.assertIn("No orphaned assets found to purge", output)

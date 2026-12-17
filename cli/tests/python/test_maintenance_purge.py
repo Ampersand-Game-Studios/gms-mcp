@@ -1,3 +1,5 @@
+import contextlib
+import io
 import unittest
 import os
 import shutil
@@ -75,7 +77,6 @@ class TestMaintenancePurge(unittest.TestCase):
     def test_purge_dry_run(self):
         class Args:
             apply = False
-            delete = False
             keep = []
             project_root = self.test_dir
 
@@ -88,12 +89,15 @@ class TestMaintenancePurge(unittest.TestCase):
     def test_purge_apply(self):
         class Args:
             apply = True
-            delete = False
             keep = []
             project_root = self.test_dir
 
-        # Should move orphaned assets to trash
-        maint_purge_command(Args())
+        # Should move orphaned assets to trash, and say only that (content CLI-05)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertTrue(maint_purge_command(Args()))
+        self.assertIn("[OK] Moved 2 files to", out.getvalue())
+        self.assertNotIn("delet", out.getvalue().lower())
 
         self.assertFalse((self.project_root / "objects" / "obj_orphaned" / "obj_orphaned.yy").exists())
         self.assertFalse((self.project_root / "scripts" / "scr_orphaned.yy").exists())
@@ -115,7 +119,6 @@ class TestMaintenancePurge(unittest.TestCase):
 
         class Args:
             apply = True
-            delete = False
             keep = ["scr_orphaned"]
             project_root = self.test_dir
 

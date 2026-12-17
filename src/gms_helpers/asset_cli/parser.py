@@ -33,7 +33,6 @@ from .maintenance import (
     maint_prune_missing_command,
     maint_purge_command,
     maint_sync_events_command,
-    maint_test_command,
     maint_validate_json_command,
     maint_validate_paths_command,
     remove_folder_command,
@@ -392,17 +391,10 @@ Maintenance Commands:
     audit_parser.set_defaults(func=maint_audit_command)
 
     # Purge command (safe deletion with trash folder)
-    purge_parser = maint_subparsers.add_parser("purge", help="Move or delete orphaned assets with safety checks")
-    purge_parser.add_argument("--apply", action="store_true", help="Actually move/delete files (default is dry-run)")
-    purge_parser.add_argument(
-        "--delete", action="store_true", help="Actually delete files after moving to trash (requires --apply)"
-    )
+    purge_parser = maint_subparsers.add_parser("purge", help="Move orphaned assets to the project trash")
+    purge_parser.add_argument("--apply", action="store_true", help="Move the files (default is dry-run)")
     purge_parser.add_argument("--keep", nargs="*", help="Additional patterns to keep (beyond maintenance_keep.txt)")
     purge_parser.set_defaults(func=maint_purge_command)
-
-    # Placeholder for additional maintenance commands
-    maint_test = maint_subparsers.add_parser("test", help="Test maintenance system")
-    maint_test.set_defaults(func=maint_test_command)
 
     # Remove-folder command
     remove_folder_parser = maint_subparsers.add_parser("remove-folder", help="Remove a folder from the .yyp file")

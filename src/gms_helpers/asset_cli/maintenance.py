@@ -253,7 +253,7 @@ def maint_clean_old_files_command(args):
                 print(f"\n[ERROR] Found {found} .old.yy files but moved only {deleted} to trash")
                 return False
             if delete:
-                print(f"\n[OK] Found {found} .old.yy files, deleted {deleted}")
+                print(f"\n[OK] Found {found} .old.yy files, moved {deleted} to the project trash")
             else:
                 print(f"\n[INFO] Found {found} .old.yy files (use --delete to remove them)")
         else:
@@ -338,13 +338,6 @@ def maint_fix_issues_command(args):
         return False
 
 
-def maint_test_command(args):
-    """Test command for maintenance system."""
-    print("[MAINT] Maintenance system initialized!")
-    print("Available maintenance commands will be added in subsequent steps.")
-    return True
-
-
 def maint_audit_command(args):
     """Run comprehensive asset analysis and generate report."""
     output_file = args.output
@@ -352,10 +345,8 @@ def maint_audit_command(args):
     print(f"[REPORT] Report will be saved to: {output_file}")
 
     try:
-        # Import the comprehensive analysis function (Phase 1 + 2)
         from ..maintenance.audit import comprehensive_analysis
 
-        # Run comprehensive analysis (Phase 1 + 2)
         analysis_results = comprehensive_analysis(".")
 
         # Generate comprehensive report from analysis results
@@ -369,8 +360,6 @@ def maint_audit_command(args):
 
         report = {
             "timestamp": datetime.now().isoformat(),
-            "phase": "Phase 1 + 2 - Comprehensive Analysis Complete",
-            "status": "comprehensive_analysis_implemented",
             "counts": {
                 "total_files_on_disk": phase_2["filesystem_files_count"],
                 "total_referenced_files": phase_1["referenced_files_count"],
@@ -395,8 +384,8 @@ def maint_audit_command(args):
         with open(output_file, "w") as f:
             json.dump(report, f, indent=2)
 
-        print(f"[OK] Comprehensive audit complete (Phase 1 + 2)!")
-        print(f"[SUMMARY] Summary:")
+        print("[OK] Audit complete")
+        print("[SUMMARY] Summary:")
         print(f"   - Total files on disk: {phase_2['filesystem_files_count']}")
         print(f"   - Referenced files: {phase_1['referenced_files_count']}")
         print(f"   - Missing files: {final['missing_but_referenced_count']}")
@@ -427,9 +416,8 @@ def maint_audit_command(args):
 
 
 def maint_purge_command(args):
-    """Move or delete orphaned assets with safety checks."""
+    """Move orphaned assets to the project trash with safety checks."""
     apply_changes = args.apply
-    delete_after_move = args.delete
     additional_keep_patterns = args.keep or []
 
     # "." (the CLI default) is the working directory; never let an env override pick another project.
@@ -437,8 +425,6 @@ def maint_purge_command(args):
 
     if not apply_changes:
         print("[SCAN] DRY RUN: Analyzing what would be purged...")
-    elif delete_after_move:
-        print("[DELETE]  PURGE MODE: Moving files to trash then deleting...")
     else:
         print("[PACKAGE] MOVE MODE: Moving files to trash folder...")
 
@@ -490,12 +476,6 @@ def maint_purge_command(args):
                 print(f"[ERROR] {err}")
 
         print(f"[OK] Moved {result['moved_count']} files to {result['trash_folder']}")
-
-        if delete_after_move:
-            # Note: For now, we don't actually delete from trash for extra safety
-            # unless we implement the full "run tests before delete" logic.
-            print("[WARN]  Final deletion from trash folder not yet implemented for safety.")
-            print(f"[INFO] Files are safe in {result['trash_folder']}")
 
         return not result["errors"]
 

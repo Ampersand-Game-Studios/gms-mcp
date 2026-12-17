@@ -521,7 +521,7 @@ class TestAssetHelperAdditionalCoverage(unittest.TestCase):
                 _create_args("clean", delete=True),
             )
         self.assertTrue(result)
-        self.assertIn("deleted 2", output)
+        self.assertIn("moved 2 to the project trash", output)
 
         with patch(
             "gms_helpers.maintenance.event_sync.sync_all_object_events",
@@ -559,7 +559,7 @@ class TestAssetHelperAdditionalCoverage(unittest.TestCase):
         with patch("gms_helpers.asset_cli.maintenance.find_orphaned_assets", return_value=[]):
             result, output = _capture_output(
                 asset_helper.maint_purge_command,
-                _create_args("purge", apply=True, delete=False),
+                _create_args("purge", apply=True),
             )
         self.assertTrue(result)
         self.assertIn("No orphaned assets found", output)
@@ -576,7 +576,7 @@ class TestAssetHelperAdditionalCoverage(unittest.TestCase):
         ):
             result, output = _capture_output(
                 asset_helper.maint_purge_command,
-                _create_args("purge", apply=True, delete=False),
+                _create_args("purge", apply=True),
             )
         self.assertTrue(result)
         self.assertIn("protected by keep patterns", output)
@@ -597,11 +597,12 @@ class TestAssetHelperAdditionalCoverage(unittest.TestCase):
         ):
             result, output = _capture_output(
                 asset_helper.maint_purge_command,
-                _create_args("purge", apply=True, delete=True),
+                _create_args("purge", apply=True),
             )
         self.assertFalse(result)
         self.assertIn("trash fail", output)
-        self.assertIn("Final deletion from trash folder not yet implemented", output)
+        self.assertIn("[OK] Moved 1 files to .trash", output)
+        self.assertNotIn("delet", output.lower())
 
         with patch("gms_helpers.maintenance.audit.comprehensive_analysis", side_effect=RuntimeError("audit fail")):
             result, output = _capture_output(asset_helper.maint_audit_command, _create_args("audit"))
