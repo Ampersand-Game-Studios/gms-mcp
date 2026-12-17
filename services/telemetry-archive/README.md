@@ -1,13 +1,23 @@
 # Telemetry archive job
 
-Copies each week of telemetry (raw event files and daily aggregates) from the telemetry
-service's archive endpoints to the Ampersand Shared Drive, the only copy outside Cloudflare.
-Raw events stay in R2 for 90 days, so a week has to be archived before then.
+Stores daily aggregates and pseudonymized events long term. The service keeps raw events for
+90 days, so each week needs to be archived while those events are available.
 
-Every raw event loses its `session_id` and `install_hash` before it is bundled, so the archive
-holds no identifiers and is kept indefinitely. A raw object that is not gzipped NDJSON stops its
-week from uploading rather than going out unchecked. Each cleaned manifest lists the removed
-fields under `identifiers_removed` and records the cleaned objects' sizes.
+## Archive format
+
+Version 2 preserves daily aggregates unchanged. When events are available, the bundle contains
+one `sessions/events.ndjson.gz` file. Each build generates fresh random `session_id` and
+`event_id` values. Group by session within one bundle and use event IDs to count retries
+only once. Sessions spanning weeks are split. Never join these IDs across builds or ranges.
+
+`elapsed_ms` is measured from the earliest observed event in that session in the bundle.
+Tied times do not establish order. The job drops install hashes, absolute event timestamps,
+source batch names and individual upload times. Unusual sequences or environments may still
+be recognizable. The manifest records `archive_version`, row count (`event_count`, including
+retries), `session_count` and output sizes. Missing session information or unknown event
+fields stop publication of that week.
+
+## Schedule
 
 It runs daily at 03:30 from launchd on the Mac mini. Each run archives every complete
 Monday–Sunday UTC week inside raw retention unless its manifest on the Drive was uploaded at
@@ -49,11 +59,15 @@ shows which code archived each week. Log: `~/Library/Logs/gms-mcp-telemetry-arch
 ~/.local/share/gms-mcp-telemetry-archive/current/run.sh --check-restore    # restore the newest week, compare with its manifest
 ~/.local/share/gms-mcp-telemetry-archive/current/run.sh --check-restore 20261102-20261108
 ~/.local/share/gms-mcp-telemetry-archive/current/run.sh --test-alert       # send a test alert email
-~/.local/share/gms-mcp-telemetry-archive/current/run.sh --strip-archived   # remove identifiers from weeks archived before stripping
+~/.local/share/gms-mcp-telemetry-archive/current/run.sh --strip-archived   # migrate older bundles to version 2
 ```
 
-`--strip-archived` rewrites, in place, every week on the Drive whose manifest has no
-`identifiers_removed`: bundle first, manifest last, so an interrupted run is finished by the next.
+`--strip-archived` checks each older bundle against its manifest before replacing it.
+If sessions were already stripped, verify that the original events are still available
+and rebuild that range from the service before migrating. Never refresh expired ranges
+from the service. They may have only totals left. Totals-only archives keep their data.
+The job reads uploads back and compares bytes. If interrupted after a migration bundle
+upload, rerun the command to recover the matching manifest from the bundle.
 
 `--check-restore` downloads the week's bundle and manifest from the Drive into a temporary
 folder, unpacks the bundle and checks that every object in the manifest is there with its size.

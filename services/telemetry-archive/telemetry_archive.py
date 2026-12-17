@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
 """Copy each week of telemetry from the service's archive endpoints to the Shared Drive.
 
-Raw events lose their session ID and install hash before they leave this machine, so the archive
-holds no identifiers. Runs daily from launchd (see install.sh). Every complete Monday-Sunday UTC week still inside
+Replace event and session IDs per bundle, drop install hashes and keep only relative event times. Runs daily from launchd (see install.sh). Every complete Monday-Sunday UTC week still inside
 raw retention is archived unless its manifest on the Drive was uploaded after the week settled,
 so a missed or failed week is retried on the next run and a recent week is refreshed until late
 events can no longer reach it. Failures email TELEMETRY_ALERT_ACCOUNT through gws-account.
@@ -13,6 +12,7 @@ from __future__ import annotations
 import argparse
 import base64
 import gzip
+import hashlib
 import http.client
 import json
 import os
@@ -21,6 +21,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import uuid
 from dataclasses import dataclass
 from email.message import EmailMessage
 from datetime import date, datetime, timedelta, timezone
@@ -50,10 +51,27 @@ REQUEST_ATTEMPTS = 5
 RETRY_BASE_SECONDS = 2.0
 RETRYABLE_HTTP_STATUSES = {408, 425, 429, 500, 502, 503, 504}
 
-# Event fields that link events to one session or install. They are removed from every raw event
-# before it is archived, and a manifest lists them under IDENTIFIERS_REMOVED_KEY once its bundle is clean.
-IDENTIFIER_FIELDS = ("session_id", "install_hash")
-IDENTIFIERS_REMOVED_KEY = "identifiers_removed"
+ARCHIVE_VERSION = 2
+SESSION_FILE = "sessions/events.ndjson.gz"
+USAGE_FIELDS = {
+    "schema_version",
+    "surface",
+    "event_type",
+    "action",
+    "tool_name",
+    "tool_family",
+    "result",
+    "error_family",
+    "duration_ms",
+    "duration_bucket",
+    "execution_mode",
+    "gms_mcp_version",
+    "os_family",
+    "python_version",
+    "interactive",
+    "ci",
+    "test_env",
+}
 
 
 class _RefuseRedirects(HTTPRedirectHandler):
@@ -202,54 +220,108 @@ def download_object(base_url: str, token: str, key: str, destination_root: Path)
     return destination
 
 
-def strip_identifiers(data: bytes, key: str) -> bytes:
-    """A gzipped NDJSON raw-event object with IDENTIFIER_FIELDS removed from every event."""
+def read_events(path: Path) -> list[dict]:
     try:
-        text = gzip.decompress(data).decode("utf-8")
+        text = gzip.decompress(path.read_bytes()).decode("utf-8")
     except (OSError, EOFError, UnicodeDecodeError) as error:
-        raise RuntimeError(f"{key} is not gzipped UTF-8 text: {error}") from error
-    lines: list[str] = []
+        raise RuntimeError(f"{path.name} is not gzipped UTF-8 text") from error
+    events = []
     for number, line in enumerate(text.splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
+        if line.strip():
             event = json.loads(line)
-        except json.JSONDecodeError as error:
-            raise RuntimeError(f"{key} line {number} is not JSON: {error}") from error
-        if not isinstance(event, dict):
-            raise RuntimeError(f"{key} line {number} is not an event object")
-        for field in IDENTIFIER_FIELDS:
-            event.pop(field, None)
-        lines.append(json.dumps(event, separators=(",", ":")) + "\n")
-    return gzip.compress("".join(lines).encode("utf-8"), mtime=0)
+            if not isinstance(event, dict):
+                raise RuntimeError(f"{path.name} line {number} is not an event object")
+            events.append(event)
+    return events
 
 
-def remove_identifiers(source_root: Path, manifest: dict) -> None:
-    """Strip identifiers from every raw object under source_root and record the new sizes in the manifest.
+def archive_events(events: list[dict]) -> list[dict]:
+    """Group across all batches in a range. Never persist the lookup tables or clock origins."""
+    sessions: dict[str, str] = {}
+    event_ids: dict[str, str] = {}
+    starts: dict[str, datetime] = {}
+    pending = []
+    for event in events:
+        if event.keys() - USAGE_FIELDS - {"timestamp", "session_id", "event_id", "install_hash"}:
+            raise RuntimeError("Unknown telemetry field; review before archiving")
+        if any(not isinstance(value, (str, int)) for key, value in event.items() if key in USAGE_FIELDS):
+            raise RuntimeError("Unexpected telemetry field type")
+        for field in ("session_id", "event_id", "timestamp"):
+            if not isinstance(event.get(field), str) or not event[field]:
+                raise RuntimeError(f"Missing {field}; recover original events before archiving")
+        session, identifier = event["session_id"], event["event_id"]
+        stamp = datetime.fromisoformat(event["timestamp"])
+        if stamp.tzinfo is None:
+            raise RuntimeError("Event timestamp has no timezone")
+        if session not in sessions:
+            sessions[session] = uuid.uuid4().hex
+        if identifier not in event_ids:
+            event_ids[identifier] = uuid.uuid4().hex
+        starts[session] = min(stamp, starts.get(session, stamp))
+        pending.append((session, identifier, stamp, event))
 
-    Anything under raw/ that is not a gzipped NDJSON object is refused, so no raw event leaves unchecked.
-    """
-    raw_root = source_root / "raw"
-    for path in sorted(raw_root.rglob("*")) if raw_root.is_dir() else []:
-        if not path.is_file():
-            continue
-        key = path.relative_to(source_root).as_posix()
-        if not key.endswith(".ndjson.gz"):
-            raise RuntimeError(f"Refusing to archive {key}: raw objects must be .ndjson.gz")
-        path.write_bytes(strip_identifiers(path.read_bytes(), key))
-    for item in manifest.get("objects", []):
-        if isinstance(item, dict) and isinstance(item.get("key"), str):
-            path = source_root / item["key"]
-            if path.is_file():
-                item["size"] = path.stat().st_size
-    manifest[IDENTIFIERS_REMOVED_KEY] = list(IDENTIFIER_FIELDS)
+    rows = []
+    for session, identifier, stamp, event in pending:
+        row = {key: value for key, value in event.items() if key in USAGE_FIELDS}
+        row["session_id"] = sessions[session]
+        row["event_id"] = event_ids[identifier]
+        row["elapsed_ms"] = (stamp - starts[session]) // timedelta(milliseconds=1)
+        rows.append(row)
+    # Random session order avoids retaining the original cross-session timeline.
+    return sorted(rows, key=lambda row: (row["session_id"], row["elapsed_ms"]))
 
 
-def create_bundle(source_root: Path, bundle_path: Path) -> None:
-    with tarfile.open(bundle_path, "w:gz") as archive:
+def prepare_archive(source: Path, output: Path, manifest: dict) -> None:
+    """Build a separate, closed output tree. No source batch keys or upload times survive."""
+    files = {path.relative_to(source).as_posix(): path for path in source.rglob("*") if path.is_file()}
+    expected = object_keys(manifest)
+    if sorted(files) != sorted(expected) or len(expected) != len(manifest["objects"]):
+        raise RuntimeError("Bundle contents do not match the source manifest")
+    events: list[dict] = []
+    objects = []
+    for key, path in sorted(files.items()):
+        if key.startswith("raw/") and key.endswith(".ndjson.gz"):
+            events.extend(read_events(path))
+        elif key.startswith("aggregates/"):
+            dest = safe_object_path(output, key)
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(path.read_bytes())
+            objects.append({"key": key, "size": dest.stat().st_size})
+        else:
+            raise RuntimeError(f"Refusing to archive {key}: unexpected object type")
+
+    rows = archive_events(events)
+    if rows:
+        path = output / SESSION_FILE
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with gzip.open(path, "wt", encoding="utf-8") as stream:
+            for row in rows:
+                stream.write(json.dumps(row, separators=(",", ":")) + "\n")
+        if read_events(path) != rows:
+            raise RuntimeError("Session archive round trip failed")
+        objects.append({"key": SESSION_FILE, "size": path.stat().st_size})
+    elif any(key.startswith("raw/") for key in files):
+        raise RuntimeError("No readable events in raw objects")
+    manifest.pop("identifiers_removed", None)
+    manifest.update(
+        archive_version=ARCHIVE_VERSION,
+        objects=objects,
+        object_count=len(objects),
+        event_count=len(rows),
+        session_count=len({row["session_id"] for row in rows}),
+    )
+
+
+def create_bundle(source_root: Path, bundle_path: Path, *, recovery: dict | None = None) -> None:
+    # A migration may stop after the bundle upload but before the matching manifest goes up.
+    headers = {"GMS.migration": json.dumps(recovery)} if recovery else {}
+    with tarfile.open(bundle_path, "w:gz", pax_headers=headers) as archive:
         for path in sorted(source_root.rglob("*")):
             if path.is_file():
-                archive.add(path, arcname=path.relative_to(source_root))
+                member = tarfile.TarInfo(path.relative_to(source_root).as_posix())
+                member.size = path.stat().st_size
+                with path.open("rb") as stream:
+                    archive.addfile(member, stream)
 
 
 def run_rclone(rclone_bin: str, *args: str) -> str:
@@ -296,7 +368,12 @@ def is_settled(week: ArchiveRange, archived_on: date | None) -> bool:
 
 def upload_to_drive(rclone_bin: str, drive_remote: str, drive_path: str, local_path: Path) -> None:
     destination = f"{drive_remote}:{drive_path.rstrip('/')}/{local_path.name}"
-    run_rclone(rclone_bin, "copyto", str(local_path), destination)
+    run_rclone(rclone_bin, "copyto", str(local_path), destination, "--checksum")
+    with tempfile.TemporaryDirectory() as verify:
+        copy = Path(verify) / local_path.name
+        run_rclone(rclone_bin, "copyto", destination, str(copy))
+        if copy.read_bytes() != local_path.read_bytes():
+            raise RuntimeError(f"Upload verification failed for {local_path.name}")
 
 
 def object_keys(manifest: dict) -> list[str]:
@@ -335,12 +412,13 @@ def archive_week(
 
         for key in keys:
             download_object(base_url, token, key, download_root)
-        remove_identifiers(download_root, manifest)
+        output = temp_root / "archive"
+        prepare_archive(download_root, output, manifest)
 
         # The manifest goes up last: its presence on the Drive marks the week as archived.
         if keys:
             bundle_path = temp_root / f"{prefix}-{archive_range.label}.tar.gz"
-            create_bundle(download_root, bundle_path)
+            create_bundle(output, bundle_path)
             upload_to_drive(rclone_bin, drive_remote, drive_path, bundle_path)
             print(f"Uploaded archive bundle: {bundle_path.name}")
         else:
@@ -353,12 +431,7 @@ def archive_week(
 
 
 def strip_archived(*, rclone_bin: str, drive_remote: str, drive_path: str, prefix: str) -> list[str]:
-    """Remove identifiers from weeks archived before they were stripped on the way out.
-
-    Each week whose manifest lacks IDENTIFIERS_REMOVED_KEY has its bundle unpacked, cleaned, repacked and
-    uploaded over the old one, then its manifest is updated. The bundle goes up first, so a run that stops
-    part-way leaves the week unmarked and the next run cleans it again. Returns the weeks that failed.
-    """
+    """Migrate older archives. A missing original session must be recovered, never inferred."""
     archived = list_drive_files(rclone_bin, drive_remote, drive_path)
     source = f"{drive_remote}:{drive_path.rstrip('/')}"
     suffix = "-manifest.json"
@@ -378,29 +451,62 @@ def strip_archived(*, rclone_bin: str, drive_remote: str, drive_path: str, prefi
                 manifest_path = temp_root / manifest_file
                 run_rclone(rclone_bin, "copyto", f"{source}/{manifest_file}", str(manifest_path))
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-                if manifest.get(IDENTIFIERS_REMOVED_KEY) == list(IDENTIFIER_FIELDS):
+                if manifest.get("archive_version") == ARCHIVE_VERSION:
+                    if manifest["objects"] and bundle_name not in archived:
+                        raise RuntimeError("Missing migrated bundle")
                     continue
                 restored = temp_root / "restored"
                 restored.mkdir()
+                recovery = None
+                original_digest = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
                 if bundle_name in archived:
-                    bundle_path = temp_root / bundle_name
-                    run_rclone(rclone_bin, "copyto", f"{source}/{bundle_name}", str(bundle_path))
-                    with tarfile.open(bundle_path, "r:gz") as archive:
+                    original = temp_root / "original.tar.gz"
+                    run_rclone(rclone_bin, "copyto", f"{source}/{bundle_name}", str(original))
+                    with tarfile.open(original, "r:gz") as archive:
+                        members = archive.getmembers()
+                        if any(not m.isfile() and not m.isdir() for m in members):
+                            raise RuntimeError("Unexpected link or device in archive")
                         archive.extractall(restored, filter="data")
-                    remove_identifiers(restored, manifest)
-                    bundle_path.unlink()
-                    create_bundle(restored, bundle_path)
+                        if "GMS.migration" in archive.pax_headers:
+                            recovery = json.loads(archive.pax_headers["GMS.migration"])
+                if recovery is not None:
+                    if (
+                        recovery["source"] != original_digest
+                        or recovery["manifest"]["archive_version"] != ARCHIVE_VERSION
+                    ):
+                        raise RuntimeError("Unexpected migration metadata")
+                    manifest = recovery["manifest"]
+                for item in manifest["objects"]:
+                    path = safe_object_path(restored, item["key"])
+                    if not path.is_file() or path.stat().st_size != item["size"]:
+                        raise RuntimeError("Missing or damaged source object")
+                output = temp_root / "archive"
+                if recovery is None:
+                    prepare_archive(restored, output, manifest)
+                if recovery is None and manifest["event_count"]:
+                    bundle_path = temp_root / bundle_name
+                    create_bundle(output, bundle_path, recovery={"source": original_digest, "manifest": manifest})
                     upload_to_drive(rclone_bin, drive_remote, drive_path, bundle_path)
-                else:
-                    manifest[IDENTIFIERS_REMOVED_KEY] = list(IDENTIFIER_FIELDS)
+                # rclone preserves modification times. Migration is not a new export:
+                # keep the service snapshot date used by is_settled for late deliveries.
+                snapshot = manifest_path.stat().st_mtime_ns
                 manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+                os.utime(manifest_path, ns=(snapshot, snapshot))
                 upload_to_drive(rclone_bin, drive_remote, drive_path, manifest_path)
                 cleaned += 1
-                print(f"Removed identifiers from {label}")
-        except (RuntimeError, subprocess.CalledProcessError, ValueError, OSError, tarfile.TarError) as error:
-            print(f"Removing identifiers from {label} failed: {error}", file=sys.stderr)
+                print(f"Migrated {label}")
+        except (
+            RuntimeError,
+            subprocess.CalledProcessError,
+            ValueError,
+            KeyError,
+            TypeError,
+            OSError,
+            tarfile.TarError,
+        ) as error:
+            print(f"Migrating {label} failed: {error}", file=sys.stderr)
             failed.append(f"{label}: {error}")
-    print(f"Removed identifiers from {cleaned} archived week(s); {len(labels) - cleaned - len(failed)} already clean.")
+    print(f"Migrated {cleaned} archived week(s); {len(labels) - cleaned - len(failed)} already clean.")
     return failed
 
 
@@ -517,7 +623,7 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
     parser.add_argument(
         "--strip-archived",
         action="store_true",
-        help="Remove session IDs and install hashes from weeks already on the Drive that still have them.",
+        help="Migrate old archives to bundle-local sessions and relative times.",
     )
     parser.add_argument("--test-alert", action="store_true", help="Send a test alert email and exit.")
     args = parser.parse_args(argv)

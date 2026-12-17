@@ -13,6 +13,8 @@ import sys
 import tarfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from typing import Protocol
+from email.message import Message
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlparse
 
@@ -30,7 +32,13 @@ DRIVE = "remote:folder"
 
 
 def raw_event(key: str) -> dict:
-    return {"event_id": key, "session_id": "a" * 32, "install_hash": "b" * 64, "tool_name": "gm_compile"}
+    return {
+        "timestamp": "2026-04-21T01:00:00Z",
+        "event_id": key,
+        "session_id": "a" * 32,
+        "install_hash": "b" * 64,
+        "tool_name": "gm_compile",
+    }
 
 
 def raw_object(*events: dict) -> bytes:
@@ -112,7 +120,11 @@ class FakeDrive:
             }
             return "".join(f"{stamps[name]};{name}\n" for name in sorted(self.files))
         if args[0] == "copyto" and args[1].startswith("remote:"):
-            Path(args[2]).write_bytes(self.files[args[1].rsplit("/", 1)[-1]])
+            name = args[1].rsplit("/", 1)[-1]
+            Path(args[2]).write_bytes(self.files[name])
+            if name in self.uploaded_on:
+                stamp = datetime.combine(self.uploaded_on[name], datetime.min.time(), timezone.utc).timestamp()
+                os.utime(args[2], (stamp, stamp))
             return ""
         if args[0] == "copyto":
             local, destination = Path(args[1]), args[2]
@@ -124,7 +136,16 @@ class FakeDrive:
         raise AssertionError(args)
 
 
-def week_key(week: ta.ArchiveRange) -> str:
+class Week(Protocol):
+    @property
+    def start_date(self) -> date: ...
+    @property
+    def end_date(self) -> date: ...
+    @property
+    def label(self) -> str: ...
+
+
+def week_key(week: Week) -> str:
     return f"{week.start_date.isoformat()}..{week.end_date.isoformat()}"
 
 
@@ -168,7 +189,7 @@ def install(monkeypatch, service: FakeService, drive: FakeDrive) -> None:
     monkeypatch.setattr(ta, "run_rclone", drive)
 
 
-def bundle_members(drive: FakeDrive, week: ta.ArchiveRange) -> list[str]:
+def bundle_members(drive: FakeDrive, week: Week) -> list[str]:
     data = drive.files[f"{ta.DEFAULT_ARCHIVE_PREFIX}-{week.label}.tar.gz"]
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         return sorted(archive.getnames())
@@ -187,7 +208,7 @@ def test_dropped_connection_is_retried(monkeypatch, env):
 
     assert ta.main(["--start-date", last.start_date.isoformat()], today=TODAY) == 0
     assert env == [2.0, 4.0]
-    assert bundle_members(drive, last) == ["raw/2026/12/07/a.ndjson.gz"]
+    assert bundle_members(drive, last) == [ta.SESSION_FILE]
 
 
 def test_persistent_failure_ends_with_a_clear_error_and_no_manifest(monkeypatch, env, capsys):
@@ -247,7 +268,7 @@ def test_a_recent_week_is_refreshed_until_late_events_can_no_longer_reach_it(mon
     # An offline client sends a Sunday event on Thursday; it lands under 13 Dec.
     keys.append("raw/2026/12/13/late.ndjson.gz")
     run(date(2026, 12, 18))
-    assert bundle_members(drive, week) == keys
+    assert len(raw_events(bundle_file(drive, week, ta.SESSION_FILE))) == 2
     run(date(2026, 12, 22))  # 13 Dec + 9: the week has settled, and this is its final archive
     assert ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, week) in drive.uploads
     run(date(2026, 12, 23))
@@ -282,10 +303,10 @@ def test_paged_manifest_is_followed_to_the_end(monkeypatch, env):
     install(monkeypatch, service, drive)
 
     assert ta.main(["--start-date", last.start_date.isoformat()], today=TODAY) == 0
-    assert bundle_members(drive, last) == keys
+    assert bundle_members(drive, last) == [ta.SESSION_FILE]
     manifest = json.loads(drive.files[ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, last)])
-    assert manifest["object_count"] == 7 and manifest["next_cursor"] is None
-    assert [o["key"] for o in manifest["objects"]] == keys
+    assert manifest["object_count"] == 1 and manifest["event_count"] == 7 and manifest["next_cursor"] is None
+    assert [o["key"] for o in manifest["objects"]] == [ta.SESSION_FILE]
     assert sum("/v1/archive/manifest" in url for url in service.requests) == 3
 
 
@@ -305,7 +326,7 @@ def test_client_errors_are_not_retried(monkeypatch, env):
     from urllib.error import HTTPError
 
     def unauthorized(request, timeout=None):
-        raise HTTPError(request.full_url, 401, "Unauthorized", {}, io.BytesIO(b'{"error":"bad token"}'))
+        raise HTTPError(request.full_url, 401, "Unauthorized", Message(), io.BytesIO(b'{"error":"bad token"}'))
 
     monkeypatch.setattr(ta, "urlopen", unauthorized)
     with pytest.raises(RuntimeError, match=r"Archive request failed \(401\)"):
@@ -481,7 +502,7 @@ def test_a_redirect_is_refused_so_the_token_never_follows_it():
         def do_GET(self):
             if self.path.startswith("/v1/archive/manifest"):
                 self.send_response(302)
-                self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/elsewhere")
+                self.send_header("Location", f"http://127.0.0.1:{server.server_port}/elsewhere")
                 self.end_headers()
                 return
             seen.append(self.headers.get("authorization"))
@@ -501,13 +522,15 @@ def test_a_redirect_is_refused_so_the_token_never_follows_it():
     assert seen == []
 
 
-def bundle_file(drive: FakeDrive, week: ta.ArchiveRange, key: str) -> bytes:
+def bundle_file(drive: FakeDrive, week: Week, key: str) -> bytes:
     data = drive.files[f"{ta.DEFAULT_ARCHIVE_PREFIX}-{week.label}.tar.gz"]
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
-        return archive.extractfile(key).read()
+        member = archive.extractfile(key)
+        assert member is not None
+        return member.read()
 
 
-def test_archived_raw_events_carry_no_session_id_or_install_hash(monkeypatch, env):
+def test_archived_events_have_only_bundle_local_identifiers(monkeypatch, env):
     last = ta.previous_week_range(TODAY)
     keys = ["aggregates/2026/12/07/summary.json", "raw/2026/12/07/a.ndjson.gz"]
     drive = FakeDrive()
@@ -515,12 +538,16 @@ def test_archived_raw_events_carry_no_session_id_or_install_hash(monkeypatch, en
 
     assert ta.main(["--start-date", last.start_date.isoformat()], today=TODAY) == 0
 
-    raw = bundle_file(drive, last, keys[1])
-    assert raw_events(raw) == [{"event_id": keys[1], "tool_name": "gm_compile"}]
+    raw = bundle_file(drive, last, ta.SESSION_FILE)
+    [event] = raw_events(raw)
+    assert event.pop("event_id") != keys[1]
+    assert event.pop("session_id") != "a" * 32
+    assert event == {"tool_name": "gm_compile", "elapsed_ms": 0}
     assert bundle_file(drive, last, keys[0]) == f"data for {keys[0]}".encode()
     manifest = json.loads(drive.files[ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, last)])
-    assert manifest["identifiers_removed"] == ["session_id", "install_hash"]
-    assert {item["key"]: item["size"] for item in manifest["objects"]}[keys[1]] == len(raw)
+    assert manifest["archive_version"] == 2 and manifest["session_count"] == 1
+    assert keys[1] not in json.dumps(manifest)
+    assert {item["key"]: item["size"] for item in manifest["objects"]}[ta.SESSION_FILE] == len(raw)
 
 
 def test_a_raw_object_that_cannot_be_cleaned_stops_its_week_from_uploading(monkeypatch, env, capsys):
@@ -539,7 +566,7 @@ def test_strip_archived_cleans_old_weeks_once_and_they_still_restore(monkeypatch
     empty = ta.ArchiveRange(date(2026, 4, 27), date(2026, 5, 3))
     prefix = ta.DEFAULT_ARCHIVE_PREFIX
     key = "raw/2026/04/21/a.ndjson.gz"
-    original = raw_object(raw_event(key), {"event_id": "e2", "session_id": "c" * 32})
+    original = raw_object(raw_event(key), dict(raw_event("e2"), session_id="c" * 32))
 
     drive = FakeDrive()
     bundle = io.BytesIO()
@@ -552,19 +579,81 @@ def test_strip_archived_cleans_old_weeks_once_and_they_still_restore(monkeypatch
     drive.files[ta.manifest_name(prefix, empty)] = json.dumps({"objects": []}).encode()
     install(monkeypatch, FakeService({}), drive)
 
+    # Simulate interruption between the two uploads, then recover the same mapping.
+    old_manifest = drive.files[ta.manifest_name(prefix, old)]
     assert ta.main(["--strip-archived"], today=TODAY) == 0
-    assert raw_events(bundle_file(drive, old, key)) == [
-        {"event_id": key, "tool_name": "gm_compile"},
-        {"event_id": "e2"},
-    ]
-    assert json.loads(drive.files[ta.manifest_name(prefix, empty)])["identifiers_removed"] == [
-        "session_id",
-        "install_hash",
-    ]
+    drive.files[ta.manifest_name(prefix, old)] = old_manifest
+    drive.uploads.clear()
+    assert ta.main(["--strip-archived"], today=TODAY) == 0
+    assert drive.uploads == [ta.manifest_name(prefix, old)]
+    events = raw_events(bundle_file(drive, old, ta.SESSION_FILE))
+    assert len(events) == len({row["session_id"] for row in events}) == 2
+    assert json.loads(drive.files[ta.manifest_name(prefix, empty)])["archive_version"] == 2
     assert ta.main(["--check-restore", old.label], today=TODAY) == 0
 
     drive.uploads.clear()
     capsys.readouterr()
     assert ta.main(["--strip-archived"], today=TODAY) == 0
     assert drive.uploads == []
-    assert "Removed identifiers from 0 archived week(s); 2 already clean." in capsys.readouterr().out
+    assert "Migrated 0 archived week(s); 2 already clean." in capsys.readouterr().out
+
+
+def test_relative_times_span_files_and_midnight_and_ids_rotate(tmp_path):
+    source = tmp_path / "source"
+    (source / "raw").mkdir(parents=True)
+    late = dict(raw_event("later"), timestamp="2026-04-22T00:00:00.150Z", duration_ms=12)
+    early = dict(raw_event("first"), timestamp="2026-04-21T23:59:59.900Z")
+    other = dict(raw_event("other"), session_id="another")
+    keys = ["raw/a.ndjson.gz", "raw/b.ndjson.gz"]
+    (source / keys[0]).write_bytes(raw_object(late, other))
+    (source / keys[1]).write_bytes(raw_object(early, late))
+    previous = set()
+    for attempt in ("one", "two"):
+        manifest = {"objects": [{"key": k, "uploaded_at": "private"} for k in keys]}
+        output = tmp_path / attempt
+        ta.prepare_archive(source, output, manifest)
+        rows = raw_events((output / ta.SESSION_FILE).read_bytes())
+        assert len(rows) == 4 and manifest["session_count"] == 2
+        assert "private" not in json.dumps(manifest)
+        assert all(not {"timestamp", "install_hash"} & row.keys() for row in rows)
+        later = [r for r in rows if r.get("duration_ms") == 12]
+        assert len(later) == 2 and later[0] == later[1]
+        assert [r["elapsed_ms"] for r in rows if r["session_id"] == later[0]["session_id"]] == [0, 250, 250]
+        ids = {row[key] for row in rows for key in ("session_id", "event_id")}
+        assert len(ids) == 5 and not ids & previous
+        previous = ids
+
+
+@pytest.mark.parametrize("changes", [{"timestamp": "bad"}, {"session_id": None}, {"new_field": "private"}])
+def test_unrecoverable_or_unknown_data_is_not_archived(changes):
+    with pytest.raises((RuntimeError, ValueError)):
+        ta.archive_events([dict(raw_event("one"), **changes)])
+
+
+def test_migration_refuses_missing_bundle(monkeypatch, env):
+    drive = FakeDrive()
+    name = ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, ta.previous_week_range(TODAY))
+    drive.files[name] = json.dumps({"objects": [{"key": "raw/a.ndjson.gz", "size": 50}]}).encode()
+    install(monkeypatch, FakeService({}), drive)
+    assert ta.main(["--strip-archived"], today=TODAY) == 1
+    assert drive.uploads == []
+
+
+def test_migration_keeps_original_export_time_for_late_arrivals(monkeypatch, env):
+    week = ta.ArchiveRange(date(2026, 11, 30), date(2026, 12, 6))
+    name = ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, week)
+    drive = FakeDrive()
+    drive.files[name] = b'{"objects":[]}'
+    drive.uploaded_on[name] = date(2026, 12, 7)
+    install(monkeypatch, FakeService({}), drive)
+    upload = ta.upload_to_drive
+
+    def check_time(binary, remote, folder, path):
+        exported = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).date()
+        assert exported == date(2026, 12, 7)
+        assert not ta.is_settled(week, exported)
+        upload(binary, remote, folder, path)
+
+    monkeypatch.setattr(ta, "upload_to_drive", check_time)
+    assert ta.main(["--strip-archived"], today=date(2026, 12, 17)) == 0
+    assert drive.uploads == [name]
