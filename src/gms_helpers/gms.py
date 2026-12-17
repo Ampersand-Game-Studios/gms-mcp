@@ -114,6 +114,7 @@ Examples:
     setup_symbol_commands(subparsers)
     setup_skills_commands(subparsers)
     setup_telemetry_commands(subparsers)
+    setup_upgrade_commands(subparsers)
     setup_doc_commands(subparsers)
 
     def disable_abbreviation(current):
@@ -196,6 +197,44 @@ def setup_telemetry_commands(subparsers):
 
     clear_parser = telemetry_subparsers.add_parser("clear", help="Delete queued local telemetry")
     clear_parser.set_defaults(func=handle_telemetry_clear)
+
+
+def handle_upgrade(args: argparse.Namespace) -> dict:
+    from gms_mcp.upgrade import run_upgrade
+
+    result = run_upgrade(
+        check_only=bool(getattr(args, "check", False)),
+        dry_run=bool(getattr(args, "dry_run", False)),
+        force=bool(getattr(args, "force", False)),
+    )
+    if not getattr(args, "json_output", False):
+        stream = sys.stdout if result.get("ok") else sys.stderr
+        print(result.get("message", ""), file=stream)
+    return result
+
+
+def setup_upgrade_commands(subparsers):
+    """Set up the one-command package upgrade command."""
+    upgrade_parser = subparsers.add_parser(
+        "upgrade",
+        help="Upgrade gms-mcp using the active environment's package manager",
+    )
+    upgrade_parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Check whether a newer version is available without upgrading",
+    )
+    upgrade_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show the detected install method and upgrade command without running it",
+    )
+    upgrade_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Run the upgrade command even if already on the latest version or editable install",
+    )
+    upgrade_parser.set_defaults(func=handle_upgrade)
 
 
 def setup_doc_commands(subparsers):
@@ -1269,7 +1308,7 @@ from .commands.sprite_commands import (
 )
 
 
-_NON_PROJECT_CATEGORIES = {"skills", "telemetry"}
+_NON_PROJECT_CATEGORIES = {"skills", "telemetry", "upgrade"}
 _CLI_NAME_KEYS = [
     "category",
     "asset_action",
@@ -1560,6 +1599,21 @@ def _maybe_prompt_after_cli(*, telemetry_override: str, allow_prompt: bool) -> N
         emit_consent_changed("enable", cli_override=telemetry_override)
 
 
+def _maybe_print_update_notice(*, category: str | None, json_output: bool) -> None:
+    if json_output or cli_telemetry_suppressed() or read_only_mode_enabled():
+        return
+    if category in {"upgrade", "telemetry"}:
+        return
+    try:
+        from gms_mcp.update_notifier import get_cli_update_notice
+
+        notice = get_cli_update_notice()
+        if notice:
+            print(notice, file=sys.stderr)
+    except Exception:
+        return
+
+
 def main():
     """Main entry point for the master CLI."""
     argv = _promote_global_options(sys.argv[1:])
@@ -1672,6 +1726,7 @@ def main():
                         telemetry_override=telemetry_override,
                         allow_prompt=ok and not is_write_free_operation(tool_name, args),
                     )
+                    _maybe_print_update_notice(category=getattr(args, "category", None), json_output=json_output)
             return ok
         except Exception as e:
             duration_ms = int((time.monotonic() - start) * 1000)
@@ -1776,6 +1831,7 @@ def main():
                     and getattr(args, "category", None) != "telemetry"
                     and not is_write_free_operation(tool_name, args),
                 )
+                _maybe_print_update_notice(category=getattr(args, "category", None), json_output=json_output)
             return ok
         except GMSError as e:
             duration_ms = int((time.monotonic() - start) * 1000)

@@ -11,11 +11,13 @@ import threading
 import time
 import urllib.request
 from calendar import timegm
+from dataclasses import dataclass
 from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
 from typing import Any, TypedDict
 
 from gms_helpers.http_limits import BodylessRedirects, read_limited
+from gms_helpers.operation_policy import read_only_mode_enabled
 
 logger = logging.getLogger(__name__)
 
@@ -63,6 +65,19 @@ class _CachedUpdateState(TypedDict):
 # Per-process state for callers that must not write the cache file (persist=False),
 # keyed by cache path so separate homes never share results.
 _MEMORY_STATE: dict[Path, _CachedUpdateState] = {}
+_REFRESH_LOCK = threading.Lock()
+_REFRESH_IN_PROGRESS = False
+
+
+@dataclass(frozen=True)
+class InstallMethod:
+    """Detected package installation method and its upgrade invocation."""
+
+    method: str
+    command: str
+    argv: tuple[str, ...]
+    editable: bool = False
+    ephemeral: bool = False
 
 
 def _default_python_command() -> str:
@@ -145,12 +160,98 @@ def get_install_location() -> str:
         return str(Path(__file__).resolve().parents[1])
 
 
+def _is_editable_install() -> bool:
+    try:
+        raw = distribution(PACKAGE_NAME).read_text("direct_url.json")
+    except Exception:
+        return False
+    if not raw:
+        return False
+    try:
+        payload = json.loads(raw)
+    except Exception:
+        return False
+    dir_info = payload.get("dir_info") if isinstance(payload, dict) else None
+    return isinstance(dir_info, dict) and bool(dir_info.get("editable"))
+
+
+def _normalized_path_text(value: str | None) -> str:
+    return (value or "").replace("\\", "/").lower()
+
+
+def _resolved_binary_text(name: str) -> str:
+    located = shutil.which(name)
+    if not located:
+        return ""
+    try:
+        return _normalized_path_text(str(Path(located).resolve()))
+    except Exception:
+        return _normalized_path_text(located)
+
+
+def detect_install_method() -> InstallMethod:
+    """Detect how gms-mcp is installed for the active interpreter and how to upgrade it."""
+    exe = _normalized_path_text(sys.executable)
+    prefix = _normalized_path_text(sys.prefix)
+    which_raw = _normalized_path_text(shutil.which("gms-mcp"))
+    which_resolved = _resolved_binary_text("gms-mcp")
+    editable = _is_editable_install()
+
+    # Check the running interpreter first so multi-Python installs upgrade the active environment.
+    if "/uv/tools/" in exe or "/uv/tools/" in prefix:
+        return InstallMethod(
+            method="uv-tool",
+            command="uv tool upgrade gms-mcp",
+            argv=("uv", "tool", "upgrade", PACKAGE_NAME),
+            editable=editable,
+        )
+    if "/pipx/venvs/" in exe or "/pipx/venvs/" in prefix or "/pipx/" in exe:
+        return InstallMethod(
+            method="pipx",
+            command="pipx upgrade gms-mcp",
+            argv=("pipx", "upgrade", PACKAGE_NAME),
+            editable=editable,
+        )
+    if (
+        "/uv/cache/" in exe
+        or "/uv/cache/" in prefix
+        or ("/uv/" in exe and ("archive-v" in exe or "environments-v" in exe))
+    ):
+        return InstallMethod(
+            method="uvx",
+            command="uvx --refresh-package gms-mcp gms-mcp",
+            argv=("uvx", "--refresh-package", PACKAGE_NAME, PACKAGE_NAME),
+            editable=editable,
+            ephemeral=True,
+        )
+
+    # Fall back to the console script on PATH when the interpreter path itself is generic.
+    if "/uv/tools/" in which_raw or "/uv/tools/" in which_resolved:
+        return InstallMethod(
+            method="uv-tool",
+            command="uv tool upgrade gms-mcp",
+            argv=("uv", "tool", "upgrade", PACKAGE_NAME),
+            editable=editable,
+        )
+    if "pipx" in which_raw or "pipx" in which_resolved:
+        return InstallMethod(
+            method="pipx",
+            command="pipx upgrade gms-mcp",
+            argv=("pipx", "upgrade", PACKAGE_NAME),
+            editable=editable,
+        )
+
+    return InstallMethod(
+        method="pip",
+        command=f"{_default_python_command()} -m pip install -U gms-mcp",
+        argv=(sys.executable, "-m", "pip", "install", "--upgrade", PACKAGE_NAME),
+        editable=editable,
+    )
+
+
 def get_upgrade_command() -> str:
     """Return the most likely upgrade command for this install."""
-    executable = (shutil.which("gms-mcp") or "").lower()
-    if "pipx" in executable:
-        return "pipx upgrade gms-mcp"
-    return f"{_default_python_command()} -m pip install -U gms-mcp"
+    return detect_install_method().command
 
 
 _opener = urllib.request.build_opener(BodylessRedirects)
@@ -497,3 +598,74 @@ def mark_update_notified(info: dict[str, Any]) -> None:
     cached["checked_at"] = _string_value(info.get("checked_at"), cached["checked_at"])
     cached["last_notified_at"] = timestamp
     _save_cached_state(cached)
+
+
+def read_cached_update_info() -> dict[str, Any] | None:
+    """Read update status from the local cache only (never performs network I/O)."""
+    if update_check_disabled():
+        return None
+    cached = _load_cached_state()
+    if not cached or (not cached.get("checked_at") and cached.get("status") == "unknown"):
+        return None
+    return _build_info_from_cache(cached, current=get_current_version(), used_cache=True)
+
+
+def refresh_update_cache_async() -> bool:
+    """Refresh the 24h update cache in a background daemon thread when stale or missing."""
+    global _REFRESH_IN_PROGRESS
+    if update_check_disabled() or read_only_mode_enabled():
+        return False
+    cached = _load_cached_state()
+    if cached and (_is_cache_fresh(cached) or _in_failure_backoff(cached)):
+        return False
+    with _REFRESH_LOCK:
+        if _REFRESH_IN_PROGRESS:
+            return False
+        _REFRESH_IN_PROGRESS = True
+
+    def _run() -> None:
+        global _REFRESH_IN_PROGRESS
+        try:
+            check_for_updates(force_refresh=False, persist=True)
+        except Exception as exc:
+            logger.debug("Background update refresh failed: %s", exc)
+        finally:
+            with _REFRESH_LOCK:
+                _REFRESH_IN_PROGRESS = False
+
+    threading.Thread(target=_run, name="gms-mcp-update-refresh", daemon=True).start()
+    return True
+
+
+def get_cli_update_notice() -> str | None:
+    """Return a once-daily CLI update line from cache and trigger async refresh if stale."""
+    if update_check_disabled() or read_only_mode_enabled():
+        return None
+    refresh_update_cache_async()
+    info = read_cached_update_info()
+    if not info or not info.get("update_available") or not info.get("notification_due"):
+        return None
+    mark_update_notified(info)
+    return (
+        f"[gms-mcp] Update available: {info['current_version']} -> {info['latest_version']}. "
+        f"Run `gms upgrade` (or `{info['upgrade_command']}`)."
+    )
+
+
+def get_mcp_update_hint() -> dict[str, Any] | None:
+    """Return a compact cached update hint for MCP tool results and refresh asynchronously if stale."""
+    if update_check_disabled():
+        return None
+    refresh_update_cache_async()
+    info = read_cached_update_info()
+    if not info or not info.get("update_available"):
+        return None
+    return {
+        "current_version": info["current_version"],
+        "latest_version": info["latest_version"],
+        "upgrade_command": info["upgrade_command"],
+        "hint": (
+            f"gms-mcp {info['current_version']} -> {info['latest_version']} is available. "
+            f"Let the user know they can upgrade with `gms upgrade` (or `{info['upgrade_command']}`)."
+        ),
+    }

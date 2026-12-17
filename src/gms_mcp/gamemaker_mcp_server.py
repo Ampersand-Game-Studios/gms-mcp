@@ -61,6 +61,7 @@ from .telemetry import (
     reset_tool_execution_context,
     resolve_state,
 )
+from .update_notifier import get_mcp_update_hint, refresh_update_cache_async
 
 
 from gms_helpers.operation_policy import (
@@ -621,6 +622,39 @@ def _wrap_tool_registration(
     if not hasattr(mcp, "tool"):
         return
     original_tool = mcp.tool
+    update_notice_lock = threading.Lock()
+    update_notice_emitted = False
+    update_hint_skip_tools = frozenset({"gm_check_updates", "gm_mcp_health"})
+
+    def _update_hint_for_call(tool_name: str, is_error: bool) -> dict[str, Any] | None:
+        nonlocal update_notice_emitted
+        if tool_name in update_hint_skip_tools:
+            return None
+        with update_notice_lock:
+            should_emit = is_error or not update_notice_emitted
+        if not should_emit:
+            return None
+        hint = get_mcp_update_hint()
+        if not hint:
+            return None
+        with update_notice_lock:
+            update_notice_emitted = True
+        return hint
+
+    def _tool_result(
+        value: Any,
+        tool_name: str,
+        *,
+        expose_diagnostics: bool = expose_host_diagnostics,
+        total_seconds: float | None = None,
+    ) -> Any:
+        return mcp_tool_result(
+            value,
+            project_root=project_access_policy.project_root,
+            expose_host_diagnostics=expose_diagnostics,
+            total_seconds=total_seconds,
+            update_hint_provider=lambda is_error: _update_hint_for_call(tool_name, is_error),
+        )
 
     def _instrument_callable(func, tool_name: str, tool_family: str):
         def call_event_recorder(args, kwargs):
@@ -693,10 +727,9 @@ def _wrap_tool_registration(
                         duration_ms=duration_ms,
                         execution_mode=execution.get("execution_mode") or "inline",
                     )
-                    return mcp_tool_result(
+                    return _tool_result(
                         result,
-                        project_root=project_access_policy.project_root,
-                        expose_host_diagnostics=expose_host_diagnostics,
+                        tool_name,
                         total_seconds=duration_ms / 1000,
                     )
                 except Exception as exc:
@@ -713,11 +746,7 @@ def _wrap_tool_registration(
                             duration_ms=duration_ms,
                             execution_mode="inline",
                         )
-                        return mcp_tool_result(
-                            result,
-                            project_root=project_access_policy.project_root,
-                            expose_host_diagnostics=expose_host_diagnostics,
-                        )
+                        return _tool_result(result, tool_name)
                     if type(exc).__name__ == "TransactionValidationError":
                         result = _transaction_error_result(tool_name, exc)
                         duration_ms = int((time.monotonic() - start) * 1000)
@@ -731,11 +760,7 @@ def _wrap_tool_registration(
                             duration_ms=duration_ms,
                             execution_mode="inline",
                         )
-                        return mcp_tool_result(
-                            result,
-                            project_root=project_access_policy.project_root,
-                            expose_host_diagnostics=expose_host_diagnostics,
-                        )
+                        return _tool_result(result, tool_name)
                     duration_ms = int((time.monotonic() - start) * 1000)
                     record_event(
                         event_type="mcp.tool",
@@ -749,15 +774,15 @@ def _wrap_tool_registration(
                     )
                     if expose_host_diagnostics:
                         raise
-                    return mcp_tool_result(
+                    return _tool_result(
                         {
                             "ok": False,
                             "tool": tool_name,
                             "error": "Internal tool error; host details were withheld.",
                             "error_type": "InternalToolError",
                         },
-                        project_root=project_access_policy.project_root,
-                        expose_host_diagnostics=False,
+                        tool_name,
+                        expose_diagnostics=False,
                     )
                 finally:
                     reset_tool_execution_context()
@@ -809,11 +834,7 @@ def _wrap_tool_registration(
                     duration_ms=duration_ms,
                     execution_mode=execution.get("execution_mode") or "inline",
                 )
-                return mcp_tool_result(
-                    result,
-                    project_root=project_access_policy.project_root,
-                    expose_host_diagnostics=expose_host_diagnostics,
-                )
+                return _tool_result(result, tool_name)
             except Exception as exc:
                 if isinstance(exc, ProjectAccessError):
                     result = _project_access_error_result(tool_name)
@@ -828,11 +849,7 @@ def _wrap_tool_registration(
                         duration_ms=duration_ms,
                         execution_mode="inline",
                     )
-                    return mcp_tool_result(
-                        result,
-                        project_root=project_access_policy.project_root,
-                        expose_host_diagnostics=expose_host_diagnostics,
-                    )
+                    return _tool_result(result, tool_name)
                 if type(exc).__name__ == "TransactionValidationError":
                     result = _transaction_error_result(tool_name, exc)
                     duration_ms = int((time.monotonic() - start) * 1000)
@@ -846,11 +863,7 @@ def _wrap_tool_registration(
                         duration_ms=duration_ms,
                         execution_mode="inline",
                     )
-                    return mcp_tool_result(
-                        result,
-                        project_root=project_access_policy.project_root,
-                        expose_host_diagnostics=expose_host_diagnostics,
-                    )
+                    return _tool_result(result, tool_name)
                 duration_ms = int((time.monotonic() - start) * 1000)
                 record_event(
                     event_type="mcp.tool",
@@ -864,15 +877,15 @@ def _wrap_tool_registration(
                 )
                 if expose_host_diagnostics:
                     raise
-                return mcp_tool_result(
+                return _tool_result(
                     {
                         "ok": False,
                         "tool": tool_name,
                         "error": "Internal tool error; host details were withheld.",
                         "error_type": "InternalToolError",
                     },
-                    project_root=project_access_policy.project_root,
-                    expose_host_diagnostics=False,
+                    tool_name,
+                    expose_diagnostics=False,
                 )
             finally:
                 reset_tool_execution_context()
@@ -1127,6 +1140,7 @@ def main(argv: list[str] | None = None) -> int:
             duration_ms=0,
             execution_mode=server_args.transport,
         )
+        refresh_update_cache_async()
     except ModuleNotFoundError as e:
         sys.stderr.write("MCP dependency is missing. Reinstall or upgrade the gms-mcp package.\n")
         if expose_host_diagnostics_from_environment():

@@ -127,7 +127,7 @@ _OPERATION_SCOPES = {
         "read",
     ),
     **dict.fromkeys(
-        "skills-install skills-uninstall telemetry-enable telemetry-disable telemetry-flush telemetry-clear".split(),
+        "skills-install skills-uninstall telemetry-enable telemetry-disable telemetry-flush telemetry-clear upgrade".split(),
         "local-config",
     ),
     **dict.fromkeys(
@@ -148,7 +148,14 @@ def operation_scope(tool_name: str) -> str:
 def is_write_free_operation(tool_name: str, args: Any) -> bool:
     """Readers and honest project previews must not persist execution side effects."""
     scope = operation_scope(tool_name)
-    return scope == "read" or (scope == "project" and not is_project_mutation(tool_name, args))
+    if scope == "read":
+        return True
+    if scope == "project" and not is_project_mutation(tool_name, args):
+        return True
+    if canonical_operation_name(tool_name) == "upgrade":
+        values = _arguments(args)
+        return values.get("dry_run") is True or values.get("check") is True
+    return False
 
 
 def canonical_operation_name(tool_name: str) -> str:
