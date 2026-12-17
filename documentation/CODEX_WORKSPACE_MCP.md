@@ -73,7 +73,7 @@ What it checks:
 - Global Codex config does not define `[mcp_servers.gms]`
 - Workspace `.codex/config.toml` exists for every discovered GameMaker repo
 - Workspace config includes `[mcp_servers.gms]` and `GM_PROJECT_ROOT`
-- `GM_PROJECT_ROOT` matches a discovered non-prefab `.yyp` directory in that repo
+- `GM_PROJECT_ROOT` matches a discovered non-prefab `.yyp` directory in that repo; a relative path (as `gms-mcp-init` writes) is resolved from the entry's `cwd`, or from the workspace when `cwd` is unset, as the server does
 
 ## Session Reload Note
 
