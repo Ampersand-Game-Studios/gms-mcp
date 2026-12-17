@@ -25,6 +25,7 @@ if str(SRC_ROOT) not in sys.path:
 
 from gms_helpers.bridge_server import BridgeServer
 from gms_mcp import install as install_module
+from gms_mcp.install_support import client_configs, common, flow, naming, project as project_setup
 
 
 def _capture_output(func, *args, **kwargs):
@@ -176,7 +177,7 @@ class TestInstallCoverage(unittest.TestCase):
             (workspace / "game.yyp").touch()
             nested = workspace / "nested"
             nested.mkdir()
-            selected, candidates = install_module._select_gm_project_root(
+            selected, candidates = common._select_gm_project_root(
                 workspace_root=workspace,
                 requested_root="nested/..",
                 non_interactive=True,
@@ -184,34 +185,32 @@ class TestInstallCoverage(unittest.TestCase):
             self.assertEqual(selected.resolve(), workspace.resolve())
             self.assertEqual(candidates, [])
 
-        entry = install_module._resolve_json_entry_root(
+        entry = common._resolve_json_entry_root(
             {"mcpServers": {"gms": {"command": "cmd"}}, "plain": {}},
             server_name="gms",
         )
         self.assertEqual(entry["command"], "cmd")
-        self.assertIsNone(install_module._resolve_json_entry_root({"gms": {"command": "cmd"}}, server_name="gms"))
+        self.assertIsNone(common._resolve_json_entry_root({"gms": {"command": "cmd"}}, server_name="gms"))
 
         env = {}
-        install_module._apply_safe_profile_env(env, enabled=True)
+        common._apply_safe_profile_env(env, enabled=True)
         self.assertEqual(env["GMS_MCP_DEFAULT_TIMEOUT_SECONDS"], "600")
         self.assertEqual(env["GMS_MCP_ENABLE_DIRECT"], "0")
         self.assertEqual(env["GMS_MCP_REQUIRE_DRY_RUN"], "1")
 
         env = {"GMS_MCP_DEFAULT_TIMEOUT_SECONDS": "9999"}
-        install_module._apply_safe_profile_env(env, enabled=True)
+        common._apply_safe_profile_env(env, enabled=True)
         self.assertEqual(env["GMS_MCP_DEFAULT_TIMEOUT_SECONDS"], "600")
 
         env = {"GMS_MCP_DEFAULT_TIMEOUT_SECONDS": "bad"}
-        install_module._apply_safe_profile_env(env, enabled=True)
+        common._apply_safe_profile_env(env, enabled=True)
         self.assertEqual(env["GMS_MCP_DEFAULT_TIMEOUT_SECONDS"], "600")
 
-        result = install_module._validate_common_entry(
-            {"command": "", "args": "bad", "env": {}}, require_project_root=True
-        )
+        result = common._validate_common_entry({"command": "", "args": "bad", "env": {}}, require_project_root=True)
         self.assertFalse(result.ready)
         self.assertGreater(len(result.problems), 1)
 
-        state = install_module._collect_standard_check_state(
+        state = common._collect_standard_check_state(
             client="cursor",
             scope="workspace",
             config_path=Path("/tmp/missing.json"),
@@ -220,22 +219,22 @@ class TestInstallCoverage(unittest.TestCase):
         )
         self.assertTrue(state.readiness.not_applicable)
 
-        print_result, output = _capture_output(install_module._print_standard_check, state)
+        print_result, output = _capture_output(common._print_standard_check, state)
         self.assertEqual(print_result, 0)
         self.assertIn("not found", output)
-        _print_json, json_output = _capture_output(install_module._print_standard_check_json, state)
+        _print_json, json_output = _capture_output(common._print_standard_check_json, state)
         self.assertIn('"not_applicable": true', json_output.lower())
-        _summary, summary_output = _capture_output(install_module._print_standard_app_setup_summary, state)
+        _summary, summary_output = _capture_output(common._print_standard_app_setup_summary, state)
         self.assertIn("readiness summary", summary_output)
 
         with self.assertRaises(ValueError):
-            install_module._resolve_launcher(mode="unknown", python_command="python")
+            common._resolve_launcher(mode="unknown", python_command="python")
 
     def test_antigravity_and_codex_helper_branches(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             output_path = Path(temp_dir) / "config.json"
             output_path.write_text(json.dumps({"mcpServers": {"old": {"command": "old"}}}), encoding="utf-8")
-            merged = install_module._render_antigravity_merged_config(
+            merged = client_configs._render_antigravity_merged_config(
                 output_path=output_path,
                 server_name="gms",
                 server_entry={
@@ -246,22 +245,22 @@ class TestInstallCoverage(unittest.TestCase):
             )
             self.assertIn("gms", merged["mcpServers"])
 
-            backup = install_module._write_json_atomic_with_backup(output_path=output_path, payload={"mcpServers": {}})
+            backup = common._write_json_atomic_with_backup(output_path=output_path, payload={"mcpServers": {}})
             self.assertIsNotNone(backup)
             self.assertTrue(backup.exists())
 
             malformed = Path(temp_dir) / "bad.json"
             malformed.write_text("[]", encoding="utf-8")
             with self.assertRaises(ValueError):
-                install_module._parse_json_object_or_raise(text="[]", source_label=str(malformed))
+                common._parse_json_object_or_raise(text="[]", source_label=str(malformed))
 
             with self.assertRaises(ValueError):
-                install_module._validate_antigravity_sections(
+                client_configs._validate_antigravity_sections(
                     parsed={"mcpServers": []}, source_label="bad", server_name="gms"
                 )
 
             with self.assertRaises(ValueError):
-                install_module._validate_codex_sections(
+                client_configs._validate_codex_sections(
                     parsed={"mcp_servers": []}, source_label="bad", server_name="gms"
                 )
 
@@ -271,7 +270,7 @@ class TestInstallCoverage(unittest.TestCase):
             output_toml.parent.mkdir(parents=True)
             output_toml.write_text("[mcp_servers]\ngms = []\n", encoding="utf-8")
             with self.assertRaises(ValueError):
-                install_module._render_codex_merged_config(
+                client_configs._render_codex_merged_config(
                     output_path=output_toml,
                     server_name="gms",
                     server_block='[mcp_servers.gms]\ncommand = "cmd"\nargs = []\n',
@@ -280,10 +279,10 @@ class TestInstallCoverage(unittest.TestCase):
     def test_setup_project_config_and_openclaw_skill_branches(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             project_root = Path(temp_dir)
-            config_path = project_root / install_module.PROJECT_CONFIG_FILE
+            config_path = project_root / naming.PROJECT_CONFIG_FILE
 
             result, output = _capture_output(
-                install_module._setup_project_config,
+                project_setup._setup_project_config,
                 gm_project_root=project_root,
                 non_interactive=True,
                 skip_config=False,
@@ -294,7 +293,7 @@ class TestInstallCoverage(unittest.TestCase):
             self.assertIn("Skipping config file creation", output)
 
             result, output = _capture_output(
-                install_module._setup_project_config,
+                project_setup._setup_project_config,
                 gm_project_root=project_root,
                 non_interactive=True,
                 skip_config=False,
@@ -306,7 +305,7 @@ class TestInstallCoverage(unittest.TestCase):
 
             config_path.write_text("{}", encoding="utf-8")
             result, output = _capture_output(
-                install_module._setup_project_config,
+                project_setup._setup_project_config,
                 gm_project_root=project_root,
                 non_interactive=True,
                 skip_config=False,
@@ -320,7 +319,7 @@ class TestInstallCoverage(unittest.TestCase):
             resolve_spec.return_value = SimpleNamespace(key="client", workspace_supported=False, global_supported=True)
             self.assertIn(
                 "does not support workspace",
-                install_module._scope_not_applicable_reason(client="client", scope="workspace"),
+                flow._scope_not_applicable_reason(client="client", scope="workspace"),
             )
 
         real_import = builtins.__import__
@@ -332,7 +331,7 @@ class TestInstallCoverage(unittest.TestCase):
 
         with patch("builtins.__import__", side_effect=_failing_import):
             result, output = _capture_output(
-                install_module._maybe_install_openclaw_skills,
+                flow._maybe_install_openclaw_skills,
                 enable=True,
                 project_scope=True,
                 workspace_root=PROJECT_ROOT,
@@ -343,7 +342,7 @@ class TestInstallCoverage(unittest.TestCase):
         fake_module = SimpleNamespace(handle_skills_install=lambda _args: {"success": False})
         with patch.dict(sys.modules, {"gms_helpers.commands.skills_commands": fake_module}):
             result, output = _capture_output(
-                install_module._maybe_install_openclaw_skills,
+                flow._maybe_install_openclaw_skills,
                 enable=True,
                 project_scope=True,
                 workspace_root=PROJECT_ROOT,
@@ -357,7 +356,7 @@ class TestInstallCoverage(unittest.TestCase):
             patch("gms_mcp.install_support.flow.CLIENT_SCOPES", ["workspace"]),
         ):
             result, output = _capture_output(
-                install_module._run_canonical_flow,
+                flow._run_canonical_flow,
                 client="cursor",
                 scope="workspace",
                 action="bad",
@@ -380,7 +379,7 @@ class TestInstallCoverage(unittest.TestCase):
             patch("gms_mcp.install_support.flow.CLIENT_SCOPES", ["workspace"]),
         ):
             result, output = _capture_output(
-                install_module._run_canonical_flow,
+                flow._run_canonical_flow,
                 client="cursor",
                 scope="global",
                 action="setup",
@@ -399,25 +398,47 @@ class TestInstallCoverage(unittest.TestCase):
         self.assertIn("Unsupported scope", output)
 
         with tempfile.TemporaryDirectory() as temp_dir:
-            workspace = Path(temp_dir)
+            workspace = Path(temp_dir) / "workspace"
+            workspace.mkdir()
             (workspace / "game.yyp").touch()
-            with (
-                patch("gms_mcp.install._print_codex_check", return_value=0),
-                patch(
-                    "gms_mcp.install._print_antigravity_check",
-                    return_value=0,
-                ),
-            ):
-                result = install_module.main(
+            home_dir = Path(temp_dir) / "home"
+            with temporary_home(home_dir):
+                codex_cfg = workspace / ".codex" / "config.toml"
+                codex_cfg.parent.mkdir(parents=True)
+                codex_cfg.write_text(
+                    '[mcp_servers.gms]\ncommand = "gms-mcp"\nargs = []\n\n'
+                    '[mcp_servers.gms.env]\nGM_PROJECT_ROOT = "."\nPYTHONUNBUFFERED = "1"\n',
+                    encoding="utf-8",
+                )
+                ag_cfg = home_dir / ".gemini" / "antigravity" / "mcp_config.json"
+                ag_cfg.parent.mkdir(parents=True)
+                ag_cfg.write_text(
+                    json.dumps(
+                        {
+                            "mcpServers": {
+                                "gms": {
+                                    "command": "gms-mcp",
+                                    "args": [],
+                                    "env": {"GM_PROJECT_ROOT": str(workspace), "PYTHONUNBUFFERED": "1"},
+                                }
+                            }
+                        }
+                    ),
+                    encoding="utf-8",
+                )
+                result, output = _capture_output(
+                    install_module.main,
                     [
                         "--workspace-root",
                         str(workspace),
                         "--non-interactive",
                         "--codex-check",
                         "--antigravity-check",
-                    ]
+                    ],
                 )
             self.assertEqual(result, 0)
+            self.assertIn("[INFO] Codex workspace config:", output)
+            self.assertIn("[INFO] Ready for Antigravity: yes", output)
 
     def test_interactive_project_selection_and_config_setup_branches(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -433,7 +454,7 @@ class TestInstallCoverage(unittest.TestCase):
                 patch("builtins.input", side_effect=["bad", "9", "2"]),
             ):
                 selected, output = _capture_output(
-                    install_module._select_gm_project_root,
+                    common._select_gm_project_root,
                     workspace_root=workspace,
                     requested_root=None,
                     non_interactive=False,
@@ -449,7 +470,7 @@ class TestInstallCoverage(unittest.TestCase):
                 patch("builtins.input", return_value=""),
             ):
                 selected, _output = _capture_output(
-                    install_module._select_gm_project_root,
+                    common._select_gm_project_root,
                     workspace_root=workspace,
                     requested_root=None,
                     non_interactive=False,
@@ -461,7 +482,7 @@ class TestInstallCoverage(unittest.TestCase):
                 patch("builtins.input", side_effect=["maybe", "n"]),
             ):
                 result, output = _capture_output(
-                    install_module._setup_project_config,
+                    project_setup._setup_project_config,
                     gm_project_root=workspace,
                     non_interactive=False,
                     skip_config=False,
@@ -472,7 +493,7 @@ class TestInstallCoverage(unittest.TestCase):
             self.assertIn("Please enter Y or N", output)
             self.assertIn("Skipping config file creation.", output)
 
-            config_path = workspace / install_module.PROJECT_CONFIG_FILE
+            config_path = workspace / naming.PROJECT_CONFIG_FILE
             with (
                 patch("gms_mcp.install_support.project.sys.stdin", fake_stdin),
                 patch("builtins.input", return_value="y"),
@@ -482,7 +503,7 @@ class TestInstallCoverage(unittest.TestCase):
                 ),
             ):
                 result, output = _capture_output(
-                    install_module._setup_project_config,
+                    project_setup._setup_project_config,
                     gm_project_root=workspace,
                     non_interactive=False,
                     skip_config=False,
@@ -501,7 +522,7 @@ class TestInstallCoverage(unittest.TestCase):
                 ),
             ):
                 result, output = _capture_output(
-                    install_module._setup_project_config,
+                    project_setup._setup_project_config,
                     gm_project_root=workspace,
                     non_interactive=False,
                     skip_config=False,
@@ -520,7 +541,7 @@ class TestInstallCoverage(unittest.TestCase):
                 ),
             ):
                 result, output = _capture_output(
-                    install_module._setup_project_config,
+                    project_setup._setup_project_config,
                     gm_project_root=workspace,
                     non_interactive=False,
                     skip_config=False,
@@ -546,7 +567,7 @@ class TestInstallCoverage(unittest.TestCase):
                 ),
                 encoding="utf-8",
             )
-            state = install_module._collect_client_check_state(
+            state = flow._collect_client_check_state(
                 client="claude-code",
                 scope="workspace",
                 workspace_root=workspace,
@@ -580,7 +601,7 @@ class TestInstallCoverage(unittest.TestCase):
                     ),
                     encoding="utf-8",
                 )
-                state = install_module._collect_client_check_state(
+                state = flow._collect_client_check_state(
                     client="claude-desktop",
                     scope="global",
                     workspace_root=workspace,
@@ -608,7 +629,7 @@ class TestInstallCoverage(unittest.TestCase):
                 return_value="not applicable",
             ),
         ):
-            state = install_module._collect_client_check_state(
+            state = flow._collect_client_check_state(
                 client="fake",
                 scope="workspace",
                 workspace_root=Path("/tmp/workspace"),
@@ -625,7 +646,7 @@ class TestInstallCoverage(unittest.TestCase):
                 return_value="not applicable",
             ),
         ):
-            state = install_module._collect_client_check_state(
+            state = flow._collect_client_check_state(
                 client="fake",
                 scope="workspace",
                 workspace_root=Path("/tmp/workspace"),
@@ -642,7 +663,7 @@ class TestInstallCoverage(unittest.TestCase):
             ),
         ):
             with temporary_home(Path(tempfile.mkdtemp())):
-                state = install_module._collect_client_check_state(
+                state = flow._collect_client_check_state(
                     client="fake",
                     scope="global",
                     workspace_root=Path("/tmp/workspace"),
@@ -653,52 +674,102 @@ class TestInstallCoverage(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp_dir:
             workspace = Path(temp_dir)
-            with patch(
-                "gms_mcp.install_support.flow._read_codex_server_entry", side_effect=ValueError("bad codex config")
-            ):
-                state = install_module._collect_client_check_state(
-                    client="codex",
-                    scope="workspace",
-                    workspace_root=workspace,
-                    server_name="gms",
-                    config_path_override=None,
-                )
+            bad_toml = workspace / ".codex" / "config.toml"
+            bad_toml.parent.mkdir(parents=True)
+            bad_toml.write_text("[mcp_servers.gms\nbroken", encoding="utf-8")
+            state = flow._collect_client_check_state(
+                client="codex",
+                scope="workspace",
+                workspace_root=workspace,
+                server_name="gms",
+                config_path_override=None,
+            )
         self.assertFalse(state.readiness.ready)
-        self.assertEqual(state.readiness.problems, ["bad codex config"])
+        self.assertTrue(state.readiness.problems)
 
     def test_run_setup_for_client_branch_matrix(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            workspace = Path(temp_dir) / "workspace"
-            workspace.mkdir()
+            root = Path(temp_dir)
+            workspace = root / "workspace"
             gm_project_root = workspace / "gamemaker"
-            gm_project_root.mkdir()
+            gm_project_root.mkdir(parents=True)
+            (gm_project_root / "game.yyp").write_text("{}", encoding="utf-8")
+            home_dir = root / "home"
+            home_dir.mkdir()
 
-            with (
-                patch("gms_mcp.install_support.flow._generate_cursor_config"),
-                patch(
-                    "gms_mcp.install_support.flow._make_server_config",
-                    return_value={"mcpServers": {"gms": {"command": "gms-mcp"}}},
+            cases = [
+                ("cursor", "workspace", workspace / ".cursor" / "mcp.json", "Cursor config"),
+                ("codex", "workspace", workspace / ".codex" / "config.toml", "Codex config"),
+                (
+                    "antigravity",
+                    "global",
+                    home_dir / ".gemini" / "antigravity" / "mcp_config.json",
+                    "Antigravity config",
                 ),
-            ):
-                result, output = _capture_output(
-                    install_module._run_setup_for_client,
-                    client="cursor",
-                    scope="workspace",
-                    workspace_root=workspace,
-                    gm_project_root=gm_project_root,
-                    server_name="gms",
-                    command="gms-mcp",
-                    args_prefix=["--flag"],
-                    dry_run=True,
-                    safe_profile=False,
-                    config_path_override=None,
-                )
-            self.assertEqual(result, 0)
-            self.assertIn("Cursor config would be written to", output)
+                (
+                    "antigravity",
+                    "workspace",
+                    workspace / "mcp-configs" / "antigravity.mcp.json",
+                    "Antigravity workspace config",
+                ),
+                ("claude-code", "workspace", workspace / ".mcp.json", "Claude Code config"),
+                (
+                    "claude-desktop",
+                    "global",
+                    home_dir / ".claude" / "plugins" / "gms-mcp" / ".mcp.json",
+                    "Claude Desktop plugin",
+                ),
+                ("vscode", "workspace", workspace / "mcp-configs" / "vscode.mcp.json", "vscode config"),
+            ]
 
-            with patch("gms_mcp.install_support.flow._generate_codex_config", side_effect=ValueError("bad codex")):
-                result, output = _capture_output(
-                    install_module._run_setup_for_client,
+            with temporary_home(home_dir):
+                for client, scope, expected_file, label in cases:
+                    with self.subTest(client=client, scope=scope):
+                        dry_code, dry_output = _capture_output(
+                            flow._run_setup_for_client,
+                            client=client,
+                            scope=scope,
+                            workspace_root=workspace,
+                            gm_project_root=gm_project_root,
+                            server_name="gms",
+                            command="gms-mcp",
+                            args_prefix=[],
+                            dry_run=True,
+                            safe_profile=False,
+                            config_path_override=None,
+                        )
+                        self.assertEqual(dry_code, 0)
+                        self.assertIn(label, dry_output)
+                        self.assertFalse(expected_file.exists())
+
+                        write_code, _write_output = _capture_output(
+                            flow._run_setup_for_client,
+                            client=client,
+                            scope=scope,
+                            workspace_root=workspace,
+                            gm_project_root=gm_project_root,
+                            server_name="gms",
+                            command="gms-mcp",
+                            args_prefix=[],
+                            dry_run=False,
+                            safe_profile=False,
+                            config_path_override=None,
+                        )
+                        self.assertEqual(write_code, 0)
+                        self.assertTrue(expected_file.is_file())
+                        if expected_file.suffix == ".json":
+                            parsed = json.loads(expected_file.read_text(encoding="utf-8"))
+                            servers = parsed.get("servers") if client == "vscode" else parsed.get("mcpServers")
+                            self.assertIsInstance(servers, dict)
+                            self.assertIn("gms", servers)
+                            self.assertEqual(servers["gms"]["command"], "gms-mcp")
+                        else:
+                            self.assertIn("[mcp_servers.gms]", expected_file.read_text(encoding="utf-8"))
+
+                # Malformed existing files fail cleanly with exit code 2.
+                (workspace / ".codex" / "config.toml").write_text("[mcp_servers.gms\nbroken", encoding="utf-8")
+                bad_codex, bad_codex_out = _capture_output(
+                    flow._run_setup_for_client,
                     client="codex",
                     scope="workspace",
                     workspace_root=workspace,
@@ -710,34 +781,12 @@ class TestInstallCoverage(unittest.TestCase):
                     safe_profile=False,
                     config_path_override=None,
                 )
-            self.assertEqual(result, 2)
-            self.assertIn("Could not generate Codex config", output)
+                self.assertEqual(bad_codex, 2)
+                self.assertIn("Could not generate Codex config", bad_codex_out)
 
-            with patch(
-                "gms_mcp.install_support.flow._generate_codex_config",
-                return_value=(workspace / ".codex" / "config.toml", "payload", "merged\n"),
-            ):
-                result, output = _capture_output(
-                    install_module._run_setup_for_client,
-                    client="codex",
-                    scope="workspace",
-                    workspace_root=workspace,
-                    gm_project_root=gm_project_root,
-                    server_name="gms",
-                    command="gms-mcp",
-                    args_prefix=[],
-                    dry_run=False,
-                    safe_profile=False,
-                    config_path_override=None,
-                )
-            self.assertEqual(result, 0)
-            self.assertIn("Codex config updated", output)
-
-            with patch(
-                "gms_mcp.install_support.flow._generate_antigravity_config", side_effect=ValueError("bad antigravity")
-            ):
-                result, output = _capture_output(
-                    install_module._run_setup_for_client,
+                (home_dir / ".gemini" / "antigravity" / "mcp_config.json").write_text("{broken", encoding="utf-8")
+                bad_ag, bad_ag_out = _capture_output(
+                    flow._run_setup_for_client,
                     client="antigravity",
                     scope="global",
                     workspace_root=workspace,
@@ -749,295 +798,84 @@ class TestInstallCoverage(unittest.TestCase):
                     safe_profile=False,
                     config_path_override=None,
                 )
-            self.assertEqual(result, 2)
-            self.assertIn("Could not generate Antigravity config", output)
-
-            with patch(
-                "gms_mcp.install_support.flow._generate_antigravity_config",
-                return_value=(
-                    Path("/tmp/antigravity.json"),
-                    {"mcpServers": {"gms": {"command": "gms-mcp"}}},
-                    {"mcpServers": {"gms": {"command": "gms-mcp"}}},
-                    None,
-                ),
-            ):
-                result, output = _capture_output(
-                    install_module._run_setup_for_client,
-                    client="antigravity",
-                    scope="global",
-                    workspace_root=workspace,
-                    gm_project_root=gm_project_root,
-                    server_name="gms",
-                    command="gms-mcp",
-                    args_prefix=[],
-                    dry_run=True,
-                    safe_profile=False,
-                    config_path_override=None,
-                )
-            self.assertEqual(result, 0)
-            self.assertIn("Antigravity config would be merged into", output)
-
-            with (
-                patch("gms_mcp.install_support.flow._write_json"),
-                patch(
-                    "gms_mcp.install_support.flow._make_antigravity_server_config",
-                    return_value={"mcpServers": {"gms": {"command": "gms-mcp"}}},
-                ),
-            ):
-                result, output = _capture_output(
-                    install_module._run_setup_for_client,
-                    client="antigravity",
-                    scope="workspace",
-                    workspace_root=workspace,
-                    gm_project_root=gm_project_root,
-                    server_name="gms",
-                    command="gms-mcp",
-                    args_prefix=[],
-                    dry_run=True,
-                    safe_profile=False,
-                    config_path_override=None,
-                )
-            self.assertEqual(result, 0)
-            self.assertIn("Antigravity workspace config would be written to", output)
-
-            with (
-                patch("gms_mcp.install_support.flow._generate_claude_code_plugin"),
-                patch(
-                    "gms_mcp.install_support.flow._build_claude_plugin_manifest",
-                    return_value={"name": "gms"},
-                ),
-                patch(
-                    "gms_mcp.install_support.flow._make_claude_code_mcp_config",
-                    return_value={"gms": {"command": "gms-mcp"}},
-                ),
-            ):
-                result, output = _capture_output(
-                    install_module._run_setup_for_client,
-                    client="claude-code",
-                    scope="workspace",
-                    workspace_root=workspace,
-                    gm_project_root=gm_project_root,
-                    server_name="gms",
-                    command="gms-mcp",
-                    args_prefix=[],
-                    dry_run=True,
-                    safe_profile=False,
-                    config_path_override=None,
-                )
-            self.assertEqual(result, 0)
-            self.assertIn("Claude Code config would be written to", output)
-
-            with (
-                patch("gms_mcp.install_support.flow._generate_claude_code_plugin"),
-                patch(
-                    "gms_mcp.install_support.flow._build_claude_plugin_manifest",
-                    return_value={"name": "gms"},
-                ),
-                patch(
-                    "gms_mcp.install_support.flow._make_claude_code_mcp_config",
-                    return_value={"gms": {"command": "gms-mcp"}},
-                ),
-            ):
-                result, output = _capture_output(
-                    install_module._run_setup_for_client,
-                    client="claude-desktop",
-                    scope="global",
-                    workspace_root=workspace,
-                    gm_project_root=gm_project_root,
-                    server_name="gms",
-                    command="gms-mcp",
-                    args_prefix=[],
-                    dry_run=True,
-                    safe_profile=False,
-                    config_path_override=None,
-                )
-            self.assertEqual(result, 0)
-            self.assertIn("Claude Desktop plugin would be synced to", output)
-
-            with (
-                patch("gms_mcp.install_support.flow._write_json"),
-                patch(
-                    "gms_mcp.install_support.flow._make_server_config",
-                    return_value={"mcpServers": {"gms": {"command": "gms-mcp"}}},
-                ),
-            ):
-                result, output = _capture_output(
-                    install_module._run_setup_for_client,
-                    client="vscode",
-                    scope="workspace",
-                    workspace_root=workspace,
-                    gm_project_root=gm_project_root,
-                    server_name="gms",
-                    command="gms-mcp",
-                    args_prefix=[],
-                    dry_run=True,
-                    safe_profile=False,
-                    config_path_override=None,
-                )
-            self.assertEqual(result, 0)
-            self.assertIn("vscode config would be written to", output)
+                self.assertEqual(bad_ag, 2)
+                self.assertIn("Could not generate Antigravity config", bad_ag_out)
 
     def test_canonical_flow_and_main_branch_matrix(self):
-        state = install_module.ConfigState(
-            client="openclaw",
-            scope="workspace",
-            server_name="gms",
-            path="/tmp/config",
-            exists=True,
-            entry={"command": "gms-mcp"},
-            readiness=install_module.ReadinessResult(ready=True, problems=[]),
-        )
-
-        with (
-            patch("gms_mcp.install_support.flow._collect_client_check_state", return_value=state),
-            patch(
-                "gms_mcp.install_support.flow._print_standard_check",
-                return_value=11,
-            ),
-        ):
-            result = install_module._run_canonical_flow(
-                client="openclaw",
-                scope="workspace",
-                action="check",
-                workspace_root=PROJECT_ROOT,
-                gm_project_root=None,
-                server_name="gms",
-                command="gms-mcp",
-                args_prefix=[],
-                dry_run=True,
-                safe_profile=False,
-                config_path_override=None,
-                openclaw_install_skills=False,
-                openclaw_skills_project=False,
-            )
-        self.assertEqual(result, 11)
-
-        with (
-            patch("gms_mcp.install_support.flow._collect_client_check_state", return_value=state),
-            patch(
-                "gms_mcp.install_support.flow._print_standard_check_json",
-                return_value=12,
-            ),
-        ):
-            result = install_module._run_canonical_flow(
-                client="openclaw",
-                scope="workspace",
-                action="check-json",
-                workspace_root=PROJECT_ROOT,
-                gm_project_root=None,
-                server_name="gms",
-                command="gms-mcp",
-                args_prefix=[],
-                dry_run=True,
-                safe_profile=False,
-                config_path_override=None,
-                openclaw_install_skills=False,
-                openclaw_skills_project=False,
-            )
-        self.assertEqual(result, 12)
-
-        with patch("gms_mcp.install_support.flow._run_setup_for_client", return_value=2):
-            result = install_module._run_canonical_flow(
-                client="openclaw",
-                scope="workspace",
-                action="app-setup",
-                workspace_root=PROJECT_ROOT,
-                gm_project_root=None,
-                server_name="gms",
-                command="gms-mcp",
-                args_prefix=[],
-                dry_run=True,
-                safe_profile=False,
-                config_path_override=None,
-                openclaw_install_skills=False,
-                openclaw_skills_project=False,
-            )
-        self.assertEqual(result, 2)
-
-        with (
-            patch("gms_mcp.install_support.flow._run_setup_for_client", return_value=0),
-            patch(
-                "gms_mcp.install_support.flow.resolve_client_spec",
-                return_value=SimpleNamespace(key="openclaw"),
-            ),
-            patch(
-                "gms_mcp.install_support.flow._maybe_install_openclaw_skills",
-                return_value=2,
-            ),
-        ):
-            result = install_module._run_canonical_flow(
-                client="openclaw",
-                scope="workspace",
-                action="app-setup",
-                workspace_root=PROJECT_ROOT,
-                gm_project_root=None,
-                server_name="gms",
-                command="gms-mcp",
-                args_prefix=[],
-                dry_run=True,
-                safe_profile=False,
-                config_path_override=None,
-                openclaw_install_skills=True,
-                openclaw_skills_project=True,
-            )
-        self.assertEqual(result, 2)
-
-        with (
-            patch("gms_mcp.install_support.flow._run_setup_for_client", return_value=0),
-            patch(
-                "gms_mcp.install_support.flow.resolve_client_spec",
-                return_value=SimpleNamespace(key="openclaw"),
-            ),
-            patch(
-                "gms_mcp.install_support.flow._maybe_install_openclaw_skills",
-                return_value=0,
-            ),
-            patch(
-                "gms_mcp.install_support.flow._collect_client_check_state",
-                return_value=state,
-            ),
-            patch(
-                "gms_mcp.install_support.flow._print_standard_check",
-                return_value=0,
-            ),
-            patch(
-                "gms_mcp.install_support.flow._print_standard_app_setup_summary",
-                return_value=13,
-            ),
-        ):
-            result = install_module._run_canonical_flow(
-                client="openclaw",
-                scope="workspace",
-                action="app-setup",
-                workspace_root=PROJECT_ROOT,
-                gm_project_root=None,
-                server_name="gms",
-                command="gms-mcp",
-                args_prefix=[],
-                dry_run=True,
-                safe_profile=False,
-                config_path_override=None,
-                openclaw_install_skills=True,
-                openclaw_skills_project=True,
-            )
-        self.assertEqual(result, 13)
-
         with tempfile.TemporaryDirectory() as temp_dir:
-            workspace = Path(temp_dir)
-            (workspace / "project.yyp").touch()
+            root = Path(temp_dir)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            (workspace / "project.yyp").write_text("{}", encoding="utf-8")
+            home_dir = root / "home"
+            home_dir.mkdir()
 
-            with (
-                patch("gms_mcp.install._select_gm_project_root", return_value=(None, [])),
-                patch(
-                    "gms_mcp.install._resolve_launcher",
-                    return_value=("python3", ["-m", "gms_mcp.bootstrap_server"]),
-                ),
-                patch(
-                    "gms_mcp.install._run_canonical_flow",
-                    return_value=7,
-                ) as mock_flow,
-            ):
-                result, output = _capture_output(
+            with temporary_home(home_dir):
+                # Canonical app-setup -> check -> check-json on real files.
+                for client, scope, expected_file in (
+                    ("cursor", "workspace", workspace / ".cursor" / "mcp.json"),
+                    ("codex", "workspace", workspace / ".codex" / "config.toml"),
+                    ("openclaw", "workspace", workspace / "mcp-configs" / "openclaw.mcp.json"),
+                ):
+                    with self.subTest(client=client, scope=scope):
+                        app_code, _ = _capture_output(
+                            flow._run_canonical_flow,
+                            client=client,
+                            scope=scope,
+                            action="app-setup",
+                            workspace_root=workspace,
+                            gm_project_root=workspace,
+                            server_name="gms",
+                            command="gms-mcp",
+                            args_prefix=[],
+                            dry_run=False,
+                            safe_profile=False,
+                            config_path_override=None,
+                            openclaw_install_skills=False,
+                            openclaw_skills_project=False,
+                        )
+                        self.assertEqual(app_code, 0)
+                        self.assertTrue(expected_file.is_file())
+
+                        check_code, _ = _capture_output(
+                            flow._run_canonical_flow,
+                            client=client,
+                            scope=scope,
+                            action="check",
+                            workspace_root=workspace,
+                            gm_project_root=workspace,
+                            server_name="gms",
+                            command="gms-mcp",
+                            args_prefix=[],
+                            dry_run=False,
+                            safe_profile=False,
+                            config_path_override=None,
+                            openclaw_install_skills=False,
+                            openclaw_skills_project=False,
+                        )
+                        self.assertEqual(check_code, 0)
+
+                        json_code, json_out = _capture_output(
+                            flow._run_canonical_flow,
+                            client=client,
+                            scope=scope,
+                            action="check-json",
+                            workspace_root=workspace,
+                            gm_project_root=workspace,
+                            server_name="gms",
+                            command="gms-mcp",
+                            args_prefix=[],
+                            dry_run=False,
+                            safe_profile=False,
+                            config_path_override=None,
+                            openclaw_install_skills=False,
+                            openclaw_skills_project=False,
+                        )
+                        self.assertEqual(json_code, 0)
+                        self.assertTrue(json.loads(json_out)["ready"])
+
+                # main(): antigravity global setup with missing --python warns and applies safe profile.
+                ag_code, ag_out = _capture_output(
                     install_module.main,
                     [
                         "--workspace-root",
@@ -1052,103 +890,63 @@ class TestInstallCoverage(unittest.TestCase):
                         "--mode",
                         "python-module",
                         "--python",
-                        "missing-python",
+                        "missing-python-executable-xyz",
                     ],
                 )
-            self.assertEqual(result, 7)
-            self.assertIn("not found; using 'python3' instead", output)
-            self.assertTrue(mock_flow.call_args.kwargs["safe_profile"])
+                self.assertEqual(ag_code, 0)
+                self.assertIn("not found; using", ag_out)
+                ag_cfg = json.loads(
+                    (home_dir / ".gemini" / "antigravity" / "mcp_config.json").read_text(encoding="utf-8")
+                )
+                self.assertEqual(ag_cfg["mcpServers"]["gms"]["env"]["GMS_MCP_ENABLE_DIRECT"], "0")
+                self.assertEqual(ag_cfg["mcpServers"]["gms"]["env"]["GMS_MCP_REQUIRE_DRY_RUN"], "1")
 
-            with (
-                patch("gms_mcp.install._select_gm_project_root", return_value=(None, [])),
-                patch("gms_mcp.install_support.common._which_without_cwd", return_value=None),
-                patch("gms_mcp.install_support.common._installed_console_script", return_value=None),
-                patch("gms_mcp.install._generate_cursor_config") as mock_cursor,
-            ):
-                result, output = _capture_output(
+                # main(): --codex-check-json and --antigravity-check-json against real configs.
+                codex_json_code, codex_json_out = _capture_output(
                     install_module.main,
-                    [
-                        "--workspace-root",
-                        str(workspace),
-                        "--non-interactive",
-                        "--dry-run",
-                        "--mode",
-                        "command",
-                    ],
+                    ["--workspace-root", str(workspace), "--non-interactive", "--codex-check-json"],
                 )
-            self.assertEqual(result, 2)
-            self.assertIn("gms-mcp was not found on a trusted PATH", output)
-            mock_cursor.assert_not_called()
+                self.assertEqual(codex_json_code, 0)
+                self.assertTrue(json.loads(codex_json_out)["ready"])
 
-            with (
-                patch("gms_mcp.install._select_gm_project_root", return_value=(None, [])),
-                patch(
-                    "gms_mcp.install._resolve_launcher",
-                    return_value=("gms-mcp", []),
-                ),
-                patch("gms_mcp.install._print_codex_check_json", return_value=5),
-            ):
-                result = install_module.main(
-                    [
-                        "--workspace-root",
-                        str(workspace),
-                        "--non-interactive",
-                        "--codex-check-json",
-                    ]
-                )
-            self.assertEqual(result, 5)
-
-            with (
-                patch("gms_mcp.install._select_gm_project_root", return_value=(None, [])),
-                patch(
-                    "gms_mcp.install._resolve_launcher",
-                    return_value=("gms-mcp", []),
-                ),
-                patch("gms_mcp.install._print_antigravity_check_json", return_value=6),
-            ):
-                result = install_module.main(
-                    [
-                        "--workspace-root",
-                        str(workspace),
-                        "--non-interactive",
-                        "--antigravity-check-json",
-                    ]
-                )
-            self.assertEqual(result, 6)
-
-            with (
-                patch("gms_mcp.install._select_gm_project_root", return_value=(None, [])),
-                patch(
-                    "gms_mcp.install._resolve_launcher",
-                    return_value=("gms-mcp", []),
-                ),
-                patch(
-                    "gms_mcp.install._generate_cursor_config",
-                    return_value=workspace / ".cursor" / "mcp.json",
-                ),
-                patch(
-                    "gms_mcp.install._generate_example_configs",
-                    return_value=[
-                        workspace / "mcp-configs" / "vscode.mcp.json",
-                        workspace / "mcp-configs" / "windsurf.mcp.json",
-                        workspace / "mcp-configs" / "antigravity.mcp.json",
-                        workspace / "mcp-configs" / "openclaw.mcp.json",
-                    ],
-                ),
-            ):
-                result, output = _capture_output(
+                ag_json_code, ag_json_out = _capture_output(
                     install_module.main,
-                    [
-                        "--workspace-root",
-                        str(workspace),
-                        "--non-interactive",
-                        "--all",
-                        "--dry-run",
-                    ],
+                    ["--workspace-root", str(workspace), "--non-interactive", "--antigravity-check-json"],
                 )
-            self.assertEqual(result, 0)
-            self.assertIn("vscode.mcp.json", output)
-            self.assertIn("openclaw.mcp.json", output)
+                self.assertEqual(ag_json_code, 0)
+                self.assertTrue(json.loads(ag_json_out)["ready"])
+
+                # main(): --all --dry-run prints target paths without creating missing files.
+                fresh_ws = root / "fresh-workspace"
+                fresh_ws.mkdir()
+                (fresh_ws / "project.yyp").write_text("{}", encoding="utf-8")
+                all_code, all_out = _capture_output(
+                    install_module.main,
+                    ["--workspace-root", str(fresh_ws), "--non-interactive", "--all", "--dry-run"],
+                )
+                self.assertEqual(all_code, 0)
+                self.assertIn("vscode.mcp.json", all_out)
+                self.assertIn("openclaw.mcp.json", all_out)
+                self.assertFalse((fresh_ws / "mcp-configs").exists())
+
+                # main(): missing gms-mcp on PATH refuses setup.
+                with (
+                    patch("gms_mcp.install_support.common._which_without_cwd", return_value=None),
+                    patch("gms_mcp.install_support.common._installed_console_script", return_value=None),
+                ):
+                    missing_code, missing_out = _capture_output(
+                        install_module.main,
+                        [
+                            "--workspace-root",
+                            str(fresh_ws),
+                            "--non-interactive",
+                            "--dry-run",
+                            "--mode",
+                            "command",
+                        ],
+                    )
+                self.assertEqual(missing_code, 2)
+                self.assertIn("gms-mcp was not found on a trusted PATH", missing_out)
 
 
 if __name__ == "__main__":

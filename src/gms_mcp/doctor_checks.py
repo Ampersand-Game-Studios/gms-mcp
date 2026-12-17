@@ -384,7 +384,7 @@ def _build_bridge_check(project_root: str) -> DoctorCheck:
 
 
 def _build_codex_client_check(*, workspace_root: Path, server_name: str) -> DoctorCheck:
-    from .install import _collect_codex_check_state
+    from .install_support.client_configs import _collect_codex_check_state
 
     state = _collect_codex_check_state(workspace_root=workspace_root, server_name=server_name)
     active_scope = state.get("active", {}).get("scope")
@@ -419,7 +419,7 @@ def _build_codex_client_check(*, workspace_root: Path, server_name: str) -> Doct
 
 
 def _build_claude_client_checks(*, workspace_root: Path, server_name: str) -> list[DoctorCheck]:
-    from .install import _collect_client_check_state
+    from .install_support.flow import _collect_client_check_state
 
     checks: list[DoctorCheck] = []
     states = [
