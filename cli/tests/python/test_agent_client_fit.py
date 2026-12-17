@@ -355,10 +355,15 @@ def test_progress_message_says_which_project_holds_the_build_turn(tmp_path: Path
 
 
 def test_long_calls_report_progress_and_short_calls_report_nothing(tmp_path: Path):
-    async def run(duration: float) -> list:
+    async def run(reports_wanted: int) -> list:
         ctx = _Progress()
         async with progress.long_call_progress(ctx, "gm_compile", tmp_path):
-            await asyncio.sleep(duration)
+            # A long call lasts until it has been reported on repeatedly (each report's message is
+            # built on a worker thread, which a loaded Windows runner can be slow to start); the
+            # deadline only stops a call whose reports never come.
+            deadline = time.monotonic() + 10
+            while len(ctx.reports) < reports_wanted and time.monotonic() < deadline:
+                await asyncio.sleep(0.01)
         return ctx.reports
 
     with (
@@ -366,8 +371,8 @@ def test_long_calls_report_progress_and_short_calls_report_nothing(tmp_path: Pat
         patch.object(progress, "REPORT_INTERVAL_SECONDS", 0.02),
         patch("gms_helpers.gamemaker_machine_lock.machine_lock_holder", return_value=None),
     ):
-        long_reports = asyncio.run(run(0.15))
-        short_reports = asyncio.run(run(0.0))
+        long_reports = asyncio.run(run(2))
+        short_reports = asyncio.run(run(0))
 
     assert len(long_reports) >= 2
     assert all(total is None and "gm_compile has been running" in message for _, total, message in long_reports)
