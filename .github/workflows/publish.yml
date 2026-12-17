@@ -1,11 +1,10 @@
 name: Publish to PyPI
 
+# Runs on the push itself, not on CI's workflow_run, so the OIDC token and the
+# PEP 740 attestation name the commit that was built. A workflow_run always
+# runs in the default branch's context and would attest main's head instead.
 on:
-  workflow_run:
-    workflows:
-      - "CI"
-    types:
-      - completed
+  push:
     branches:
       - "dev"
       - "pre-release"
@@ -14,16 +13,57 @@ permissions:
   actions: read
   contents: read
 
+# One run per branch at a time, from choosing the version to uploading it: a final
+# version is derived from the latest final on PyPI, so two main runs must not both
+# compute it before either publishes. A newer push waits here, and its CI has
+# already cancelled the older run's CI, so the older run ends without publishing.
 concurrency:
-  group: pypi-publish
+  group: pypi-publish-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  wait_for_ci:
+    if: vars.GMS_MCP_REAL_SMOKE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      ci_run_id: ${{ steps.ci.outputs.run_id }}
+      ci_passed: ${{ steps.ci.outputs.passed }}
+    steps:
+      - name: Wait for this commit's push CI run
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          deadline=$(( $(date +%s) + 85 * 60 ))
+          while :; do
+            run=$(gh run list -R "$REPO" --workflow ci.yml --event push --branch "$BRANCH" --commit "$SHA" \
+              --limit 1 --json databaseId,status,conclusion --jq '.[0] // empty')
+            if [ -n "$run" ] && [ "$(jq -r .status <<<"$run")" = "completed" ]; then
+              break
+            fi
+            if [ "$(date +%s)" -ge "$deadline" ]; then
+              echo "::error::CI for $SHA did not finish within 85 minutes"
+              exit 1
+            fi
+            sleep 30
+          done
+          conclusion=$(jq -r .conclusion <<<"$run")
+          echo "run_id=$(jq -r .databaseId <<<"$run")" >> "$GITHUB_OUTPUT"
+          echo "CI run $(jq -r .databaseId <<<"$run") for $SHA finished: $conclusion"
+          if [ "$conclusion" = "success" ]; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "passed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not publishing: CI concluded $conclusion"
+          fi
+
   compute:
-    if: >-
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      vars.GMS_MCP_REAL_SMOKE_ENABLED == 'true'
+    needs: [wait_for_ci]
+    if: needs.wait_for_ci.outputs.ci_passed == 'true'
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
@@ -33,7 +73,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -51,7 +90,7 @@ jobs:
           path: build/release-certification
           merge-multiple: true
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          run-id: ${{ github.event.workflow_run.id }}
+          run-id: ${{ needs.wait_for_ci.outputs.ci_run_id }}
       - name: Require passing real GameMaker certification
         run: >-
           uv run --frozen python scripts/verify_release_certification.py build/release-certification
@@ -59,11 +98,11 @@ jobs:
           linux-gm-2024 linux-gm-2026-lts
           windows-gm-2024 windows-gm-2026-lts
           macos-gm-2024 macos-gm-2026-lts
-          --expected-revision "${{ github.event.workflow_run.head_sha }}"
+          --expected-revision "${{ github.sha }}"
       - name: Compute version
         id: ver
         env:
-          RELEASE_REF_NAME: ${{ github.event.workflow_run.head_branch }}
+          RELEASE_REF_NAME: ${{ github.ref_name }}
         run: uv run --frozen python scripts/ci_version.py
       - name: Summary
         run: |
@@ -79,7 +118,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -114,8 +152,6 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
