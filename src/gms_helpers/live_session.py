@@ -621,7 +621,9 @@ def stop_persisted(project_root: str | Path, persisted: Any) -> dict[str, Any]:
     manager = RunSessionManager(Path(project_root))
     current_session = manager.get_current_session()
     if current_session is None or current_session.run_id != persisted.run_id:
-        return {"ok": True, "stopped": bool(owned), "message": "Original session has already been replaced or cleaned."}
+        # The process that started the game cleans up its own session as soon as the game exits.
+        message = "Owned game stopped." if owned else "Original session has already been replaced or cleaned."
+        return {"ok": True, "stopped": bool(owned), "pid": persisted.pid, "message": message}
     # Acquire in the same label->project order as start. An original live server
     # finishes its watcher first. A dead server's leases are reclaimed normally.
     label = persisted.runtime_label or "run"
