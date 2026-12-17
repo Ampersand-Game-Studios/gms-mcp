@@ -12,8 +12,8 @@ import time
 import urllib.request
 import urllib.error
 from html.parser import HTMLParser
-from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import urljoin
+from typing import Any, Callable, Dict, List, Optional, Tuple
+from urllib.parse import urljoin, urlparse
 
 from .cache import CachedDoc, DocCache, FunctionIndexEntry
 
@@ -261,8 +261,8 @@ class IndexParser(HTMLParser):
             if name and re.match(r"^[a-z_][a-z0-9_]*$", name, re.IGNORECASE):
                 url = urljoin(self.base_url, self._current_href)
 
-                # Extract category from URL path
-                parts = self._current_href.replace("\\", "/").split("/")
+                # Category from the resolved URL's folders, so "../" never becomes a name
+                parts = urlparse(url).path.split("/")
                 category = parts[-2] if len(parts) >= 2 else "General"
                 subcategory = parts[-3] if len(parts) >= 3 else ""
 
@@ -316,16 +316,101 @@ def _looks_like_missing_page(parser: GMLDocParser) -> bool:
     return not (parser.syntax or parser.parameters or parser.get_description().strip())
 
 
+# (category, subcategory, page path under GML_Reference/) for the pages that list functions.
+CATEGORY_PAGES: List[Tuple[str, str, str]] = [
+    ("Drawing", "Sprites And Tiles", "Drawing/Sprites_And_Tiles/Sprites_And_Tiles.htm"),
+    ("Drawing", "Basic Forms", "Drawing/Basic_Forms/Basic_Forms.htm"),
+    ("Drawing", "Text", "Drawing/Text/Text.htm"),
+    ("Drawing", "Colour", "Drawing/Colour_And_Alpha/Colour_And_Alpha.htm"),
+    ("Drawing", "GPU", "Drawing/GPU_Control/GPU_Control.htm"),
+    ("Drawing", "Primitives", "Drawing/Primitives/Primitives_And_Vertex_Formats.htm"),
+    ("Drawing", "Surfaces", "Drawing/Surfaces/Surfaces.htm"),
+    ("Drawing", "Particles", "Drawing/Particles/Particles.htm"),
+    ("Strings", "", "Strings/Strings.htm"),
+    ("Maths", "Number Functions", "Maths_And_Numbers/Number_Functions/Number_Functions.htm"),
+    ("Maths", "Angles", "Maths_And_Numbers/Angles_And_Distance/Angles_And_Distance.htm"),
+    ("Maths", "Matrix", "Maths_And_Numbers/Matrix_Functions/Matrix_Functions.htm"),
+    ("Maths", "Date Time", "Maths_And_Numbers/Date_And_Time/Date_And_Time.htm"),
+    ("Asset Management", "Sprites", "Asset_Management/Sprites/Sprites.htm"),
+    ("Asset Management", "Audio", "Asset_Management/Audio/Audio.htm"),
+    ("Asset Management", "Rooms", "Asset_Management/Rooms/Rooms.htm"),
+    ("Asset Management", "Objects", "Asset_Management/Objects/Objects.htm"),
+    ("Asset Management", "Instances", "Asset_Management/Instances/Instances.htm"),
+    ("Movement", "Collisions", "Movement_And_Collisions/Collisions/Collisions.htm"),
+    ("Movement", "Motion Planning", "Movement_And_Collisions/Motion_Planning/Motion_Planning.htm"),
+    ("Data Structures", "DS Lists", "Data_Structures/DS_Lists/DS_Lists.htm"),
+    ("Data Structures", "DS Maps", "Data_Structures/DS_Maps/DS_Maps.htm"),
+    ("Data Structures", "DS Grids", "Data_Structures/DS_Grids/DS_Grids.htm"),
+    ("Data Structures", "DS Stacks", "Data_Structures/DS_Stacks/DS_Stacks.htm"),
+    ("Data Structures", "DS Queues", "Data_Structures/DS_Queues/DS_Queues.htm"),
+    ("Data Structures", "DS Priority", "Data_Structures/DS_Priority_Queues/DS_Priority_Queues.htm"),
+    ("Arrays", "", "Variable_Functions/Array_Functions.htm"),
+    ("Variable", "", "Variable_Functions/Variable_Functions.htm"),
+    ("Game", "Input", "Game_Input/Game_Input.htm"),
+    ("Game", "Keyboard", "Game_Input/Keyboard_Input/Keyboard_Input.htm"),
+    ("Game", "Mouse", "Game_Input/Mouse_Input/Mouse_Input.htm"),
+    ("Game", "Gamepad", "Game_Input/GamePad_Input/Gamepad_Input.htm"),
+    ("Cameras", "", "Cameras_And_Display/Cameras_And_Viewports/Cameras_And_View_Ports.htm"),
+    ("Buffers", "", "Buffers/Buffers.htm"),
+    ("File", "Handling", "File_Handling/File_Handling.htm"),
+    ("File", "INI", "File_Handling/Ini_Files/Ini_Files.htm"),
+    ("File", "Text", "File_Handling/Text_Files/Text_Files.htm"),
+    ("File", "Binary", "File_Handling/Binary_Files/Binary_Files.htm"),
+    ("File", "JSON", "File_Handling/Encoding_And_Hashing/Encoding_And_Hashing.htm"),
+    ("OS", "", "OS_And_Compiler/OS_And_Compiler.htm"),
+    ("Debugging", "", "Debugging/Debugging.htm"),
+    ("Networking", "", "Networking/Networking.htm"),
+    ("Physics", "", "Physics/Physics.htm"),
+    ("Time Sources", "", "Time_Sources/Time_Sources.htm"),
+    ("Asynchronous", "", "Asynchronous_Functions/Asynchronous_Functions.htm"),
+]
+
+
+IndexProgress = Callable[[int, int], None]
+
+
+def _fetch_category_pages(
+    pages: List[Tuple[str, str, str]],
+    progress: Optional[IndexProgress] = None,
+) -> Tuple[Dict[str, FunctionIndexEntry], List[str]]:
+    """Fetch category pages; return the functions they list and the paths that failed."""
+    functions: Dict[str, FunctionIndexEntry] = {}
+    failed: List[str] = []
+    if progress:
+        progress(0, len(pages))
+    for done, (category, subcategory, page_path) in enumerate(pages, 1):
+        url = BASE_URL + "GameMaker_Language/GML_Reference/" + page_path
+        try:
+            html = _fetch_url(url)
+        except RuntimeError:
+            failed.append(page_path)
+        else:
+            parser = IndexParser(url)
+            parser.feed(html)
+            for name, entry in parser.functions.items():
+                entry.category = category
+                entry.subcategory = subcategory
+                functions[name] = entry
+        if progress:
+            progress(done, len(pages))
+    return functions, failed
+
+
 def fetch_function_index(
     cache: Optional[DocCache] = None,
     force_refresh: bool = False,
+    progress: Optional[IndexProgress] = None,
 ) -> Dict[str, FunctionIndexEntry]:
     """
     Fetch the function index from the GML Reference.
 
+    The index is cached even when some category pages fail; the failed pages are
+    recorded in the cache and retried once ``FAILED_PAGE_RETRY_SECONDS`` have passed.
+
     Args:
         cache: Optional cache instance to use.
         force_refresh: If True, bypass cache and fetch fresh data.
+        progress: Optional ``progress(done, total)`` callback, called only while pages are fetched.
 
     Returns:
         Dictionary mapping lowercase function names to FunctionIndexEntry.
@@ -333,96 +418,42 @@ def fetch_function_index(
     if cache is None:
         cache = DocCache()
 
-    # Check cache first
     if not force_refresh:
         cached = cache.get_index()
         if cached is not None:
-            return cached
-
-    all_functions: Dict[str, FunctionIndexEntry] = {}
-    failed_pages: List[str] = []
-
-    # List of category pages to fetch - these contain the actual function lists
-    category_pages = [
-        ("Drawing", "Sprites_And_Tiles", "Drawing/Sprites_And_Tiles/Sprites_And_Tiles.htm"),
-        ("Drawing", "Basic Forms", "Drawing/Basic_Forms/Basic_Forms.htm"),
-        ("Drawing", "Text", "Drawing/Text/Text.htm"),
-        ("Drawing", "Colour", "Drawing/Colour_And_Alpha/Colour_And_Alpha.htm"),
-        ("Drawing", "GPU", "Drawing/GPU_Control/GPU_Control.htm"),
-        ("Drawing", "Primitives", "Drawing/Primitives/Primitives.htm"),
-        ("Drawing", "Surfaces", "Drawing/Surfaces/Surfaces.htm"),
-        ("Drawing", "Particles", "Drawing/Particles/Particles.htm"),
-        ("Strings", "", "Strings/Strings.htm"),
-        ("Maths", "Number Functions", "Maths_And_Numbers/Number_Functions/Number_Functions.htm"),
-        ("Maths", "Angles", "Maths_And_Numbers/Angles_And_Distance/Angles_And_Distance.htm"),
-        ("Maths", "Matrix", "Maths_And_Numbers/Matrix_Functions/Matrix_Functions.htm"),
-        ("Maths", "Date Time", "Maths_And_Numbers/Date_And_Time/Date_And_Time.htm"),
-        ("Asset Management", "Sprites", "Asset_Management/Sprites/Sprites.htm"),
-        ("Asset Management", "Audio", "Asset_Management/Audio/Audio.htm"),
-        ("Asset Management", "Rooms", "Asset_Management/Rooms/Rooms.htm"),
-        ("Asset Management", "Objects", "Asset_Management/Objects/Objects.htm"),
-        ("Asset Management", "Instances", "Asset_Management/Instances/Instances.htm"),
-        ("Movement", "Collisions", "Movement_And_Collisions/Collisions/Collisions.htm"),
-        ("Movement", "Motion Planning", "Movement_And_Collisions/Motion_Planning/Motion_Planning.htm"),
-        ("Data Structures", "DS Lists", "Data_Structures/DS_Lists/DS_Lists.htm"),
-        ("Data Structures", "DS Maps", "Data_Structures/DS_Maps/DS_Maps.htm"),
-        ("Data Structures", "DS Grids", "Data_Structures/DS_Grids/DS_Grids.htm"),
-        ("Data Structures", "DS Stacks", "Data_Structures/DS_Stacks/DS_Stacks.htm"),
-        ("Data Structures", "DS Queues", "Data_Structures/DS_Queues/DS_Queues.htm"),
-        ("Data Structures", "DS Priority", "Data_Structures/DS_Priority_Queues/DS_Priority_Queues.htm"),
-        ("Arrays", "", "Variable_Functions/Array_Functions.htm"),
-        ("Variable", "", "Variable_Functions/Variable_Functions.htm"),
-        ("Game", "Input", "Game_Input/Game_Input.htm"),
-        ("Game", "Keyboard", "Game_Input/Keyboard_Input/Keyboard_Input.htm"),
-        ("Game", "Mouse", "Game_Input/Mouse_Input/Mouse_Input.htm"),
-        ("Game", "Gamepad", "Game_Input/GamePad_Input/Gamepad_Input.htm"),
-        ("Cameras", "", "Cameras_And_Display/Cameras_And_Viewports/Cameras_And_Viewports.htm"),
-        ("Buffers", "", "Buffers/Buffers.htm"),
-        ("File", "Handling", "File_Handling/File_Handling.htm"),
-        ("File", "INI", "File_Handling/Ini_Files/Ini_Files.htm"),
-        ("File", "Text", "File_Handling/Text_Files/Text_Files.htm"),
-        ("File", "Binary", "File_Handling/Binary_Files/Binary_Files.htm"),
-        ("File", "JSON", "File_Handling/Encoding_And_Hashing/Encoding_And_Hashing.htm"),
-        ("OS", "", "OS_And_Compiler/OS_And_Compiler.htm"),
-        ("Debugging", "", "Debugging/Debugging.htm"),
-        ("Networking", "", "Networking/Networking.htm"),
-        ("Physics", "", "Physics/Physics.htm"),
-        ("Time Sources", "", "Time_Sources/Time_Sources.htm"),
-        ("Asynchronous", "", "Asynchronous_Functions/Asynchronous_Functions.htm"),
-    ]
-
-    for category, subcategory, page_path in category_pages:
-        try:
-            url = BASE_URL + "GameMaker_Language/GML_Reference/" + page_path
-            html = _fetch_url(url)
-            parser = IndexParser(url)
-            parser.feed(html)
-
-            # Update category info for parsed functions
-            for name, entry in parser.functions.items():
-                entry.category = category
-                if subcategory:
-                    entry.subcategory = subcategory
-                all_functions[name] = entry
-
-        except Exception:
-            failed_pages.append(page_path)
+            retry = [page for page in CATEGORY_PAGES if page[2] in cache.get_failed_pages(due_only=True)]
+            if not retry:
+                return cached
+            fetched, still_failed = _fetch_category_pages(retry, progress)
+            merged = {**cached, **fetched}
+            cache.save_index(merged, failed_pages=still_failed, cached_at=cache.get_index_cached_at())
+            return merged
 
     previous = cache.get_index(allow_stale=True) or {}
-    # Persist only a complete fetch that did not lose a large part of the index;
-    # a partial or offline fetch must not replace a good index for a whole TTL.
-    shrank = bool(previous) and len(all_functions) < MIN_INDEX_RETENTION * len(previous)
-    if failed_pages or not all_functions or shrank:
-        return {**previous, **all_functions}
+    fetched, failed = _fetch_category_pages(CATEGORY_PAGES, progress)
+    if not fetched:
+        # Offline: keep whatever index we already have.
+        return previous
 
-    cache.save_index(all_functions)
-    return all_functions
+    if failed:
+        # Keep earlier entries for the pages that failed; they are retried later.
+        merged = {**previous, **fetched}
+        cache.save_index(merged, failed_pages=failed)
+        return merged
+
+    if previous and len(fetched) < MIN_INDEX_RETENTION * len(previous):
+        # A complete fetch that lost a large part of the index must not replace a good one.
+        return {**previous, **fetched}
+
+    cache.save_index(fetched)
+    return fetched
 
 
 def fetch_function_doc(
     name: str,
     cache: Optional[DocCache] = None,
     force_refresh: bool = False,
+    progress: Optional[IndexProgress] = None,
 ) -> Optional[CachedDoc]:
     """
     Fetch documentation for a specific function.
@@ -431,6 +462,7 @@ def fetch_function_doc(
         name: The function name to look up.
         cache: Optional cache instance to use.
         force_refresh: If True, bypass cache and fetch fresh data.
+        progress: Optional index-fetch progress callback (see ``fetch_function_index``).
 
     Returns:
         CachedDoc with the function documentation, or None if not found.
@@ -448,9 +480,9 @@ def fetch_function_doc(
 
     # Get the index to find the URL. A refresh also refreshes an index that
     # does not know the function (e.g. one saved after a failed fetch).
-    index = fetch_function_index(cache, force_refresh=False)
+    index = fetch_function_index(cache, force_refresh=False, progress=progress)
     if force_refresh and name_lower not in index:
-        index = fetch_function_index(cache, force_refresh=True)
+        index = fetch_function_index(cache, force_refresh=True, progress=progress)
 
     if name_lower not in index:
         return cache.get_function(name_lower, allow_stale=True)
