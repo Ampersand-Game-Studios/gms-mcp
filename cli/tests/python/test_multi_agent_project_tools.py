@@ -953,7 +953,7 @@ def test_snapshot_builds_keep_their_own_log_and_serialise_mobile_targets(repo: P
                 platform="Android",
                 attempts=1,
                 run_igor=watching,
-                slot_timeout_seconds=0.2,
+                slot_timeout_seconds=0.05,
             )
         assert not any(lock_dir.glob("build_slot_*"))
     finally:
@@ -1222,11 +1222,11 @@ def test_same_label_pipelines_do_not_overlap(repo: Path, lock_dir: Path):
 
     def pipeline():
         nonlocal active, overlaps
-        with snapshot_build.label_pipeline(repo, "same"):
+        with snapshot_build.label_pipeline(repo, "same", poll_seconds=0.01):
             with guard:
                 active += 1
                 overlaps += active > 1
-            time.sleep(0.05)
+            time.sleep(0.02)
             with guard:
                 active -= 1
 
@@ -1561,7 +1561,7 @@ def test_live_session_reports_a_game_that_exits_or_never_connects(
         lambda runner, root, label: MacRuntime(runner, staging, tmp_path / "nosave", "test.bundle"),
     )
 
-    silent = live_session.start(repo, label="silent", connect_timeout_seconds=0.3)
+    silent = live_session.start(repo, label="silent", connect_timeout_seconds=0.05)
     assert silent["status"] == "RUNNING_NOT_CONNECTED" and "GMS_MCP_BRIDGE_PORT" in silent["message"]
     with pytest.raises(live_session.LiveSessionError, match="not connected"):
         live_session.command(repo, "ping")
@@ -1570,7 +1570,7 @@ def test_live_session_reports_a_game_that_exits_or_never_connects(
         live_session.command(repo, "ping")
     assert live_session.stop(repo)["exited_before_stop"]
 
-    exited = live_session.start(repo, label="crash", connect_timeout_seconds=0.3)
+    exited = live_session.start(repo, label="crash", connect_timeout_seconds=0.05)
     assert exited["status"] == "GAME_EXITED" and not exited["ok"] and exited["log_tail"] == ["ERROR in action number 1"]
     assert live_session.get_session(repo) is None and not (lock_dir / "gamerun.lock").exists()
     live_session.stop_all()

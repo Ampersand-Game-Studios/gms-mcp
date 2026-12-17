@@ -273,7 +273,9 @@ class TestGameMakerProjectTransactions(unittest.TestCase):
                 [
                     "import sys",
                     "from pathlib import Path",
+                    "from gms_helpers import agent_locks",
                     "from gms_helpers.transactions import GameMakerProjectTransaction",
+                    "agent_locks._POLL_SECONDS = 0.01",
                     "root, ready, acquired = map(Path, sys.argv[1:])",
                     "ready.write_text('ready', encoding='utf-8')",
                     "tx = GameMakerProjectTransaction(root, 'child')",
@@ -722,7 +724,7 @@ class TestTransactionRecoveryAndCoordination(unittest.TestCase):
             )
             try:
                 self.assertEqual(holder.stdout.readline().strip(), "held")
-                with patch.dict(os.environ, {"GMS_MCP_PROJECT_LOCK_TIMEOUT_SECONDS": "0.3"}):
+                with patch.dict(os.environ, {"GMS_MCP_PROJECT_LOCK_TIMEOUT_SECONDS": "0.1"}):
                     with self.assertRaisesRegex(LockTimeoutError, "other-agent"):
                         GameMakerProjectTransaction(root, "waiter").begin()
             finally:
