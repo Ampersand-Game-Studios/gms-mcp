@@ -172,11 +172,11 @@ gms maintenance normalize-names
 The normalization command previews naming changes. Add `--fix` only when you intend to apply them. To create an asset or compile:
 
 ```bash
-gms --project-root . asset create script my_function --parent-path "folders/Scripts.yy"
+gms --project-root . asset create script my_function
 gms --project-root . run compile
 ```
 
-Use an existing logical folder from your game in place of `folders/Scripts.yy`. Asset creation writes project files, and compilation requires the GameMaker toolchain. See the [CLI documentation](https://github.com/Ampersand-Game-Studios/gms-mcp/blob/main/cli/docs/README.md) and `gms <command> --help` for available arguments.
+The script goes into its default folder. To pick a folder, add `--parent-path` with one that already exists in your game, such as `--parent-path "folders/Scripts.yy"`. Asset creation writes project files, and compilation requires the GameMaker toolchain. See the [CLI documentation](https://github.com/Ampersand-Game-Studios/gms-mcp/blob/main/cli/docs/README.md) and `gms <command> --help` for available arguments.
 
 ## Safety and privacy
 

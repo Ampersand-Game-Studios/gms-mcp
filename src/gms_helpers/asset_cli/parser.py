@@ -58,26 +58,32 @@ def _set_canonical_command(args: argparse.Namespace) -> None:
         args.asset_type = command
 
 
+PARENT_PATH_HELP = "Existing parent folder path; omit to use the default folder"
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="GameMaker Studio Asset Helper",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  %(prog)s script my_function --parent-path "folders/Scripts.yy"
-  %(prog)s object o_player --parent-path "folders/Objects.yy" --sprite-id "spr_player"
-  %(prog)s sprite spr_enemy --parent-path "folders/Sprites.yy"
-  %(prog)s room r_level_1 --parent-path "folders/Rooms.yy" --width 1920 --height 1080
+  %(prog)s script my_function
+  %(prog)s object o_player --sprite-id "spr_player"
+  %(prog)s sprite spr_enemy
+  %(prog)s room r_level_1 --width 1920 --height 1080
   %(prog)s folder "My Scripts" --path "folders/My Scripts.yy"
-  %(prog)s font fnt_ui_title --parent-path "folders/Fonts.yy" --font-name "Arial" --size 24 --bold
-  %(prog)s shader sh_blur --parent-path "folders/Shaders.yy" --shader-type 1
-  %(prog)s animcurve curve_ease_bounce --parent-path "folders/Curves.yy" --curve-type ease_in
-  %(prog)s sound snd_explosion --parent-path "folders/Audio.yy" --volume 0.8 --sound-type 0
-  %(prog)s path pth_enemy_patrol --parent-path "folders/Paths.yy" --path-type circle --closed
-  %(prog)s tileset ts_grass --parent-path "folders/Tilesets.yy" --sprite-id "spr_grass_tiles" --tile-width 32 --tile-height 32
-  %(prog)s timeline tl_cutscene --parent-path "folders/Timelines.yy"
-  %(prog)s sequence seq_intro --parent-path "folders/Sequences.yy" --length 120 --playback-speed 60
-  %(prog)s note "Game Design Notes" --parent-path "folders/Documentation.yy" --content "Initial game design notes"
+  %(prog)s script player_move --parent-path "folders/My Scripts.yy"
+  %(prog)s font fnt_ui_title --font-name "Arial" --size 24 --bold
+  %(prog)s shader sh_blur --shader-type 1
+  %(prog)s animcurve curve_ease_bounce --curve-type ease_in
+  %(prog)s sound snd_explosion --volume 0.8 --sound-type 0
+  %(prog)s path pth_enemy_patrol --path-type circle --closed
+  %(prog)s tileset ts_grass --sprite-id "spr_grass_tiles" --tile-width 32 --tile-height 32
+  %(prog)s timeline tl_cutscene
+  %(prog)s sequence seq_intro --length 120 --playback-speed 60
+  %(prog)s note "Game Design Notes" --content "Initial game design notes"
+
+  Without --parent-path each asset goes into its default folder. --parent-path must name an existing folder.
   
 Auto-Maintenance:
   All asset creation/modification operations now automatically run maintenance checks.
@@ -119,7 +125,7 @@ Maintenance Commands:
     # Script command
     script_parser = subparsers.add_parser("script", help="Create a script asset")
     script_parser.add_argument("name", help="Script name (snake_case or PascalCase with --constructor)")
-    script_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    script_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     script_parser.add_argument(
         "--constructor", action="store_true", help="Create a constructor script (allows PascalCase naming)"
     )
@@ -128,7 +134,7 @@ Maintenance Commands:
     # Object command
     object_parser = subparsers.add_parser("object", help="Create an object asset")
     object_parser.add_argument("name", help="Object name (o_ prefix)")
-    object_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    object_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     object_parser.add_argument("--sprite-id", help="Sprite resource ID")
     object_parser.add_argument("--parent-object", help="Parent object name (for inheritance)")
     object_parser.set_defaults(func=create_object)
@@ -136,13 +142,13 @@ Maintenance Commands:
     # Sprite command
     sprite_parser = subparsers.add_parser("sprite", help="Create a sprite asset")
     sprite_parser.add_argument("name", help="Sprite name (spr_ prefix)")
-    sprite_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    sprite_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     sprite_parser.set_defaults(func=create_sprite)
 
     # Room command
     room_parser = subparsers.add_parser("room", help="Create a room asset")
     room_parser.add_argument("name", help="Room name (r_ prefix)")
-    room_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    room_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     room_parser.add_argument("--width", type=int, default=1024, help="Room width (default: 1024)")
     room_parser.add_argument("--height", type=int, default=768, help="Room height (default: 768)")
     room_parser.set_defaults(func=create_room)
@@ -156,7 +162,7 @@ Maintenance Commands:
     # Font command
     font_parser = subparsers.add_parser("font", help="Create a font asset")
     font_parser.add_argument("name", help="Font name (fnt_ prefix)")
-    font_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    font_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     font_parser.add_argument("--font-name", default="Arial", help="Font family name (default: Arial)")
     font_parser.add_argument("--size", type=int, default=12, help="Font size (default: 12)")
     font_parser.add_argument("--bold", action="store_true", help="Make font bold")
@@ -170,7 +176,7 @@ Maintenance Commands:
     # Shader command
     shader_parser = subparsers.add_parser("shader", help="Create a shader asset")
     shader_parser.add_argument("name", help="Shader name (sh_ or shader_ prefix)")
-    shader_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    shader_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     shader_parser.add_argument(
         "--shader-type",
         type=int,
@@ -183,7 +189,7 @@ Maintenance Commands:
     # Animation curve command
     animcurve_parser = subparsers.add_parser("animcurve", help="Create an animation curve asset")
     animcurve_parser.add_argument("name", help="Animation curve name (curve_ or ac_ prefix)")
-    animcurve_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    animcurve_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     animcurve_parser.add_argument(
         "--curve-type",
         default="linear",
@@ -196,7 +202,7 @@ Maintenance Commands:
     # Sound command
     sound_parser = subparsers.add_parser("sound", help="Create a sound asset")
     sound_parser.add_argument("name", help="Sound name (snd_ or sfx_ prefix)")
-    sound_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    sound_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     sound_parser.add_argument("--volume", type=float, default=1.0, help="Volume (0.0-1.0, default: 1.0)")
     sound_parser.add_argument("--pitch", type=float, default=1.0, help="Pitch (default: 1.0)")
     sound_parser.add_argument(
@@ -216,7 +222,7 @@ Maintenance Commands:
     # Path command
     path_parser = subparsers.add_parser("path", help="Create a path asset")
     path_parser.add_argument("name", help="Path name (pth_ or path_ prefix)")
-    path_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    path_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     path_parser.add_argument("--closed", action="store_true", help="Make path closed (loops back to start)")
     path_parser.add_argument("--precision", type=int, default=4, help="Path precision (default: 4)")
     path_parser.add_argument(
@@ -230,7 +236,7 @@ Maintenance Commands:
     # Tileset command
     tileset_parser = subparsers.add_parser("tileset", help="Create a tileset asset")
     tileset_parser.add_argument("name", help="Tileset name (ts_ or tile_ prefix)")
-    tileset_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    tileset_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     tileset_parser.add_argument("--sprite-id", help="Sprite resource ID to use for tiles")
     tileset_parser.add_argument("--tile-width", type=int, default=32, help="Tile width (default: 32)")
     tileset_parser.add_argument("--tile-height", type=int, default=32, help="Tile height (default: 32)")
@@ -243,13 +249,13 @@ Maintenance Commands:
     # Timeline command
     timeline_parser = subparsers.add_parser("timeline", help="Create a timeline asset")
     timeline_parser.add_argument("name", help="Timeline name (tl_ or timeline_ prefix)")
-    timeline_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    timeline_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     timeline_parser.set_defaults(func=create_timeline)
 
     # Sequence command
     sequence_parser = subparsers.add_parser("sequence", help="Create a sequence asset")
     sequence_parser.add_argument("name", help="Sequence name (seq_ or sequence_ prefix)")
-    sequence_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    sequence_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     sequence_parser.add_argument("--length", type=float, default=60.0, help="Sequence length in frames (default: 60.0)")
     sequence_parser.add_argument(
         "--playback-speed", type=float, default=30.0, help="Playback speed in FPS (default: 30.0)"
@@ -259,7 +265,7 @@ Maintenance Commands:
     # Note command
     note_parser = subparsers.add_parser("note", help="Create a note asset")
     note_parser.add_argument("name", help="Note name (letters, numbers, underscores, hyphens, spaces)")
-    note_parser.add_argument("--parent-path", default="", help="Optional parent folder path")
+    note_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     note_parser.add_argument("--content", help="Initial note content")
     note_parser.set_defaults(func=create_note)
 

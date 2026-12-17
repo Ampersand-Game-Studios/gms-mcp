@@ -65,7 +65,7 @@ Run commands from inside `gamemaker/`:
 ```powershell
 cd gamemaker
 gms --version
-gms asset create script my_function --parent-path "folders/Scripts.yy"
+gms asset create script my_function
 ```
 
 ### Supported (run from anywhere)
@@ -83,7 +83,7 @@ Use module invocation with `PYTHONPATH` set to the repo `src` directory:
 ```powershell
 $Env:PYTHONPATH = "<WORKSPACE>\src"
 python -m gms_helpers.gms --project-root "<WORKSPACE>\gamemaker" --version
-python -m gms_helpers.gms --project-root "<WORKSPACE>\gamemaker" asset create script my_function --parent-path "folders/Scripts.yy"
+python -m gms_helpers.gms --project-root "<WORKSPACE>\gamemaker" asset create script my_function
 ```
 
 ### **Project Directory Structure (Typical):**
@@ -110,14 +110,14 @@ game-project/            <- Project Root (repo root)
 cd gamemaker
 dir *.yyp    # Should show your project file
 gms --version
-gms asset create script my_function --parent-path "folders/Scripts.yy"
+gms asset create script my_function
 ```
 
 **Option B (run from repo root / any directory):**
 
 ```powershell
 gms --project-root gamemaker --version
-gms --project-root gamemaker asset create script my_function --parent-path "folders/Scripts.yy"
+gms --project-root gamemaker asset create script my_function
 ```
 
 **Option C (persistent session):**
@@ -127,7 +127,7 @@ $Env:GM_PROJECT_ROOT = "$PWD\gamemaker"
 # OR
 $Env:PROJECT_ROOT = "$PWD\gamemaker"
 gms --version
-gms asset create script my_function --parent-path "folders/Scripts.yy"
+gms asset create script my_function
 ```
 
 ### **COMMON MISTAKES:**
@@ -352,8 +352,9 @@ gms run compile --platform HTML5    # Compile for HTML5
 gms run stop                         # Stop running game
 
 # Asset Management
-gms asset create script my_function --parent-path "folders/Scripts.yy"
-gms asset create object o_player --parent-path "folders/Objects.yy"
+gms asset create script my_function
+gms asset create object o_player
+gms asset create script player_move --parent-path "folders/Scripts.yy"  # existing folder only
 gms asset delete sprite spr_old --dry-run
 
 # Event Management
@@ -542,7 +543,7 @@ python -m gms_helpers.asset_helper [asset_type] [name] [options]
 - **script** - Create a script asset
 ```bash
 # Regular snake_case script
-python -m gms_helpers.asset_helper script my_function --parent-path "folders/Scripts.yy"
+python -m gms_helpers.asset_helper script my_function
 python -m gms_helpers.asset_helper script player_move --parent-path "folders/Actors/Characters/Player/Parent/Scripts.yy"
 
 # Constructor script (allows PascalCase naming)
@@ -742,7 +743,7 @@ The asset creation system now includes duplicate resource detection to prevent `
 ### Recommended Workflow (ENFORCED)
 The CLI tools now enforce a strict workflow to prevent project corruption:
 
-1. **Create folders first**: Always create required folders before creating assets
+1. **Create folders first**: Create a folder before naming it with `--parent-path` (leave `--parent-path` out to use the default folder)
    ```bash
    python -m gms_helpers.asset_helper folder "My Scripts" --path "folders/My Scripts.yy"
    ```
@@ -752,7 +753,7 @@ The CLI tools now enforce a strict workflow to prevent project corruption:
    python -m gms_helpers.asset_helper script my_function --parent-path "folders/My Scripts.yy"
    ```
 
-3. **If creation fails**: Fix the folder path and rerun - **no dangling assets are left behind**
+3. **If creation fails**: Fix the folder path, or drop `--parent-path`, and rerun - **no dangling assets are left behind**
    ```bash
    # This will fail immediately with helpful error message
    python -m gms_helpers.asset_helper script test --parent-path "folders/DoesNotExist.yy"
