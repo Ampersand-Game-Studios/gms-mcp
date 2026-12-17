@@ -12,6 +12,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -20,7 +21,10 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from gms_helpers import gms
-from gms_helpers.exceptions import ValidationError
+from gms_helpers.assets import NoteAsset, ObjectAsset, ScriptAsset
+from gms_helpers.commands.workflow_commands import handle_workflow_duplicate, handle_workflow_rename
+from gms_helpers.exceptions import GMSError, InvalidAssetTypeError, ValidationError
+from gms_helpers.reference_scanner import preflight_asset_rename
 from gms_helpers.utils import load_json_loose, validate_parent_path_for_project
 
 
@@ -59,7 +63,10 @@ def _run_gms_json(argv: list[str]) -> tuple[bool, dict]:
         contextlib.redirect_stdout(stdout_buf),
         contextlib.redirect_stderr(io.StringIO()),
     ):
-        ok = gms.main()
+        try:
+            ok = gms.main()
+        except GMSError:
+            ok = False
     return ok, json.loads(stdout_buf.getvalue())
 
 
@@ -97,6 +104,86 @@ class TestReadmeCreateExample(unittest.TestCase):
                 validate_parent_path_for_project(project, "folders/Scripts.yy")
             self.assertIn("the project has no folders yet", str(ctx.exception))
             self.assertNotIn("  - ", str(ctx.exception))
+
+
+class TestRenameRefusesNonIdentifiers(unittest.TestCase):
+    """code PROJE-07: rename and duplicate refuse names that are not GML identifiers before changing anything."""
+
+    SPAWN_GML = "function scr_spawn() {\n    instance_create_depth(0, 0, 0, o_enemy);\n}\n"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.project = _write_project(Path(self._tmp.name) / "game")
+        for asset, name in ((ObjectAsset(), "o_enemy"), (ScriptAsset(), "scr_spawn"), (NoteAsset(), "Readme")):
+            rel_path = asset.create_files(self.project, name, "")
+            yyp = load_json_loose(self.project / "Fresh.yyp")
+            yyp["resources"].append({"id": {"name": name, "path": rel_path}})
+            (self.project / "Fresh.yyp").write_text(json.dumps(yyp), encoding="utf-8")
+        self.spawn = self.project / "scripts" / "scr_spawn" / "scr_spawn.gml"
+        self.spawn.write_text(self.SPAWN_GML, encoding="utf-8")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _snapshot(self) -> dict[str, bytes]:
+        return {
+            str(p.relative_to(self.project)): p.read_bytes()
+            for p in self.project.rglob("*")
+            if p.is_file() and ".gms_mcp" not in p.parts
+        }
+
+    def test_rename_and_duplicate_refuse_non_identifiers_without_writing(self):
+        before = self._snapshot()
+        cases = [
+            (handle_workflow_rename, "objects/o_enemy/o_enemy.yy", "o-enemy"),
+            (handle_workflow_rename, "objects/o_enemy/o_enemy.yy", "2enemy"),
+            (handle_workflow_duplicate, "scripts/scr_spawn/scr_spawn.yy", "two words"),
+        ]
+        for handler, asset_path, new_name in cases:
+            with self.subTest(new_name=new_name):
+                args = SimpleNamespace(
+                    project_root=str(self.project), asset_path=asset_path, new_name=new_name, yes=True
+                )
+                with self.assertRaises(InvalidAssetTypeError) as ctx:
+                    handler(args)
+                self.assertIn("Use letters, digits and underscores", str(ctx.exception))
+        self.assertEqual(self._snapshot(), before)
+        self.assertEqual(self.spawn.read_text(encoding="utf-8"), self.SPAWN_GML)
+
+    def test_cli_rename_to_non_identifier_exits_with_error(self):
+        ok, payload = _run_gms_json(
+            ["--project-root", str(self.project), "workflow", "rename", "objects/o_enemy/o_enemy.yy", "o-enemy"]
+        )
+        self.assertFalse(ok)
+        self.assertFalse(payload["ok"])
+        self.assertEqual(payload["exit_code"], InvalidAssetTypeError.exit_code)
+        self.assertEqual(self.spawn.read_text(encoding="utf-8"), self.SPAWN_GML)
+
+    def test_identifier_rename_still_rewrites_code(self):
+        result = handle_workflow_rename(
+            SimpleNamespace(project_root=str(self.project), asset_path="objects/o_enemy/o_enemy.yy", new_name="o_foe")
+        )
+        self.assertTrue(result.success, result.message)
+        self.assertIn("instance_create_depth(0, 0, 0, o_foe);", self.spawn.read_text(encoding="utf-8"))
+
+    def test_notes_keep_free_names(self):
+        result = handle_workflow_rename(
+            SimpleNamespace(
+                project_root=str(self.project), asset_path="notes/readme/Readme.yy", new_name="Design Notes"
+            )
+        )
+        self.assertTrue(result.success, result.message)
+
+    def test_rename_preflight_refuses_non_identifier(self):
+        with self.assertRaises(ValidationError):
+            preflight_asset_rename(
+                self.project,
+                "o_enemy",
+                "o-enemy",
+                "object",
+                old_path="objects/o_enemy/o_enemy.yy",
+                new_path="objects/o-enemy/o-enemy.yy",
+            )
 
 
 if __name__ == "__main__":
