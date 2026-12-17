@@ -20,6 +20,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import jsonschema
+import pytest
 
 from gms_helpers.gms import create_parser
 from gms_helpers.transactions import validate_project_after_mutation
@@ -610,23 +611,43 @@ class TestSkillsSourceFiles(unittest.TestCase):
         self.assertEqual(missing_contracts, [], f"Skill files without validated examples: {missing_contracts}")
         self.assertEqual(failures, [], "\n".join(failures))
 
+    @pytest.mark.wheel
     def test_fresh_wheel_runs_skill_and_claude_bundle_setup_outside_repo(self):
         """Prove public bundle assets are present and usable in the built wheel."""
         repository_root = self.skills_dir.parents[1]
+        prebuilt_env = os.environ.get("GMS_MCP_PREBUILT_DIST_DIR", "").strip()
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_root = Path(temp_dir)
-            dist_dir = temp_root / "dist"
-            stale_build_file = repository_root / "build" / "lib" / "gms_mcp" / "requirements.txt"
-            stale_build_file.parent.mkdir(parents=True, exist_ok=True)
-            stale_build_file.write_text("stale build residue\n", encoding="utf-8")
-            build_result = subprocess.run(
-                [sys.executable, "-m", "build", "--sdist", "--wheel", "--outdir", str(dist_dir)],
-                cwd=repository_root,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-            )
-            self.assertEqual(build_result.returncode, 0, build_result.stdout + build_result.stderr)
+            if prebuilt_env:
+                dist_dir = Path(prebuilt_env)
+                if not dist_dir.is_absolute():
+                    dist_dir = repository_root / dist_dir
+                self.assertTrue(dist_dir.is_dir(), f"Prebuilt dist dir missing: {dist_dir}")
+            else:
+                dist_dir = temp_root / "dist"
+                stale_build_file = repository_root / "build" / "lib" / "gms_mcp" / "requirements.txt"
+                stale_build_file.parent.mkdir(parents=True, exist_ok=True)
+                stale_build_file.write_text("stale build residue\n", encoding="utf-8")
+                try:
+                    build_result = subprocess.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "build",
+                            "--no-isolation",
+                            "--sdist",
+                            "--wheel",
+                            "--outdir",
+                            str(dist_dir),
+                        ],
+                        cwd=repository_root,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                    )
+                finally:
+                    stale_build_file.unlink(missing_ok=True)
+                self.assertEqual(build_result.returncode, 0, build_result.stdout + build_result.stderr)
             wheels = list(dist_dir.glob("gms_mcp-*.whl"))
             self.assertEqual(len(wheels), 1)
             with zipfile.ZipFile(wheels[0]) as wheel_archive:
@@ -644,12 +665,15 @@ class TestSkillsSourceFiles(unittest.TestCase):
                 extraction_root = extracted_dir.resolve()
                 for member in source_archive.getmembers():
                     self.assertTrue((extraction_root / member.name).resolve().is_relative_to(extraction_root))
-                source_archive.extractall(extracted_dir)
+                if hasattr(tarfile, "data_filter"):
+                    source_archive.extractall(extracted_dir, filter="data")
+                else:
+                    source_archive.extractall(extracted_dir)
             extracted_roots = [path for path in extracted_dir.iterdir() if path.is_dir()]
             self.assertEqual(len(extracted_roots), 1)
             sdist_wheel_dir = temp_root / "sdist-wheel"
             sdist_build_result = subprocess.run(
-                [sys.executable, "-m", "build", "--wheel", "--outdir", str(sdist_wheel_dir)],
+                [sys.executable, "-m", "build", "--no-isolation", "--wheel", "--outdir", str(sdist_wheel_dir)],
                 cwd=extracted_roots[0],
                 capture_output=True,
                 text=True,
