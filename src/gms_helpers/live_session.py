@@ -399,8 +399,10 @@ def _start(
             "The game exited during start-up. The log tail shows why (a runtime error in a Create event is "
             "the usual cause)."
         )
-        public["log_tail"] = snapshot_build.tail_lines(session.debug_log, 40, omit=is_runner_line)
+        # Stop first: it waits for any exit cleanup already under way, which archives the log and
+        # deletes the staging folder, so the tail is read from wherever the log now lives.
         stop(root)
+        public["log_tail"] = snapshot_build.tail_lines(session.debug_log, 40, omit=is_runner_line)
     elif not bridge_enabled:
         public["status"] = "RUNNING_WITHOUT_BRIDGE"
         public["message"] = public["bridge_error"]
