@@ -216,6 +216,10 @@ class TestVerificationPolicy(unittest.TestCase):
 
     @unittest.skipIf(os.name == "nt", "POSIX process-group regression")
     def test_timeout_stops_the_child_group_and_spares_unrelated_project_processes(self):
+        import shutil
+
+        sleep_bin = shutil.which("sleep")
+        grandchild_cmd = [sleep_bin, "60"] if sleep_bin else [sys.executable, "-c", "import time; time.sleep(60)"]
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir).resolve()
             marker = root / "grandchild.pid"
@@ -226,14 +230,14 @@ class TestVerificationPolicy(unittest.TestCase):
             )
             child_code = (
                 "import subprocess, sys, time; "
-                "g = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+                f"g = subprocess.Popen({grandchild_cmd!r}); "
                 f"open({str(marker)!r}, 'w').write(str(g.pid)); "
                 "print('compiling', flush=True); time.sleep(60)"
             )
             try:
                 started = time.monotonic()
                 completed, cleanup = _run_compile_verification_child(
-                    [sys.executable, "-c", child_code], cwd=root, env=dict(os.environ), timeout_seconds=2
+                    [sys.executable, "-c", child_code], cwd=root, env=dict(os.environ), timeout_seconds=0.35
                 )
                 grandchild = int(marker.read_text())
                 deadline = time.monotonic() + 5
@@ -242,7 +246,7 @@ class TestVerificationPolicy(unittest.TestCase):
                         os.kill(grandchild, 0)
                     except ProcessLookupError:
                         break
-                    time.sleep(0.05)
+                    time.sleep(0.01)
                 else:
                     self.fail("the verification child's own helper survived the timeout")
                 self.assertIsNone(bystander.poll())
