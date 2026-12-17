@@ -18,6 +18,15 @@ class TestRuntimeManager(unittest.TestCase):
     def tearDown(self):
         self.tmp_dir.cleanup()
 
+    def test_pin_keeps_tool_state_out_of_git(self):
+        """Regression: the project's .gms_mcp state folder could be committed by `git add -A`."""
+        runtime = RuntimeInfo(
+            "2024.1.1.1", str(self.project_root / "rt"), str(self.project_root / "rt" / "Igor"), True, "stable"
+        )
+        with mock.patch.object(RuntimeManager, "list_installed", return_value=[runtime]):
+            self.assertTrue(self.manager.pin("2024.1.1.1"))
+        self.assertEqual((self.project_root / ".gms_mcp" / ".gitignore").read_bytes(), b"*\n")
+
     def test_pin_unpin(self):
         # Create a dummy runtime so we can pin it
         # Note: RuntimeManager.pin validates version exists via list_installed

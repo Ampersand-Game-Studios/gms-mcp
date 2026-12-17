@@ -435,3 +435,53 @@ def test_install_unpacks_a_commit_and_points_current_at_it(tmp_path):
     assert f"{current}/run.sh" in plist
     assert "<key>Weekday</key>" not in plist
     assert "bootstrap" in calls.read_text()
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["../escaped.txt", "raw/../../escaped.txt", "/etc/passwd", "raw\\..\\escaped.txt", "C:/escaped.txt", ""],
+)
+def test_object_keys_that_could_leave_the_download_folder_are_refused(tmp_path, key):
+    root = tmp_path / "download"
+    root.mkdir()
+    with pytest.raises(RuntimeError, match="unsafe object key"):
+        ta.safe_object_path(root, key)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["download"]
+
+
+def test_ordinary_object_keys_stay_under_the_download_folder(tmp_path):
+    path = ta.safe_object_path(tmp_path, "raw/2026/12/10/batch-abc.ndjson.gz")
+    assert path == tmp_path / "raw" / "2026" / "12" / "10" / "batch-abc.ndjson.gz"
+
+
+def test_a_redirect_is_refused_so_the_token_never_follows_it():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    seen: list[str | None] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            if self.path.startswith("/v1/archive/manifest"):
+                self.send_response(302)
+                self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/elsewhere")
+                self.end_headers()
+                return
+            seen.append(self.headers.get("authorization"))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"{}")
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        with pytest.raises(RuntimeError, match=r"failed \(302\).*redirect to .* refused"):
+            ta.request_json(f"http://127.0.0.1:{server.server_port}", "secret", "/v1/archive/manifest", {})
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert seen == []

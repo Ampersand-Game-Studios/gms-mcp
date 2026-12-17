@@ -11,6 +11,9 @@ the last 8 days' aggregates each night, so a recent week is refreshed daily unti
 a missed or failed week is retried the next day. For each week the bundle is uploaded first and
 the manifest last, so a manifest on the Drive means the week's bundle is complete.
 
+The job does not follow redirects (the token would go with them) and refuses manifest object
+keys that are absolute or contain `..`, so every download stays inside its temporary folder.
+
 ## Settings
 
 `~/.config/gms-mcp/telemetry-archive.env` (not in git):
