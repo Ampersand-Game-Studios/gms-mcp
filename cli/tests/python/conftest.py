@@ -82,6 +82,24 @@ def private_installer_state(tmp_path_factory, monkeypatch):
     return state_root
 
 
+_STANDALONE_GATE_TESTS = frozenset({"test_final_verification.py"})
+
+
+def _explicitly_targets_file(config: pytest.Config, filename: str) -> bool:
+    for arg in getattr(config, "args", ()):
+        raw = str(arg).split("::", 1)[0]
+        if Path(raw).name == filename:
+            return True
+    return False
+
+
+def pytest_ignore_collect(collection_path: Path, config: pytest.Config) -> bool | None:
+    """Exclude standalone verification meta-tests from default full-suite collection."""
+    if collection_path.name in _STANDALONE_GATE_TESTS and not _explicitly_targets_file(config, collection_path.name):
+        return True
+    return None
+
+
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     """Stabilize parametrized test order across xdist workers regardless of PYTHONHASHSEED."""
     base_order: dict[str, int] = {}
