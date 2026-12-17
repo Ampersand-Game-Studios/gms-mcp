@@ -177,6 +177,7 @@ class TestDocCommandBehavior(unittest.TestCase):
                 "index_exists": True,
                 "index_age_seconds": 7200,
                 "index_function_count": 42,
+                "index_failed_pages": ["Drawing/Text/Text.htm"],
                 "cached_function_count": 12,
                 "cache_size_kb": 3.5,
             },
@@ -185,6 +186,7 @@ class TestDocCommandBehavior(unittest.TestCase):
         self.assertTrue(stats_result)
         self.assertIn("2.0 hours", stats_output)
         self.assertIn("Functions in index: 42", stats_output)
+        self.assertIn("Manual pages to retry: 1", stats_output)
 
         with patch(
             "gms_helpers.gml_docs.clear_cache",
@@ -362,7 +364,8 @@ class TestTextureGroupCommandBehavior(unittest.TestCase):
                 ),
             )
         self.assertTrue(create_result.success)
-        self.assertIn("[DRY] Would change", create_output)
+        self.assertIn("[DRY-RUN] Updated; nothing was changed\n  TestGame.yyp", create_output)
+        self.assertNotIn("[OK]", create_output)
 
         with patch("gms_helpers.commands.texture_group_commands.texture_group_update", return_value=success_payload):
             update_result, update_output = _capture_output(
@@ -416,7 +419,8 @@ class TestTextureGroupCommandBehavior(unittest.TestCase):
                 ),
             )
         self.assertTrue(assign_result.success)
-        self.assertIn("[DRY] Would change", assign_output)
+        self.assertIn("[DRY-RUN] Updated; nothing was changed\n  TestGame.yyp", assign_output)
+        self.assertNotIn("[OK]", assign_output)
 
 
 class TestPruneMaintenanceBehavior(unittest.TestCase):

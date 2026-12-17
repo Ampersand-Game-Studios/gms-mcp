@@ -90,15 +90,17 @@ def gm_mcp_health(project_root: Optional[str] = None) -> MaintenanceResult:
 
     runner = GameMakerRunner(resolved_root)
     igor_path = runner.find_gamemaker_runtime()
+    runtime_warnings = list(runner._runtime_manager.discovery_diagnostics)
     if igor_path:
         report.checks.append(
             HealthCheck(
                 id="runtime",
-                status="ok",
+                # Discovery diagnostics are printed as [WARN]; the check must count them too.
+                status="warning" if runtime_warnings else "ok",
                 summary="Igor found.",
                 details=[
                     f"Runtime: {runner.runtime_path.name if runner.runtime_path else 'Unknown'}",
-                    *runner._runtime_manager.discovery_diagnostics,
+                    *runtime_warnings,
                 ],
                 data={"runtime": runner.runtime_path.name if runner.runtime_path else None},
             )
@@ -111,7 +113,7 @@ def gm_mcp_health(project_root: Optional[str] = None) -> MaintenanceResult:
                 summary="GameMaker runtime or Igor not found.",
                 details=[
                     "Ensure GameMaker is installed and runtimes are downloaded.",
-                    *runner._runtime_manager.discovery_diagnostics,
+                    *runtime_warnings,
                 ],
             )
         )

@@ -10,12 +10,13 @@ from gms_helpers.bounded_regex import search_many
 from typing import Any, Dict, List, Optional
 
 from .cache import CachedDoc, DocCache, FunctionIndexEntry
-from .fetcher import fetch_function_doc, fetch_function_index
+from .fetcher import IndexProgress, fetch_function_doc, fetch_function_index
 
 
 def lookup(
     function_name: str,
     force_refresh: bool = False,
+    progress: Optional[IndexProgress] = None,
 ) -> Dict[str, Any]:
     """
     Look up documentation for a specific GML function.
@@ -31,7 +32,7 @@ def lookup(
     name_lower = function_name.lower().strip()
 
     # Try exact match first
-    doc = fetch_function_doc(name_lower, cache, force_refresh)
+    doc = fetch_function_doc(name_lower, cache, force_refresh, progress=progress)
 
     if doc is not None:
         return {
@@ -49,7 +50,7 @@ def lookup(
         }
 
     # Try fuzzy matching
-    index = fetch_function_index(cache)
+    index = fetch_function_index(cache, progress=progress)
     suggestions = _find_similar_names(name_lower, list(index.keys()), limit=5)
 
     return {
@@ -63,6 +64,7 @@ def search(
     query: str,
     category: Optional[str] = None,
     limit: int = 20,
+    progress: Optional[IndexProgress] = None,
 ) -> Dict[str, Any]:
     """
     Search for GML functions matching a query.
@@ -76,7 +78,7 @@ def search(
         Dictionary with search results.
     """
     cache = DocCache()
-    index = fetch_function_index(cache)
+    index = fetch_function_index(cache, progress=progress)
 
     query_lower = query.lower().strip()
     results: List[Dict[str, Any]] = []
@@ -149,6 +151,7 @@ def list_functions(
     category: Optional[str] = None,
     pattern: Optional[str] = None,
     limit: int = 100,
+    progress: Optional[IndexProgress] = None,
 ) -> Dict[str, Any]:
     """
     List GML functions, optionally filtered by category or pattern.
@@ -162,7 +165,7 @@ def list_functions(
         Dictionary with function list.
     """
     cache = DocCache()
-    index = fetch_function_index(cache)
+    index = fetch_function_index(cache, progress=progress)
 
     results: List[Dict[str, Any]] = []
     entries = [
@@ -200,7 +203,7 @@ def list_functions(
     }
 
 
-def list_categories() -> Dict[str, Any]:
+def list_categories(progress: Optional[IndexProgress] = None) -> Dict[str, Any]:
     """
     List all available function categories.
 
@@ -208,7 +211,7 @@ def list_categories() -> Dict[str, Any]:
         Dictionary with category list.
     """
     cache = DocCache()
-    index = fetch_function_index(cache)
+    index = fetch_function_index(cache, progress=progress)
 
     # Collect unique categories
     categories: Dict[str, Dict[str, Any]] = {}

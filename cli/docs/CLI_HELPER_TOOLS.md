@@ -65,7 +65,7 @@ Run commands from inside `gamemaker/`:
 ```powershell
 cd gamemaker
 gms --version
-gms asset create script my_function --parent-path "folders/Scripts.yy"
+gms asset create script my_function
 ```
 
 ### Supported (run from anywhere)
@@ -83,7 +83,7 @@ Use module invocation with `PYTHONPATH` set to the repo `src` directory:
 ```powershell
 $Env:PYTHONPATH = "<WORKSPACE>\src"
 python -m gms_helpers.gms --project-root "<WORKSPACE>\gamemaker" --version
-python -m gms_helpers.gms --project-root "<WORKSPACE>\gamemaker" asset create script my_function --parent-path "folders/Scripts.yy"
+python -m gms_helpers.gms --project-root "<WORKSPACE>\gamemaker" asset create script my_function
 ```
 
 ### **Project Directory Structure (Typical):**
@@ -110,14 +110,14 @@ game-project/            <- Project Root (repo root)
 cd gamemaker
 dir *.yyp    # Should show your project file
 gms --version
-gms asset create script my_function --parent-path "folders/Scripts.yy"
+gms asset create script my_function
 ```
 
 **Option B (run from repo root / any directory):**
 
 ```powershell
 gms --project-root gamemaker --version
-gms --project-root gamemaker asset create script my_function --parent-path "folders/Scripts.yy"
+gms --project-root gamemaker asset create script my_function
 ```
 
 **Option C (persistent session):**
@@ -127,7 +127,7 @@ $Env:GM_PROJECT_ROOT = "$PWD\gamemaker"
 # OR
 $Env:PROJECT_ROOT = "$PWD\gamemaker"
 gms --version
-gms asset create script my_function --parent-path "folders/Scripts.yy"
+gms asset create script my_function
 ```
 
 ### **COMMON MISTAKES:**
@@ -246,6 +246,8 @@ gms --project-root gamemaker event list o_player --json
 gms --json --version
 ```
 
+Without `--json`, an error caused by the command's input (a missing file, a bad value) prints one `[ERROR]` line. An unexpected error prints `[ERROR] Unexpected error: ...`; set `GMS_DEBUG=1` to see its Python traceback.
+
 ### Schema v1.0 Envelope
 
 Every `--json` invocation writes one JSON object with these fixed top-level fields:
@@ -255,13 +257,15 @@ Every `--json` invocation writes one JSON object with these fixed top-level fiel
 | `schema_version` | `string` | Contract version (`"1.0"`). Additive fields may be introduced within `1.x`; breaking changes increment the major version. |
 | `ok` | `boolean` | `true` when the command succeeded, `false` otherwise. |
 | `command` | `string` | Canonical dotted command name (e.g. `diagnostics`, `room.ops.list`, `room.instance.list`, `asset.create.script`, `version`). |
-| `exit_code` | `integer` | Process exit code (`0` on success, non-zero on failure). |
+| `exit_code` | `integer` | Process exit code (`0` on success, non-zero on failure, `130` when cancelled with Ctrl-C). The process exits with this same code. |
 | `message` | `string` | Short summary of the outcome. |
 | `data` | `object` | Structured command payload (for example `rooms`, `layers`, `events`, `items`, `diagnostics`, or `run_log`). |
 | `warnings` | `array<string>` | Non-fatal warnings emitted by the operation. |
 | `error` | `object \| null` | `null` on success; `{code, type, message, details}` on failure. |
 | `stdout` | `string` | Captured human-readable stdout produced by the handler, if any. |
 | `stderr` | `string` | Captured stderr produced by the handler, if any. |
+
+A `--dry-run` that previews a change reports `ok: true` when the preview ran, a `message` saying what would change, and `data.dry_run: true`; nothing is written. `asset delete --dry-run` lists the project-relative paths it would change in `data.would_change`, and a real `asset delete` reports `data.dry_run: false`.
 
 ## **CRITICAL: PowerShell Syntax**
 
@@ -328,14 +332,14 @@ If you are **inside** the project folder you can run the wrappers in `cli/`:
 To make the `gms` command available everywhere, run the auto-installer once:
 
 ```bash
-python cli/agent_setup.py   # detects shell & installs itself
+python cli/agent_setup.py   # detects shell & installs a gms launcher
 ```
 
 What this does:
-1. Adds `cli` to your **user PATH** (Windows & *nix)
-2. On Windows creates a tiny `gms.cmd` shim in `%LOCALAPPDATA%\Microsoft\WindowsApps` so the command works **immediately** in the current PowerShell session.
+1. On macOS and Linux writes a `gms` launcher to `~/.local/bin` (if that folder exists).
+2. On Windows writes a `gms.cmd` shim to `%LOCALAPPDATA%\Microsoft\WindowsApps` and adds that folder to your user PATH.
 
-No manual copy/paste, profile edits, or shell restarts required.
+It exits 0 only when `gms --version` then works. If no launcher could be written, it prints a shell alias (or PowerShell function) for you to run and exits 1; run it, then check with `gms --version`.
 
 ## Quick Reference
 
@@ -352,8 +356,9 @@ gms run compile --platform HTML5    # Compile for HTML5
 gms run stop                         # Stop running game
 
 # Asset Management
-gms asset create script my_function --parent-path "folders/Scripts.yy"
-gms asset create object o_player --parent-path "folders/Objects.yy"
+gms asset create script my_function
+gms asset create object o_player
+gms asset create script player_move --parent-path "folders/Scripts.yy"  # existing folder only
 gms asset delete sprite spr_old --dry-run
 
 # Event Management
@@ -455,6 +460,8 @@ gms run start --platform Windows --runtime YYC  # Specify platform and runtime
 gms run start --background                       # Run in background mode
 ```
 
+  In the foreground, `start` prints the game's output as it runs. It ends when the game window is closed or `gms run stop` (from another terminal) stops it; both exit 0, and a game that crashes or fails to build exits 1 with the reason.
+
 - **compile** - Compile the project without running
 ```bash
 gms run compile                                  # Compile for Windows VM (default)
@@ -542,7 +549,7 @@ python -m gms_helpers.asset_helper [asset_type] [name] [options]
 - **script** - Create a script asset
 ```bash
 # Regular snake_case script
-python -m gms_helpers.asset_helper script my_function --parent-path "folders/Scripts.yy"
+python -m gms_helpers.asset_helper script my_function
 python -m gms_helpers.asset_helper script player_move --parent-path "folders/Actors/Characters/Player/Parent/Scripts.yy"
 
 # Constructor script (allows PascalCase naming)
@@ -742,7 +749,7 @@ The asset creation system now includes duplicate resource detection to prevent `
 ### Recommended Workflow (ENFORCED)
 The CLI tools now enforce a strict workflow to prevent project corruption:
 
-1. **Create folders first**: Always create required folders before creating assets
+1. **Create folders first**: Create a folder before naming it with `--parent-path` (leave `--parent-path` out to use the default folder)
    ```bash
    python -m gms_helpers.asset_helper folder "My Scripts" --path "folders/My Scripts.yy"
    ```
@@ -752,7 +759,7 @@ The CLI tools now enforce a strict workflow to prevent project corruption:
    python -m gms_helpers.asset_helper script my_function --parent-path "folders/My Scripts.yy"
    ```
 
-3. **If creation fails**: Fix the folder path and rerun - **no dangling assets are left behind**
+3. **If creation fails**: Fix the folder path, or drop `--parent-path`, and rerun - **no dangling assets are left behind**
    ```bash
    # This will fail immediately with helpful error message
    python -m gms_helpers.asset_helper script test --parent-path "folders/DoesNotExist.yy"

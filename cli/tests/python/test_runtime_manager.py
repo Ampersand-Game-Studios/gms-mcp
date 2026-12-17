@@ -216,6 +216,31 @@ class TestRuntimeManager(unittest.TestCase):
             self.assertEqual(discovery.get_prefabs_path(), prefabs)
             self.assertEqual(discovery.find_license_file(), license_path)
 
+    def test_verify_finds_the_licence_of_the_chosen_lts_runtime(self):
+        """ux DOCTOR-03 / content SET-02 / CLI-09: verify agrees with the health licence check."""
+        install_root = self.project_root / "Shared" / "GameMakerStudio2-LTS2026"
+        runtime_path = install_root / "Cache" / "runtimes" / "runtime-2026.1.1.30"
+        igor = runtime_path / "bin" / "igor" / "osx" / "arm64" / "Igor"
+        igor.parent.mkdir(parents=True)
+        igor.touch()
+        license_path = self.project_root / "Library/Application Support/GameMakerStudio2-LTS2026/user_1/licence.plist"
+        license_path.parent.mkdir(parents=True)
+        license_path.write_text("license", encoding="utf-8")
+        lts = RuntimeInfo("2026.1.1.30", str(runtime_path), str(igor), True, "lts")
+
+        env = {k: v for k, v in os.environ.items() if k != "GMS_MCP_LICENSE_FILE"}
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            mock.patch.object(RuntimeManager, "list_installed", return_value=[lts]),
+            mock.patch.object(platform, "system", return_value="Darwin"),
+            mock.patch.object(Path, "home", return_value=self.project_root),
+        ):
+            result = self.manager.verify()
+
+        self.assertTrue(result["checks"]["license_found"], result)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["issues"], [])
+
     def test_explicit_license_file_is_authoritative(self):
         explicit_license = self.project_root / "ephemeral" / "licence.plist"
         explicit_license.parent.mkdir()

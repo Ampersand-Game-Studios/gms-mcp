@@ -126,30 +126,41 @@ class TestGameMakerContext(unittest.TestCase):
 
 
 class TestCreateCommands(unittest.TestCase):
-    def setUp(self):
-        # Creation commands check the working directory is a GameMaker project; these tests
-        # exercise the wrappers, so they must not depend on where the test run happens to be.
-        patcher = patch(
-            "gms_helpers.asset_cli.create.validate_asset_directory_structure", return_value=Path("/tmp/project")
+    def _make_project(self, root: Path) -> Path:
+        for folder in ("objects", "sprites", "scripts", "rooms", "folders"):
+            (root / folder).mkdir(parents=True, exist_ok=True)
+        (root / "demo.yyp").write_text(
+            json.dumps(
+                {
+                    "resources": [],
+                    "Folders": [
+                        {
+                            "$GMFolder": "",
+                            "%Name": "Test",
+                            "folderPath": "folders/Test.yy",
+                            "name": "Test",
+                            "resourceType": "GMFolder",
+                            "resourceVersion": "2.0",
+                        },
+                        {
+                            "$GMFolder": "",
+                            "%Name": "Rooms",
+                            "folderPath": "folders/Rooms.yy",
+                            "name": "Rooms",
+                            "resourceType": "GMFolder",
+                            "resourceVersion": "2.0",
+                        },
+                    ],
+                    "RoomOrderNodes": [],
+                }
+            ),
+            encoding="utf-8",
         )
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        return root
 
     def test_create_room_appends_room_order_node(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            root = Path(temp_dir)
-            for folder in ("objects", "sprites", "scripts", "rooms"):
-                (root / folder).mkdir()
-            (root / "demo.yyp").write_text(
-                json.dumps(
-                    {
-                        "resources": [],
-                        "Folders": [{"name": "Rooms", "folderPath": "folders/Rooms.yy"}],
-                        "RoomOrderNodes": [],
-                    }
-                ),
-                encoding="utf-8",
-            )
+            root = self._make_project(Path(temp_dir))
             args = _create_args(
                 "r_first", parent_path="folders/Rooms.yy", skip_maintenance=True, project_root=str(root)
             )
@@ -162,166 +173,104 @@ class TestCreateCommands(unittest.TestCase):
         )
 
     def test_create_script_success_covers_validation_and_maintenance(self):
-        args = _create_args("PlayerData", constructor=True)
-        with ExitStack() as stack:
-            validate_dir = stack.enter_context(
-                patch(
-                    "gms_helpers.asset_cli.create.validate_asset_directory_structure", return_value=Path("/tmp/project")
-                )
-            )
-            run_maintenance = stack.enter_context(
-                patch(
-                    "gms_helpers.asset_creation_flow.run_auto_maintenance",
-                    side_effect=[_maintenance_result(), _maintenance_result()],
-                )
-            )
-            safe_check = stack.enter_context(
-                patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=True)
-            )
-            validate_name = stack.enter_context(patch("gms_helpers.asset_creation_flow.validate_name"))
-            validate_parent = stack.enter_context(
-                patch("gms_helpers.asset_creation_flow.validate_parent_path_for_project")
-            )
-            update_yyp = stack.enter_context(
-                patch("gms_helpers.asset_creation_flow.update_yyp_file", return_value=True)
-            )
-            script_cls = stack.enter_context(patch("gms_helpers.asset_cli.create.ScriptAsset"))
-            script_instance = script_cls.return_value
-            script_instance.create_files.return_value = "scripts/PlayerData/PlayerData.yy"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = self._make_project(Path(temp_dir))
+            old_cwd = Path.cwd()
+            os.chdir(root)
+            try:
+                args = _create_args("PlayerData", constructor=True, project_root=str(root))
+                result, output = _capture_output(asset_helper.create_script, args)
+            finally:
+                os.chdir(old_cwd)
 
-            result, output = _capture_output(asset_helper.create_script, args)
-
-        self.assertTrue(result)
-        self.assertIn("Script 'PlayerData' created successfully", output)
-        validate_dir.assert_called_once()
-        safe_check.assert_called_once()
-        validate_name.assert_called_once_with("PlayerData", "script", allow_constructor=True)
-        validate_parent.assert_called_once_with(Path.cwd(), "folders/Test.yy")
-        script_instance.create_files.assert_called_once_with(
-            Path.cwd(), "PlayerData", "folders/Test.yy", is_constructor=True, code=None
-        )
-        update_yyp.assert_called_once_with(
-            {"id": {"name": "PlayerData", "path": "scripts/PlayerData/PlayerData.yy"}},
-            project_root=Path.cwd(),
-        )
-        self.assertEqual(run_maintenance.call_count, 2)
+            self.assertTrue(result)
+            self.assertIn("Script 'PlayerData' created successfully", output)
+            self.assertTrue((root / "scripts" / "playerdata" / "PlayerData.yy").is_file())
+            gml = (root / "scripts" / "playerdata" / "PlayerData.gml").read_text(encoding="utf-8")
+            self.assertIn("constructor", gml)
+            project = json.loads((root / "demo.yyp").read_text(encoding="utf-8"))
+            self.assertIn(
+                {"id": {"name": "PlayerData", "path": "scripts/playerdata/PlayerData.yy"}},
+                project["resources"],
+            )
 
     def test_create_asset_wrappers_success_paths(self):
         cases = [
-            {
-                "func": asset_helper.create_object,
-                "class_name": "ObjectAsset",
-                "name": "o_player",
-                "path": "objects/o_player/o_player.yy",
-                "extra": {"sprite_id": "spr_player", "parent_object": "o_actor"},
-                "kwargs": {"sprite_id": "spr_player", "parent_object": "o_actor"},
-                "validate_type": "object",
-                "success_text": "Object 'o_player' created successfully",
-            },
-            {
-                "func": asset_helper.create_sprite,
-                "class_name": "SpriteAsset",
-                "name": "spr_player",
-                "path": "sprites/spr_player/spr_player.yy",
-                "extra": {"frame_count": 4},
-                "kwargs": {"frame_count": 4},
-                "validate_type": "sprite",
-                "success_text": "Sprite 'spr_player' created successfully with 4 frames",
-            },
-            {
-                "func": asset_helper.create_room,
-                "class_name": "RoomAsset",
-                "name": "r_level",
-                "path": "rooms/r_level/r_level.yy",
-                "extra": {"width": 1920, "height": 1080},
-                "kwargs": {"width": 1920, "height": 1080},
-                "validate_type": "room",
-                "success_text": "Room 'r_level' created successfully",
-            },
-            {
-                "func": asset_helper.create_font,
-                "class_name": "FontAsset",
-                "name": "fnt_ui",
-                "path": "fonts/fnt_ui/fnt_ui.yy",
-                "extra": {
-                    "font_name": "Futura",
-                    "size": 24,
-                    "bold": True,
-                    "italic": True,
-                    "aa_level": 2,
-                    "uses_sdf": False,
-                },
-                "kwargs": {
-                    "font_name": "Futura",
-                    "size": 24,
-                    "bold": True,
-                    "italic": True,
-                    "aa_level": 2,
-                    "uses_sdf": False,
-                },
-                "validate_type": "font",
-                "success_text": "Font 'fnt_ui' created successfully",
-            },
-            {
-                "func": asset_helper.create_shader,
-                "class_name": "ShaderAsset",
-                "name": "sh_blur",
-                "path": "shaders/sh_blur/sh_blur.yy",
-                "extra": {"shader_type": 2},
-                "kwargs": {"shader_type": 2},
-                "validate_type": "shader",
-                "success_text": "Shader 'sh_blur' created successfully",
-            },
-            {
-                "func": asset_helper.create_animcurve,
-                "class_name": "AnimCurveAsset",
-                "name": "curve_ease",
-                "path": "animcurves/curve_ease/curve_ease.yy",
-                "extra": {"curve_type": "ease_in", "channel_name": "bounce"},
-                "kwargs": {"curve_type": "ease_in", "channel_name": "bounce"},
-                "validate_type": "animcurve",
-                "success_text": "Animation curve 'curve_ease' created successfully",
-            },
-            {
-                "func": asset_helper.create_sound,
-                "class_name": "SoundAsset",
-                "name": "snd_boom",
-                "path": "sounds/snd_boom/snd_boom.yy",
-                "extra": {
-                    "volume": 0.7,
-                    "pitch": 1.2,
-                    "sound_type": 2,
-                    "bitrate": 192,
-                    "sample_rate": 22050,
-                    "format": 1,
-                },
-                "kwargs": {
-                    "volume": 0.7,
-                    "pitch": 1.2,
-                    "sound_type": 2,
-                    "bitrate": 192,
-                    "sample_rate": 22050,
-                    "format": 1,
-                },
-                "validate_type": "sound",
-                "success_text": "Sound 'snd_boom' created successfully",
-            },
-            {
-                "func": asset_helper.create_path,
-                "class_name": "PathAsset",
-                "name": "pth_patrol",
-                "path": "paths/pth_patrol/pth_patrol.yy",
-                "extra": {"closed": True, "precision": 8, "path_type": "circle"},
-                "kwargs": {"closed": True, "precision": 8, "path_type": "circle"},
-                "validate_type": "path",
-                "success_text": "Path 'pth_patrol' created successfully",
-            },
-            {
-                "func": asset_helper.create_tileset,
-                "class_name": "TileSetAsset",
-                "name": "ts_world",
-                "path": "tilesets/ts_world/ts_world.yy",
-                "extra": {
+            (
+                asset_helper.create_sprite,
+                "spr_player",
+                "sprites/spr_player/spr_player.yy",
+                {"frame_count": 4},
+                "Sprite 'spr_player' created successfully with 4 frames",
+            ),
+            (
+                asset_helper.create_sprite,
+                "spr_tiles",
+                "sprites/spr_tiles/spr_tiles.yy",
+                {"frame_count": 1},
+                "Sprite 'spr_tiles' created successfully",
+            ),
+            (
+                asset_helper.create_object,
+                "o_actor",
+                "objects/o_actor/o_actor.yy",
+                {},
+                "Object 'o_actor' created successfully",
+            ),
+            (
+                asset_helper.create_object,
+                "o_player",
+                "objects/o_player/o_player.yy",
+                {"sprite_id": "spr_player", "parent_object": "o_actor"},
+                "Object 'o_player' created successfully",
+            ),
+            (
+                asset_helper.create_room,
+                "r_level",
+                "rooms/r_level/r_level.yy",
+                {"width": 1920, "height": 1080},
+                "Room 'r_level' created successfully",
+            ),
+            (
+                asset_helper.create_font,
+                "fnt_ui",
+                "fonts/fnt_ui/fnt_ui.yy",
+                {"font_name": "Futura", "size": 24, "bold": True, "italic": True, "aa_level": 2, "uses_sdf": False},
+                "Font 'fnt_ui' created successfully",
+            ),
+            (
+                asset_helper.create_shader,
+                "sh_blur",
+                "shaders/sh_blur/sh_blur.yy",
+                {"shader_type": 2},
+                "Shader 'sh_blur' created successfully",
+            ),
+            (
+                asset_helper.create_animcurve,
+                "curve_ease",
+                "animcurves/curve_ease/curve_ease.yy",
+                {"curve_type": "ease_in", "channel_name": "bounce"},
+                "Animation curve 'curve_ease' created successfully",
+            ),
+            (
+                asset_helper.create_sound,
+                "snd_boom",
+                "sounds/snd_boom/snd_boom.yy",
+                {"volume": 0.7, "pitch": 1.2, "sound_type": 2, "bitrate": 192, "sample_rate": 22050, "format": 1},
+                "Sound 'snd_boom' created successfully",
+            ),
+            (
+                asset_helper.create_path,
+                "pth_patrol",
+                "paths/pth_patrol/pth_patrol.yy",
+                {"closed": True, "precision": 8, "path_type": "circle"},
+                "Path 'pth_patrol' created successfully",
+            ),
+            (
+                asset_helper.create_tileset,
+                "ts_world",
+                "tilesets/ts_world/ts_world.yy",
+                {
                     "tile_width": 16,
                     "tile_height": 24,
                     "tile_xsep": 1,
@@ -330,121 +279,72 @@ class TestCreateCommands(unittest.TestCase):
                     "tile_yoff": 4,
                     "sprite_id": "spr_tiles",
                 },
-                "kwargs": {
-                    "tile_width": 16,
-                    "tile_height": 24,
-                    "tile_xsep": 1,
-                    "tile_ysep": 2,
-                    "tile_xoff": 3,
-                    "tile_yoff": 4,
-                    "sprite_id": "spr_tiles",
-                },
-                "validate_type": "tileset",
-                "success_text": "Tileset 'ts_world' created successfully",
-            },
-            {
-                "func": asset_helper.create_timeline,
-                "class_name": "TimelineAsset",
-                "name": "tl_intro",
-                "path": "timelines/tl_intro/tl_intro.yy",
-                "extra": {},
-                "kwargs": {},
-                "validate_type": "timeline",
-                "success_text": "Timeline 'tl_intro' created successfully",
-            },
-            {
-                "func": asset_helper.create_sequence,
-                "class_name": "SequenceAsset",
-                "name": "seq_intro",
-                "path": "sequences/seq_intro/seq_intro.yy",
-                "extra": {"length": 120.0, "playback_speed": 60.0},
-                "kwargs": {"length": 120.0, "playback_speed": 60.0},
-                "validate_type": "sequence",
-                "success_text": "Sequence 'seq_intro' created successfully",
-            },
-            {
-                "func": asset_helper.create_note,
-                "class_name": "NoteAsset",
-                "name": "Design Notes",
-                "path": "notes/Design Notes/Design Notes.yy",
-                "extra": {"content": "Initial design"},
-                "kwargs": {"content": "Initial design"},
-                "validate_type": "note",
-                "success_text": "Note 'Design Notes' created successfully",
-            },
+                "Tileset 'ts_world' created successfully",
+            ),
+            (
+                asset_helper.create_timeline,
+                "tl_intro",
+                "timelines/tl_intro/tl_intro.yy",
+                {},
+                "Timeline 'tl_intro' created successfully",
+            ),
+            (
+                asset_helper.create_sequence,
+                "seq_intro",
+                "sequences/seq_intro/seq_intro.yy",
+                {"length": 120.0, "playback_speed": 60.0},
+                "Sequence 'seq_intro' created successfully",
+            ),
+            (
+                asset_helper.create_note,
+                "Design Notes",
+                "notes/design notes/Design Notes.yy",
+                {"content": "Initial design"},
+                "Note 'Design Notes' created successfully",
+            ),
         ]
 
-        for case in cases:
-            with self.subTest(case=case["func"].__name__):
-                args = _create_args(case["name"], **case["extra"])
-                with ExitStack() as stack:
-                    run_maintenance = stack.enter_context(
-                        patch(
-                            "gms_helpers.asset_creation_flow.run_auto_maintenance",
-                            side_effect=[_maintenance_result(), _maintenance_result()],
-                        )
-                    )
-                    safe_check = stack.enter_context(
-                        patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=True)
-                    )
-                    validate_name = stack.enter_context(patch("gms_helpers.asset_creation_flow.validate_name"))
-                    validate_parent = stack.enter_context(
-                        patch("gms_helpers.asset_creation_flow.validate_parent_path_for_project")
-                    )
-                    update_yyp = stack.enter_context(
-                        patch("gms_helpers.asset_creation_flow.update_yyp_file", return_value=True)
-                    )
-                    # Mocked creation writes nothing; never let it touch a real .yyp.
-                    stack.enter_context(
-                        patch("gms_helpers.asset_creation_flow.append_room_order_node", return_value=True)
-                    )
-                    asset_cls = stack.enter_context(patch(f"gms_helpers.asset_cli.create.{case['class_name']}"))
-                    asset_instance = asset_cls.return_value
-                    asset_instance.create_files.return_value = case["path"]
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = self._make_project(Path(temp_dir))
+            old_cwd = Path.cwd()
+            os.chdir(root)
+            try:
+                for func, name, expected_rel, extra, success_text in cases:
+                    with self.subTest(case=f"{func.__name__}:{name}"):
+                        args = _create_args(name, project_root=str(root), skip_maintenance=True, **extra)
+                        result, output = _capture_output(func, args)
+                        self.assertTrue(result, output)
+                        self.assertIn(success_text, output)
+                        self.assertTrue((root / expected_rel).is_file())
+            finally:
+                os.chdir(old_cwd)
 
-                    result, output = _capture_output(case["func"], args)
-
-                self.assertTrue(result)
-                self.assertIn(case["success_text"], output)
-                safe_check.assert_called_once()
-                validate_name.assert_called_once_with(case["name"], case["validate_type"])
-                validate_parent.assert_called_once_with(Path.cwd(), "folders/Test.yy")
-                asset_instance.create_files.assert_called_once_with(
-                    Path.cwd(), case["name"], "folders/Test.yy", **case["kwargs"]
-                )
-                update_yyp.assert_called_once_with(
-                    {"id": {"name": case["name"], "path": case["path"]}},
-                    project_root=Path.cwd(),
-                )
-                self.assertEqual(run_maintenance.call_count, 2)
+            project = json.loads((root / "demo.yyp").read_text(encoding="utf-8"))
+            registered = {entry["id"]["name"]: entry["id"]["path"] for entry in project["resources"]}
+            for _func, name, expected_rel, _extra, _text in cases:
+                self.assertEqual(registered.get(name), expected_rel)
 
     def test_create_folder_success(self):
-        args = _create_args("Utility", path="folders/Utility.yy")
-        with ExitStack() as stack:
-            run_maintenance = stack.enter_context(
-                patch(
-                    "gms_helpers.asset_creation_flow.run_auto_maintenance",
-                    side_effect=[_maintenance_result(), _maintenance_result()],
-                )
-            )
-            safe_check = stack.enter_context(
-                patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=True)
-            )
-            folder_cls = stack.enter_context(patch("gms_helpers.asset_cli.create.FolderAsset"))
-            folder_instance = folder_cls.return_value
-            folder_instance.create_files.return_value = "folders/Utility.yy"
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = self._make_project(Path(temp_dir))
+            old_cwd = Path.cwd()
+            os.chdir(root)
+            try:
+                args = _create_args("Utility", path="folders/Utility.yy", project_root=str(root))
+                result, output = _capture_output(asset_helper.create_folder, args)
+            finally:
+                os.chdir(old_cwd)
 
-            result, output = _capture_output(asset_helper.create_folder, args)
-
-        self.assertTrue(result)
-        self.assertIn("Folder 'Utility' created at logical path", output)
-        safe_check.assert_called_once()
-        folder_instance.create_files.assert_called_once_with(Path("."), "Utility", "folders/Utility.yy")
-        self.assertEqual(run_maintenance.call_count, 2)
+            self.assertTrue(result)
+            self.assertIn("Folder 'Utility' created at logical path", output)
+            project = json.loads((root / "demo.yyp").read_text(encoding="utf-8"))
+            folder_paths = [folder["folderPath"] for folder in project["Folders"]]
+            self.assertIn("folders/Utility.yy", folder_paths)
 
     def test_create_wrapper_returns_false_on_failed_yyp_update(self):
         args = _create_args("spr_fail")
         with (
+            patch("gms_helpers.asset_cli.create.validate_asset_directory_structure", return_value=Path("/tmp/project")),
             patch(
                 "gms_helpers.asset_creation_flow.run_auto_maintenance",
                 side_effect=[_maintenance_result(), _maintenance_result()],
@@ -465,6 +365,7 @@ class TestCreateCommands(unittest.TestCase):
     def test_create_wrapper_returns_maintenance_failure_when_precheck_fails(self):
         args = _create_args("o_guard")
         with (
+            patch("gms_helpers.asset_cli.create.validate_asset_directory_structure", return_value=Path("/tmp/project")),
             patch("gms_helpers.asset_creation_flow.run_auto_maintenance", return_value=_maintenance_result()),
             patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=False),
             patch("gms_helpers.asset_creation_flow.handle_maintenance_failure", return_value=False) as failure_handler,
@@ -860,8 +761,11 @@ class TestMaintenanceCommands(unittest.TestCase):
                     SimpleNamespace(output=str(output_file)),
                 )
             self.assertTrue(result)
-            self.assertIn("Comprehensive audit complete", output)
+            self.assertIn("[OK] Audit complete", output)
+            self.assertNotIn("Phase", output)
             saved = json.loads(output_file.read_text(encoding="utf-8"))
+            self.assertNotIn("phase", saved)
+            self.assertNotIn("status", saved)
             self.assertEqual(saved["counts"]["truly_orphan"], 2)
 
         with (
@@ -881,11 +785,12 @@ class TestMaintenanceCommands(unittest.TestCase):
         ):
             result, output = _capture_output(
                 asset_helper.maint_purge_command,
-                SimpleNamespace(apply=True, delete=True, keep=[], project_root="/tmp/project"),
+                SimpleNamespace(apply=True, keep=[], project_root="/tmp/project"),
             )
         # A move error is a failed purge, not a success.
         self.assertFalse(result)
-        self.assertIn("Final deletion from trash folder not yet implemented", output)
+        self.assertIn("[PACKAGE] MOVE MODE: Moving files to trash folder...", output)
+        self.assertNotIn("delet", output.lower())
         self.assertIn("[ERROR] warn", output)
 
         with patch(
@@ -917,17 +822,15 @@ class TestMaintenanceCommands(unittest.TestCase):
         self.assertFalse(result)
         self.assertIn("[ERROR] bad project", output)
 
-    def test_test_command_and_purge_no_orphans(self):
-        result, output = _capture_output(asset_helper.maint_test_command, SimpleNamespace())
-        self.assertTrue(result)
-        self.assertIn("Maintenance system initialized", output)
+    def test_purge_no_orphans_and_no_placeholder_commands(self):
+        self.assertFalse(hasattr(asset_helper, "maint_test_command"))
 
         with (
             patch("gms_helpers.asset_cli.maintenance.find_orphaned_assets", return_value=[]),
         ):
             result, output = _capture_output(
                 asset_helper.maint_purge_command,
-                SimpleNamespace(apply=False, delete=False, keep=[], project_root="/tmp/project"),
+                SimpleNamespace(apply=False, keep=[], project_root="/tmp/project"),
             )
         self.assertTrue(result)
         self.assertIn("No orphaned assets found to purge", output)

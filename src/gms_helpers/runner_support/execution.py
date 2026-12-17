@@ -1,10 +1,11 @@
 from __future__ import annotations
 # pyright: reportAttributeAccessIssue=false
 
+import signal
 import subprocess
 import threading
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Callable, Dict, Optional
 
 from ..agent_locks import DirectoryLock
 from ..gamemaker_machine_lock import GameMakerMachineLock
@@ -12,6 +13,68 @@ from ..mac_runtime import project_run_lock
 from .targets import ensure_igor_supported_runtime_type, normalize_platform_target
 
 _PROJECT_LEASE_TIMEOUT_SECONDS = 5.0
+_FOLLOW_INTERVAL_SECONDS = 0.2
+# A game ended by `gms run stop` / gm_run_stop (SIGTERM, then SIGKILL if it lingers) was stopped, not failed.
+_STOP_RETURN_CODES = frozenset({-signal.SIGTERM, -getattr(signal, "SIGKILL", signal.SIGTERM)})
+
+
+def _follow_game_output(
+    process: Any,
+    log_source: Callable[[], Any],
+    hide: Callable[[str], bool],
+    settle: Callable[[], Any],
+) -> tuple[int, bool]:
+    """Wait for the game, printing its log lines as they are written.
+
+    ``log_source`` returns the log's current path. ``settle`` runs once the game has exited and
+    may move the log (archiving it); the last lines are then read from wherever it now lives,
+    continuing from the same position because the archive is a byte-for-byte copy.
+
+    Returns the exit code and whether the log was followed (when it was not, nothing was printed).
+    """
+    if not isinstance(log_source(), Path):
+        process.wait()
+        settle()
+        return process.returncode, False
+    position = 0
+    pending = ""
+
+    def _drain() -> None:
+        nonlocal position, pending
+        log_path = log_source()
+        if not isinstance(log_path, Path):
+            return
+        try:
+            with log_path.open("r", encoding="utf-8", errors="replace") as handle:
+                handle.seek(position)
+                chunk = handle.read()
+                position = handle.tell()
+        except OSError:
+            return
+        *complete, pending = (pending + chunk).split("\n")
+        for line in complete:
+            line = line.rstrip("\r")
+            if not hide(line):
+                print(line, flush=True)
+
+    finished = threading.Event()
+
+    def _follow() -> None:
+        while not finished.wait(_FOLLOW_INTERVAL_SECONDS):
+            _drain()
+
+    follower = threading.Thread(target=_follow, daemon=True, name="gms-run-output")
+    follower.start()
+    try:
+        process.wait()
+    finally:
+        finished.set()
+        follower.join()
+    settle()
+    _drain()
+    if pending and not hide(pending):
+        print(pending.rstrip("\r"), flush=True)
+    return process.returncode, True
 
 
 class RunnerExecutionMixin:
@@ -35,7 +98,11 @@ class RunnerExecutionMixin:
             from ..runner_output import is_runner_line
 
             def _record_macos_run_output(
-                run_label: str, run_id: Optional[str], fallback_lines: Optional[list[str]] = None
+                run_label: str,
+                run_id: Optional[str],
+                fallback_lines: Optional[list[str]] = None,
+                *,
+                echo: bool = True,
             ) -> list[str]:
                 run_dir = snapshot_build.runs_directory(self.project_root, run_label)
                 run_log_path = run_dir / "run.log"
@@ -48,9 +115,14 @@ class RunnerExecutionMixin:
                 self.last_run_id = run_id
                 self.last_run_label = run_label
                 self.last_run_output = lines
-                for line in lines:
-                    print(line)
+                if echo:
+                    for line in lines:
+                        print(line)
                 return lines
+
+            def _fail(message: str) -> None:
+                self._remember_failure(message)
+                print(f"[ERROR] {message}")
 
             try:
                 result = live_session.start(
@@ -79,9 +151,12 @@ class RunnerExecutionMixin:
                         )
                         if lines:
                             detail = f"{detail} Last log line: {lines[-1]}"
-                        self._remember_failure(detail)
+                        _fail(detail)
                         return False
-                    self._remember_failure(result.get("message", "Game did not start"))
+                    message = result.get("message", "Game did not start")
+                    summary = self._report_compile_failure(result) if not result.get("ok", True) else None
+                    self._remember_failure(message)
+                    print(f"[ERROR] {summary or message}")
                     return result if background else False
                 managed = live_session.get_session(self.project_root)
                 if managed is None or managed.run_id != result.get("run_id"):
@@ -102,17 +177,31 @@ class RunnerExecutionMixin:
                         "run_id": persisted.run_id,
                         "exe_path": persisted.exe_path,
                     }
-                managed.process.wait()
-                exit_code = managed.process.returncode
-                # Natural-exit cleanup may already have released this project's
-                # lease and allowed a replacement session. Clean only our handle.
-                live_session._cleanup(managed)
-                _record_macos_run_output(managed_label, managed.run_id)
+                print("[RUN] Game output follows until the game window is closed or the run is stopped.")
+                exit_code, followed = _follow_game_output(
+                    managed.process,
+                    lambda: getattr(managed, "debug_log", None),
+                    lambda line: (
+                        not line.strip()
+                        or snapshot_build._SEPARATOR_LINE.fullmatch(line) is not None
+                        or is_runner_line(line)
+                    ),
+                    # Natural-exit cleanup may already have released this project's lease and
+                    # allowed a replacement session. Clean only our handle; this waits for a
+                    # cleanup already under way, so the final read sees the archived log.
+                    lambda: live_session._cleanup(managed),
+                )
+                _record_macos_run_output(managed_label, managed.run_id, echo=not followed)
+                if exit_code in _STOP_RETURN_CODES:
+                    print("[OK] Game stopped.")
+                    return True
                 if exit_code != 0:
-                    self._remember_failure(f"Game exited with code {exit_code}")
-                return exit_code == 0
+                    _fail(f"Game exited with code {exit_code}")
+                    return False
+                print("[OK] Game closed.")
+                return True
             except Exception as exc:
-                self._remember_failure(str(exc))
+                _fail(str(exc))
                 return {"ok": False, "background": True, "message": str(exc)} if background else False
         attempt_limit = self._infrastructure_attempt_limit()
         self.infrastructure_attempt_count = 0

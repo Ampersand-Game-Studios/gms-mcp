@@ -14,6 +14,7 @@ import asyncio
 import ast
 import datetime
 import fnmatch
+from importlib.util import find_spec
 import json
 import math
 import os
@@ -113,11 +114,6 @@ def parse_args() -> argparse.Namespace:
         "--skip-test-run",
         action="store_true",
         help="Skip test execution and use existing artifact files",
-    )
-    parser.add_argument(
-        "--no-final-verification",
-        action="store_true",
-        help="Do not run test_final_verification.py",
     )
     parser.add_argument(
         "--min-overall-coverage",
@@ -229,7 +225,7 @@ def write_coverage_xml(paths: Mapping[str, Path], env: Mapping[str, str]) -> int
     return result.returncode
 
 
-def run_quality_suite(paths: Mapping[str, Path], skip_final_verification: bool) -> int:
+def run_quality_suite(paths: Mapping[str, Path]) -> int:
     env = os.environ.copy()
     pythonpath_entries = [str(paths["root"]), str(paths["root"] / "src")]
     if env.get("PYTHONPATH"):
@@ -258,6 +254,8 @@ def run_quality_suite(paths: Mapping[str, Path], skip_final_verification: bool) 
         "--cov-report=",
         "--maxfail=1",
     ]
+    if find_spec("xdist") is not None:
+        cmd[4:4] = ["-n", "auto", "--dist=worksteal"]
     result = run_command(cmd, gamemaker_dir, env)
     if result.returncode != 0:
         return result.returncode
@@ -265,16 +263,6 @@ def run_quality_suite(paths: Mapping[str, Path], skip_final_verification: bool) 
     coverage_status = write_coverage_xml(paths, env)
     if coverage_status != 0:
         return coverage_status
-
-    final_verification = paths["root"] / "cli/tests/python/test_final_verification.py"
-    if final_verification.exists() and not skip_final_verification:
-        result = run_command(
-            [sys.executable, "-m", "pytest", str(final_verification), "-q"],
-            gamemaker_dir,
-            env,
-        )
-        if result.returncode != 0:
-            return result.returncode
 
     return 0
 
@@ -515,9 +503,8 @@ def categorize_tool(name: str) -> str:
 
 
 def scan_tool_references(tests_dir: Path, tools: List[str]) -> List[str]:
-    referenced: List[str] = []
-    if not tests_dir.exists():
-        return referenced
+    if not tests_dir.exists() or not tools:
+        return []
 
     tests_text = []
     for path in sorted(tests_dir.glob("test_*.py")):
@@ -527,8 +514,10 @@ def scan_tool_references(tests_dir: Path, tools: List[str]) -> List[str]:
             continue
 
     full_text = "\n".join(tests_text)
+    tokens = set(re.findall(r"\w+", full_text))
+    referenced: List[str] = []
     for tool in tools:
-        if re.search(rf"\b{re.escape(tool)}\b", full_text):
+        if tool in tokens or (not tool.isidentifier() and re.search(rf"\b{re.escape(tool)}\b", full_text)):
             referenced.append(tool)
     return referenced
 
@@ -729,7 +718,7 @@ def main() -> int:
     paths = project_paths(args)
 
     if not args.skip_test_run:
-        status = run_quality_suite(paths, args.no_final_verification)
+        status = run_quality_suite(paths)
         if status != 0:
             return status
 

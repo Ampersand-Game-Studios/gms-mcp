@@ -1,7 +1,9 @@
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from gms_mcp import doctor_checks as doctor_checks_module
 
@@ -225,6 +227,79 @@ class TestDoctorChecks(unittest.TestCase):
             )
 
         self.assertEqual(resolved, project)
+
+
+class TestDoctorReportsAgree(unittest.TestCase):
+    """ux DOCTOR-03 / content SET-02: every warning is counted and every error names its cause."""
+
+    def test_runtime_fallback_warning_is_counted_and_printed_once(self):
+        import sys as _sys
+        from gms_helpers.runtime_manager import RuntimeManager
+
+        note = "Project records runtime 2024.14.4.264 (stable), which is not installed; using 2026.1.1.30 (lts)."
+        manager = RuntimeManager(Path(tempfile.gettempdir()))
+        manager.discovery_diagnostics.append(note)
+
+        def find_runtime():
+            print(f"[WARN] {note}", file=_sys.stderr)
+            return Path("/fake/Igor")
+
+        runner = MagicMock()
+        runner._runtime_manager = manager
+        runner.runtime_path = Path("/fake/runtime-2026.1.1.30")
+        runner.find_gamemaker_runtime.side_effect = find_runtime
+        runner.find_license_file.return_value = Path("/fake/licence.plist")
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "Game.yyp").write_text("{}", encoding="utf-8")
+            stderr = io.StringIO()
+            with (
+                patch("gms_helpers.health.GameMakerRunner", return_value=runner),
+                patch("gms_mcp.doctor_checks._build_updates_check", return_value=_check(check_id="u", name="updates")),
+                contextlib.redirect_stderr(stderr),
+            ):
+                report = doctor_checks_module.build_doctor_report(project=True, project_root=tmp)
+
+        runtime = next(check for check in report["checks"] if check["name"] == "runtime")
+        self.assertEqual(runtime["status"], "warning")
+        self.assertIn(note, runtime["details"])
+        self.assertNotEqual(report["summary"], "healthy")
+        self.assertEqual(report["overall_status"], "warning")
+        self.assertEqual(stderr.getvalue(), "")
+
+    def test_failed_runtime_selection_names_the_problem(self):
+        from gms_helpers.runtime_manager import RuntimeInfo
+
+        runtime = RuntimeInfo("2026.1.1.30", "/rt", "/rt/Igor", False, "lts")
+        manager = MagicMock()
+        manager.list_installed.return_value = [runtime]
+        manager.select.return_value = runtime
+        manager.get_pinned.return_value = None
+        manager.discovery_diagnostics = []
+        manager.exposure_warnings = []
+        manager.verify.return_value = {"ok": False, "issues": ["Igor executable missing in runtime 2026.1.1.30"]}
+        with patch("gms_helpers.runtime_manager.RuntimeManager", return_value=manager):
+            check = doctor_checks_module._build_runtime_selection_check(Path("/tmp/project"))
+        self.assertEqual(check.status, "error")
+        self.assertEqual(
+            check.message, "Active runtime 2026.1.1.30 is not ready: Igor executable missing in runtime 2026.1.1.30"
+        )
+
+    def test_bridge_details_are_words_and_only_shown_when_installed(self):
+        server = MagicMock()
+        server.get_status.return_value = {"running": True, "connected": False, "log_count": 3}
+        with (
+            patch("gms_helpers.bridge_installer.get_bridge_status", return_value={"installed": False}),
+            patch("gms_helpers.bridge_server.get_bridge_server", return_value=None),
+        ):
+            absent = doctor_checks_module._build_bridge_check("/tmp/project")
+        self.assertEqual(absent.details, [])
+        with (
+            patch("gms_helpers.bridge_installer.get_bridge_status", return_value={"installed": True}),
+            patch("gms_helpers.bridge_server.get_bridge_server", return_value=server),
+        ):
+            present = doctor_checks_module._build_bridge_check("/tmp/project")
+        self.assertEqual(present.details, ["Bridge server: running", "Game: not connected", "Log lines received: 3"])
+        self.assertFalse(any("_" in detail for detail in present.details))
 
 
 if __name__ == "__main__":

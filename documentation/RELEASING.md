@@ -7,17 +7,16 @@ Work on `dev`, then promote `dev` → `pre-release` → `main`. A successful pus
 Install only the committed dependencies with `uv sync --frozen --all-extras`. Run:
 
 ```sh
-uv run --frozen python3 cli/tests/python/run_all_tests.py
-uv run --frozen python3 -m pytest cli/tests/python/test_final_verification.py
 uv run --frozen python3 scripts/generate_quality_reports.py
+uv run --frozen python3 -m pytest cli/tests/python/test_final_verification.py
 uv run --frozen ruff check .
 uv run --frozen ruff format --check .
 uv run --frozen pyright
 ```
 
-Final verification must execute every required child suite; missing, empty, all-skipped, or failed suites block it. Coverage requires 85% overall statements, 50% per module, and 75% measured branches. Test-source mentions are not executed MCP evidence.
+`scripts/generate_quality_reports.py` runs the full pytest suite in parallel (`pytest -n auto`) with coverage, validates MCP tool registration parity, and enforces the coverage gates: 85% overall statements, 50% per module, and 75% measured branches. For a fast full-suite run without coverage, use `uv run --frozen python3 cli/tests/python/run_all_tests.py`. `cli/tests/python/test_final_verification.py` is excluded from default pytest collection so full-suite runs do not execute its child suites twice; run it explicitly as the standalone release gate, where missing, empty, all-skipped, or failed required child suites block it. Test-source mentions are not executed MCP evidence.
 
-CI runs the Python suite on Linux, Windows, and macOS. Licensed GameMaker certification requires both synthetic fixture families (`gm-2024` with runtime `2024.14.4.268`, `gm-2026-lts` with runtime `2026.1.1.30`) on all three host platforms. Each report must pass every semantic check, match the exact clean release commit, and use identical fixture source hashes across hosts. Missing or skipped certification blocks publication. Licensing is isolated in the branch-restricted `gamemaker-ci` environment and cleaned up after each job.
+CI runs the full Python suite in parallel across Linux (Python 3.11, 3.12 with coverage and wheel/package verification, and 3.13), Windows (Python 3.11 and 3.13, plus Windows MCP tool smoke), and macOS (full suite on Python 3.12 plus macOS runner, session, and process-safety suites on Python 3.11 and 3.13). Licensed GameMaker certification requires both synthetic fixture families (`gm-2024` with runtime `2024.14.4.268`, `gm-2026-lts` with runtime `2026.1.1.30`) on all three host platforms. Each report must pass every semantic check, match the exact clean release commit, and use identical fixture source hashes across hosts. Missing or skipped certification blocks publication. Licensing is isolated in the branch-restricted `gamemaker-ci` environment and cleaned up after each job.
 
 ```sh
 uv run --frozen python3 scripts/verify_release_certification.py build/release-certification \

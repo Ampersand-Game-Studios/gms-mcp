@@ -118,15 +118,20 @@ class TestBridgeServerBasic(unittest.TestCase):
             client.settimeout(2.0)
             try:
                 self.assertTrue(server.start())
-                time.sleep(0.1)
                 client.connect(("127.0.0.1", port))
-                time.sleep(0.2)
+                client.sendall(('HELLO:{"token":"' + server.token + '"}\n').encode())
+                deadline = time.monotonic() + 2.0
+                while not server.is_connected and time.monotonic() < deadline:
+                    time.sleep(0.005)
+                self.assertTrue(server.is_connected)
             finally:
                 try:
                     client.close()
                 except Exception:
                     pass
-                time.sleep(0.2)
+                deadline = time.monotonic() + 2.0
+                while server.is_connected and time.monotonic() < deadline:
+                    time.sleep(0.005)
                 server.stop()
 
         self.assertEqual(stdout_buffer.getvalue(), "")
@@ -273,7 +278,14 @@ class TestBridgeServerConnection(unittest.TestCase):
 
         self.server = BridgeServer(port=self.port)
         self.server.start()
-        time.sleep(0.1)  # Give server time to start
+
+    def _wait_for(self, predicate, timeout: float = 2.0) -> None:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return
+            time.sleep(0.005)
+        self.assertTrue(predicate())
 
     def tearDown(self):
         """Stop server."""
@@ -288,7 +300,7 @@ class TestBridgeServerConnection(unittest.TestCase):
         try:
             client.connect(("127.0.0.1", self.port))
             client.sendall(('HELLO:{"token":"' + self.server.token + '"}\n').encode())
-            time.sleep(0.2)  # Give server time to accept
+            self._wait_for(lambda: self.server.is_connected)
 
             self.assertTrue(self.server.is_connected)
 
@@ -303,7 +315,7 @@ class TestBridgeServerConnection(unittest.TestCase):
             try:
                 client.connect(("127.0.0.1", self.port))
                 client.sendall(("HELLO:" + hello + "\n").encode())
-                time.sleep(0.2)
+                self.assertEqual(client.recv(1), b"")
                 self.assertFalse(self.server.is_connected)
                 self.assertEqual(self.server.missing_credential_seen, expected)
             finally:
@@ -317,11 +329,11 @@ class TestBridgeServerConnection(unittest.TestCase):
         try:
             client.connect(("127.0.0.1", self.port))
             client.sendall(('HELLO:{"token":"' + self.server.token + '"}\n').encode())
-            time.sleep(0.2)
+            self._wait_for(lambda: self.server.is_connected)
 
             # Send a log message
             client.sendall(b"LOG:12345|Test log message\n")
-            time.sleep(0.2)
+            self._wait_for(lambda: self.server.get_log_count() >= 1)
 
             # Check log was received
             logs = self.server.get_logs()
@@ -345,11 +357,11 @@ class TestBridgeServerConnection(unittest.TestCase):
         try:
             client.connect(("127.0.0.1", self.port))
             client.sendall(('HELLO:{"token":"' + self.server.token + '"}\n').encode())
-            time.sleep(0.2)
+            self._wait_for(lambda: self.server.is_connected)
 
             # Send two log lines with an embedded NUL between them (simulates GM buffer_string).
             client.sendall(b"LOG:1|First\n\x00LOG:2|Second\n")
-            time.sleep(0.2)
+            self._wait_for(lambda: self.server.get_log_count() >= 2)
 
             logs = self.server.get_logs()
             messages = [l["message"] for l in logs]
@@ -369,7 +381,7 @@ class TestBridgeServerConnection(unittest.TestCase):
         try:
             client.connect(("127.0.0.1", self.port))
             client.sendall(('HELLO:{"token":"' + self.server.token + '"}\n').encode())
-            time.sleep(0.2)
+            self._wait_for(lambda: self.server.is_connected)
 
             # Start a thread to respond to commands
             def responder():
@@ -418,7 +430,7 @@ class TestBridgeServerConnection(unittest.TestCase):
         try:
             client.connect(("127.0.0.1", self.port))
             client.sendall(('HELLO:{"token":"' + self.server.token + '"}\n').encode())
-            time.sleep(0.2)
+            self._wait_for(lambda: self.server.is_connected)
 
             def disconnect_on_command():
                 try:
