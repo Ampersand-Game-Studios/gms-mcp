@@ -118,8 +118,7 @@ def setup_powershell_function():
         )
 
         if test_direct.returncode == 0 and "GMS Tools" in test_direct.stdout:
-            print("[OK] Direct script execution works")
-            print(f'   Agents can use: {py_cmd} "{gms_script}" [commands]')
+            print("[OK] The function definition above works")
             return True
         else:
             print("[ERROR] Direct script execution failed")
@@ -152,22 +151,20 @@ def setup_bash_alias():
     command = shlex.join(["env", f"PYTHONPATH={script_dir.parent}", py_cmd, "-P", "-m", "gms_helpers.gms"])
     alias_def = "alias gms=" + shlex.quote(command)
 
-    print("[SETUP] Setting up bash alias...")
+    print("[SETUP] Run this to define gms in your shell (add it to ~/.bashrc or ~/.zshrc to keep it):")
     print(f"   {alias_def}")
-
-    print("[INFO] Run the alias definition above in your shell, or add it to ~/.bashrc or ~/.zshrc.")
     return True
 
 
 def auto_setup():
-    """Automatically set up gms command based on environment."""
+    """Set up the gms command. Returns "ready", "manual" (a snippet to run was printed) or "failed"."""
     print("GMS Agent Auto-Setup")
     print("======================")
 
     # First check if already set up
     status = probe_gms_command()
     if test_gms_command(status):
-        return True
+        return "ready"
 
     # A slow gms is still an installed gms: never replace it. The installer itself also refuses
     # to overwrite a launcher it did not write.
@@ -180,37 +177,37 @@ def auto_setup():
                 env={**os.environ, "PYTHONSAFEPATH": "1", "PYTHONPATH": str(Path(__file__).resolve().parent.parent)},
             )
         except Exception:
-            pass  # Ignore if auto install fails - we'll fall back to session-only function
+            pass  # The re-check below decides; a failed install falls back to a snippet to run.
 
         # Re-check after attempted auto-install
         if test_gms_command():
-            return True
+            return "ready"
 
-    # Detect shell and set up session function/alias accordingly
+    # Detect shell and print a session function/alias for the person to run
     shell = detect_shell()
     print(f"[INFO] Detected shell: {shell}")
 
-    if shell == "powershell":
-        return setup_powershell_function()
-    else:
-        return setup_bash_alias()
+    printed = setup_powershell_function() if shell == "powershell" else setup_bash_alias()
+    return "manual" if printed else "failed"
 
 
 def main():
-    """Main entry point."""
-    success = auto_setup()
+    """Main entry point. True only when the gms command works."""
+    outcome = auto_setup()
 
-    if success:
-        print("\n[OK] Setup complete! You can now use 'gms' commands.")
+    if outcome == "ready":
+        print("\n[OK] Setup complete. gms is ready.")
         print("\nExample usage:")
         print("  gms --help")
         print("  gms asset create script my_function --parent-path 'folders/Scripts.yy'")
         print("  gms maintenance auto")
+    elif outcome == "manual":
+        snippet = "function" if detect_shell() == "powershell" else "alias"
+        print(f"\n[WARN] gms is not installed. Run the {snippet} above, then check it with: gms --version")
     else:
-        print("\n[ERROR] Setup failed. Please run manually:")
-        print("  pipx install gms-mcp")
+        print("\n[ERROR] Setup failed. Install the package entry point: pipx install gms-mcp")
 
-    return success
+    return outcome == "ready"
 
 
 if __name__ == "__main__":

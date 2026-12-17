@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Test suite for agent setup functionality."""
 
+import io
 import os
 import subprocess
 import sys
@@ -274,6 +275,37 @@ class TestAgentSetupFullCoverage(unittest.TestCase):
         cmd = _preferred_python_command()
         self.assertTrue(isinstance(cmd, str))
         self.assertTrue(len(cmd) > 0)
+
+    def test_main_reports_alias_only_setup_as_not_installed(self):
+        """content CLI-15 / code SETUU-04: an alias to run is not a finished setup."""
+        from gms_helpers import agent_setup
+
+        with (
+            patch.object(agent_setup, "probe_gms_command", return_value="missing"),
+            patch.object(agent_setup, "test_gms_command", return_value=False),
+            patch.object(agent_setup, "detect_shell", return_value="bash"),
+            patch("subprocess.run"),
+            patch("sys.stdout", new_callable=io.StringIO) as out,
+        ):
+            self.assertFalse(agent_setup.main())
+        text = out.getvalue()
+        self.assertIn("alias gms=", text)
+        self.assertNotIn("Setup complete", text)
+        self.assertIn("[WARN] gms is not installed. Run the alias above, then check it with: gms --version", text)
+
+    def test_main_reports_failure_when_no_snippet_could_be_printed(self):
+        from gms_helpers import agent_setup
+
+        with (
+            patch.object(agent_setup, "probe_gms_command", return_value="missing"),
+            patch.object(agent_setup, "test_gms_command", return_value=False),
+            patch.object(agent_setup, "detect_shell", return_value="bash"),
+            patch.object(agent_setup, "setup_bash_alias", return_value=False),
+            patch("subprocess.run"),
+            patch("sys.stdout", new_callable=io.StringIO) as out,
+        ):
+            self.assertFalse(agent_setup.main())
+        self.assertIn("[ERROR] Setup failed", out.getvalue())
 
     def test_main_execution_success(self):
         """Test main execution path with a mocked successful setup."""
