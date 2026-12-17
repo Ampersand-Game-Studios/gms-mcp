@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import sys
 import threading
 import time
@@ -190,7 +191,9 @@ def test_game_output_streams_before_exit(tmp_path):
     process = SimpleNamespace(returncode=0, wait=lambda: release.wait(5))
     out = io.StringIO()
     with contextlib.redirect_stdout(out):
-        follower = threading.Thread(target=lambda: results.append(_follow_game_output(process, log, is_runner_line)))
+        follower = threading.Thread(
+            target=lambda: results.append(_follow_game_output(process, lambda: log, is_runner_line, lambda: None))
+        )
         results: list = []
         follower.start()
         with log.open("a", encoding="utf-8") as stream:
@@ -206,6 +209,32 @@ def test_game_output_streams_before_exit(tmp_path):
     assert streamed_before_exit
     assert results == [(0, True)]
     assert out.getvalue().splitlines()[-1] == "LAST_LINE"
+
+
+def test_lines_written_just_before_exit_are_read_from_the_archived_log(tmp_path):
+    staging_log = tmp_path / "staging" / "debug.txt"
+    staging_log.parent.mkdir()
+    staging_log.write_text("EARLY_LINE\n", encoding="utf-8")
+    archive = tmp_path / "run.log"
+    current = {"path": staging_log}
+
+    def exits_after_writing_a_last_line():
+        time.sleep(0.5)  # the follower has read EARLY_LINE by now
+        with staging_log.open("a", encoding="utf-8") as stream:
+            stream.write("FINAL_ERROR\n")
+
+    def archive_and_remove_staging():
+        # What live-session cleanup does on exit: copy, repoint, then delete the staging copy.
+        shutil.copyfile(staging_log, archive)
+        current["path"] = archive
+        shutil.rmtree(staging_log.parent)
+
+    process = SimpleNamespace(returncode=1, wait=exits_after_writing_a_last_line)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        result = _follow_game_output(process, lambda: current["path"], is_runner_line, archive_and_remove_staging)
+    assert result == (1, True)
+    assert out.getvalue().splitlines() == ["EARLY_LINE", "FINAL_ERROR"]
 
 
 def _macos_args(project: Path) -> argparse.Namespace:

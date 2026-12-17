@@ -18,19 +18,32 @@ _FOLLOW_INTERVAL_SECONDS = 0.2
 _STOP_RETURN_CODES = frozenset({-signal.SIGTERM, -getattr(signal, "SIGKILL", signal.SIGTERM)})
 
 
-def _follow_game_output(process: Any, log_path: Any, hide: Callable[[str], bool]) -> tuple[int, bool]:
+def _follow_game_output(
+    process: Any,
+    log_source: Callable[[], Any],
+    hide: Callable[[str], bool],
+    settle: Callable[[], Any],
+) -> tuple[int, bool]:
     """Wait for the game, printing its log lines as they are written.
+
+    ``log_source`` returns the log's current path. ``settle`` runs once the game has exited and
+    may move the log (archiving it); the last lines are then read from wherever it now lives,
+    continuing from the same position because the archive is a byte-for-byte copy.
 
     Returns the exit code and whether the log was followed (when it was not, nothing was printed).
     """
-    if not isinstance(log_path, Path):
+    if not isinstance(log_source(), Path):
         process.wait()
+        settle()
         return process.returncode, False
     position = 0
     pending = ""
 
     def _drain() -> None:
         nonlocal position, pending
+        log_path = log_source()
+        if not isinstance(log_path, Path):
+            return
         try:
             with log_path.open("r", encoding="utf-8", errors="replace") as handle:
                 handle.seek(position)
@@ -57,6 +70,7 @@ def _follow_game_output(process: Any, log_path: Any, hide: Callable[[str], bool]
     finally:
         finished.set()
         follower.join()
+    settle()
     _drain()
     if pending and not hide(pending):
         print(pending.rstrip("\r"), flush=True)
@@ -166,16 +180,17 @@ class RunnerExecutionMixin:
                 print("[RUN] Game output follows until the game window is closed or the run is stopped.")
                 exit_code, followed = _follow_game_output(
                     managed.process,
-                    getattr(managed, "debug_log", None),
+                    lambda: getattr(managed, "debug_log", None),
                     lambda line: (
                         not line.strip()
                         or snapshot_build._SEPARATOR_LINE.fullmatch(line) is not None
                         or is_runner_line(line)
                     ),
+                    # Natural-exit cleanup may already have released this project's lease and
+                    # allowed a replacement session. Clean only our handle; this waits for a
+                    # cleanup already under way, so the final read sees the archived log.
+                    lambda: live_session._cleanup(managed),
                 )
-                # Natural-exit cleanup may already have released this project's
-                # lease and allowed a replacement session. Clean only our handle.
-                live_session._cleanup(managed)
                 _record_macos_run_output(managed_label, managed.run_id, echo=not followed)
                 if exit_code in _STOP_RETURN_CODES:
                     print("[OK] Game stopped.")
