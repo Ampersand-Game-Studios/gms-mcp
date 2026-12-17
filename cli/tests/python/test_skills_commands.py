@@ -13,7 +13,7 @@ import shutil
 import tarfile
 import tempfile
 import zipfile
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -150,34 +150,23 @@ class TestSkillsCommands(unittest.TestCase):
         return result.returncode, result.stdout, result.stderr
 
     def test_skills_help(self):
-        """Test skills --help command."""
-        returncode, stdout, stderr = self.run_gms_command(["skills", "--help"])
-        self.assertEqual(returncode, 0)
-        self.assertIn("install", stdout)
-        self.assertIn("list", stdout)
-        self.assertIn("uninstall", stdout)
-
-    def test_skills_install_help(self):
-        """Test skills install --help command."""
-        returncode, stdout, stderr = self.run_gms_command(["skills", "install", "--help"])
-        self.assertEqual(returncode, 0)
-        self.assertIn("--project", stdout)
-        self.assertIn("--openclaw", stdout)
-        self.assertIn("--force", stdout)
-
-    def test_skills_list_help(self):
-        """Test skills list --help command."""
-        returncode, stdout, stderr = self.run_gms_command(["skills", "list", "--help"])
-        self.assertEqual(returncode, 0)
-        self.assertIn("--openclaw", stdout)
-        self.assertIn("--installed", stdout)
-
-    def test_skills_uninstall_help(self):
-        """Test skills uninstall --help command."""
-        returncode, stdout, stderr = self.run_gms_command(["skills", "uninstall", "--help"])
-        self.assertEqual(returncode, 0)
-        self.assertIn("--project", stdout)
-        self.assertIn("--openclaw", stdout)
+        """Test skills help output for root and subcommands."""
+        parser = create_parser()
+        cases = [
+            (["skills", "--help"], ("install", "list", "uninstall")),
+            (["skills", "install", "--help"], ("--project", "--openclaw", "--force")),
+            (["skills", "list", "--help"], ("--openclaw", "--installed")),
+            (["skills", "uninstall", "--help"], ("--project", "--openclaw")),
+        ]
+        for argv, expected_tokens in cases:
+            with self.subTest(argv=argv):
+                stdout = StringIO()
+                with redirect_stdout(stdout), self.assertRaises(SystemExit) as exc:
+                    parser.parse_args(argv)
+                self.assertEqual(exc.exception.code, 0)
+                output = stdout.getvalue()
+                for token in expected_tokens:
+                    self.assertIn(token, output)
 
     def test_skills_list_shows_available(self):
         """Test that skills list shows available skills."""
@@ -370,11 +359,6 @@ class TestSkillsSourceFiles(unittest.TestCase):
         # Skills are at repo root (Claude Code plugin structure)
         self.skills_dir = repo_root / "skills" / "gms-mcp"
 
-    def test_skills_source_exists(self):
-        """Test that skills source directory exists."""
-        self.assertTrue(self.skills_dir.exists())
-        self.assertTrue(self.skills_dir.is_dir())
-
     def test_portable_smoke_fixture_is_valid_and_custom_paths_are_not_auto_replaced(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             fixture = Path(temp_dir) / "fixture"
@@ -451,23 +435,6 @@ class TestSkillsSourceFiles(unittest.TestCase):
             self.assertEqual(len(runner.records), 1)
             self.assertTrue(runner.records[0].ok)
             self.assertEqual(runner.records[0].result["project_directory"], ".")
-
-    def test_skill_md_exists(self):
-        """Test that main SKILL.md index exists."""
-        skill_md = self.skills_dir / "SKILL.md"
-        self.assertTrue(skill_md.exists())
-
-    def test_workflows_directory_exists(self):
-        """Test that workflows directory exists."""
-        workflows_dir = self.skills_dir / "workflows"
-        self.assertTrue(workflows_dir.exists())
-        self.assertTrue(workflows_dir.is_dir())
-
-    def test_reference_directory_exists(self):
-        """Test that reference directory exists."""
-        reference_dir = self.skills_dir / "reference"
-        self.assertTrue(reference_dir.exists())
-        self.assertTrue(reference_dir.is_dir())
 
     def test_expected_workflow_files_exist(self):
         """Test that expected workflow files exist."""

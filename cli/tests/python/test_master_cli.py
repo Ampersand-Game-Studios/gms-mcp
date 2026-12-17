@@ -38,6 +38,7 @@ class TestMasterCLI(unittest.TestCase):
         self.assertIn("workflow", stdout)
         self.assertIn("room", stdout)
         self.assertIn("maintenance", stdout)
+        self.assertIn("Project:", stdout)
 
         # Category help tests
         categories = ["asset", "event", "workflow", "room", "maintenance"]
