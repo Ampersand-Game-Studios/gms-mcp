@@ -89,6 +89,7 @@ All notable changes to this project will be documented in this file.
 - **Programs are never found in the current folder.** `git`, live-reload tools and Windows' `taskkill` and `tasklist` are run from absolute `PATH` entries or System32, so a checkout cannot plant its own copy where Windows looks first.
 - **Telemetry honours every opt-out.** `gms telemetry enable` and `gms telemetry flush` respect a per-run `--telemetry off`, and the Python-module launcher queues no start event in read-only mode.
 - **Checks and previews hide credentials in any spelling.** Environment names and flags such as `apiKey`, `authToken`, `client-secret` and `passWord` in other servers' entries are redacted like `API_TOKEN`, and unknown environment values are hidden by default.
+- **The telemetry archive job keeps its token and files where they belong.** It refuses a redirect from the archive endpoints instead of following it with the bearer token attached, and refuses a manifest object key that is absolute or contains `..`, a backslash or a drive name, so a hostile or misrouted service cannot make it write outside its temporary download folder.
 
 ### Idle MCP watcher CPU
 

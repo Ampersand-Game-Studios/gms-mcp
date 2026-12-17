@@ -22,10 +22,10 @@ import time
 from dataclasses import dataclass
 from email.message import EmailMessage
 from datetime import date, datetime, timedelta, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 DEFAULT_BASE_URL = "https://gms-mcp-telemetry.ampersandgamestudios.com"
@@ -47,6 +47,20 @@ ARCHIVE_USER_AGENT = "curl/8.7.1"
 REQUEST_ATTEMPTS = 5
 RETRY_BASE_SECONDS = 2.0
 RETRYABLE_HTTP_STATUSES = {408, 425, 429, 500, 502, 503, 504}
+
+
+class _RefuseRedirects(HTTPRedirectHandler):
+    """The archive endpoints never redirect; following one would send the bearer token to its target."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise HTTPError(req.full_url, code, f"redirect to {newurl} refused", headers, fp)
+
+
+_OPENER = build_opener(_RefuseRedirects)
+
+
+def urlopen(request: Request, timeout: float):
+    return _OPENER.open(request, timeout=timeout)
 
 
 @dataclass(frozen=True)
@@ -98,7 +112,7 @@ def _fetch(request: Request, what: str) -> bytes:
             with urlopen(request, timeout=TIMEOUT_SECONDS) as response:
                 return response.read()
         except HTTPError as error:
-            detail = error.read().decode("utf-8", errors="replace")
+            detail = error.read().decode("utf-8", errors="replace") or str(error.reason)
             if error.code not in RETRYABLE_HTTP_STATUSES or attempt == REQUEST_ATTEMPTS:
                 raise RuntimeError(f"{what} failed ({error.code}): {detail}") from error
             reason = f"HTTP {error.code}"
@@ -149,8 +163,25 @@ def fetch_manifest(base_url: str, token: str, archive_range: ArchiveRange) -> di
     return manifest
 
 
+def safe_object_path(destination_root: Path, key: str) -> Path:
+    """Where an object key is saved under destination_root; keys that could leave it are refused."""
+    parts = PurePosixPath(key).parts
+    if (
+        not parts
+        or key.startswith("/")
+        or "\\" in key
+        or "\0" in key
+        or any(part in ("", ".", "..") or ":" in part for part in parts)
+    ):
+        raise RuntimeError(f"Archive manifest has an unsafe object key: {key!r}")
+    destination = destination_root.joinpath(*parts)
+    if not destination.resolve().is_relative_to(destination_root.resolve()):
+        raise RuntimeError(f"Archive manifest has an unsafe object key: {key!r}")
+    return destination
+
+
 def download_object(base_url: str, token: str, key: str, destination_root: Path) -> Path:
-    destination = destination_root / key
+    destination = safe_object_path(destination_root, key)
     destination.parent.mkdir(parents=True, exist_ok=True)
     url = f"{base_url.rstrip('/')}/v1/archive/object?{urlencode({'key': key})}"
     request = Request(

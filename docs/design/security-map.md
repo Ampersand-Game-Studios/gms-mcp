@@ -61,3 +61,9 @@ The page is `docs/design/security-map.html`, built with `secmap view`.
   - SHARE-05: Prevention 3→4, Blast radius 4→3, Exposure 3→4, Data care 2→3, Detection 2→3. PR #193 (3980a3a, 6a7427e) redacts camelCase credential keys and host paths in saved results
 - The downward moves (AI-07 Detection, API-01 Response, SHARE-05 Blast radius) and the measures now left blank are the fresh scorer's reading of the same evidence, not effects of PR #193.
 - AI-06 awaits re-score: PR #193 also git-ignores the `.gms_mcp/` folder its snapshots live in.
+
+### 2026-12-17 · delta review of dev after PRs #191 and #192 · Rating 3.3/5 (unchanged)
+
+- Read the new `services/telemetry-archive` job and the switch of `publish.yml` from `workflow_run` to `push` (same `pypi` environment, `id-token: write` only on the publish job, actions still pinned by SHA, the push CI run for the same commit still required).
+- Two hardening faults in the archive job, reproduced with a local HTTP server and fixed in PR #193: it followed redirects with its bearer token attached, and it wrote manifest object keys such as `../x` outside its temporary folder. Both need a hostile or misrouted archive service, so no row moved; they belong to DATA-02 and SHARE-05.
+- Repository settings still off: Dependabot alerts, code scanning (no analysis), secret scanning for non-provider patterns and validity checks. Secret scanning and push protection are on; no open secret alerts.
