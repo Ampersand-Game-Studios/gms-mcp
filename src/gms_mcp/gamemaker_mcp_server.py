@@ -28,6 +28,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 
+from .server.child_environment import HTTP_AUTH_ENV_NAME as _HTTP_AUTH_ENV_NAME
 from .server.http_security import local_bearer_auth, validate_local_bearer_token
 from .server.mcp_v2 import (
     MCP_CACHE_HINTS,
@@ -68,7 +69,6 @@ from gms_helpers.operation_policy import (
     read_only_mode_enabled,
 )
 
-_HTTP_AUTH_ENV_NAME = "GMS_MCP_HTTP_BEARER_TOKEN"
 _HTTP_MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024
 
 
@@ -1043,10 +1043,6 @@ def _http_origin(host: str, port: int) -> str:
     return f"http://{authority}:{port}"
 
 
-def _http_auth_value_from_environment() -> str | None:
-    return os.environ.get(_HTTP_AUTH_ENV_NAME) or None
-
-
 def main(argv: list[str] | None = None) -> int:
     # Suppress MCP SDK INFO logging to stderr (Cursor displays stderr as [error] which is confusing)
     import logging
@@ -1061,8 +1057,9 @@ def main(argv: list[str] | None = None) -> int:
     server_unavailable = False
     try:
         if server_args.transport == "streamable-http":
-            http_auth_value = _http_auth_value_from_environment()
-            if http_auth_value is None:
+            # Consume the token before server construction can start any child.
+            http_auth_value = os.environ.pop(_HTTP_AUTH_ENV_NAME, None)
+            if not http_auth_value:
                 sys.stderr.write(
                     "gms-mcp server: error: streamable HTTP requires a non-empty "
                     f"{_HTTP_AUTH_ENV_NAME} environment variable.\n"
@@ -1080,6 +1077,7 @@ def main(argv: list[str] | None = None) -> int:
                 http_auth_value=http_auth_value,
                 http_auth_issuer_url=f"{_http_origin(server_args.host, server_args.port)}{server_args.path}",
             )
+            del http_auth_value  # The verifier now holds only its digest.
         else:
             server = build_server()
         _record_mcp_event(

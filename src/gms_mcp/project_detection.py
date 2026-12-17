@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 
@@ -10,9 +11,21 @@ def safe_git_command(repo: Path, *args: str) -> list[str]:
     return ["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", str(repo), *args]
 
 
+def discovery_path_is_contained(path: Path, workspace: Path) -> bool:
+    """Only implicit candidates need confinement. An explicit root sets its own boundary."""
+    try:
+        if path.resolve(strict=True).is_relative_to(workspace.resolve(strict=True)):
+            return True
+    except (OSError, RuntimeError):
+        print(f"[WARN] Skipping unresolvable project candidate: {path.name}", file=sys.stderr)
+        return False
+    print(f"[WARN] Skipping project candidate outside the workspace: {path.name}", file=sys.stderr)
+    return False
+
+
 def _list_yyp_files(directory: Path) -> list[Path]:
     try:
-        return sorted(directory.glob("*.yyp"))
+        return sorted(path for path in directory.glob("*.yyp") if discovery_path_is_contained(path, directory))
     except Exception:
         return []
 
@@ -53,11 +66,17 @@ def _search_upwards_for_yyp(start_dir: Path) -> Path | None:
     return None
 
 
-def _search_upwards_for_gamemaker_yyp(start_dir: Path) -> Path | None:
-    for candidate in _upward_search_directories(start_dir):
-        gamemaker_dir = candidate / "gamemaker"
-        if gamemaker_dir.is_dir() and _list_yyp_files(gamemaker_dir):
-            return gamemaker_dir
+def _gamemaker_project(workspace: Path) -> Path | None:
+    directory = workspace / "gamemaker"
+    if directory.is_dir() and discovery_path_is_contained(directory, workspace) and _list_yyp_files(directory):
+        return directory
+    return None
+
+
+def _search_upwards_for_gamemaker_yyp(start_dir: Path, *, skip_start: bool = False) -> Path | None:
+    for candidate in _upward_search_directories(start_dir)[1 if skip_start else 0 :]:
+        if project := _gamemaker_project(candidate):
+            return project
     return None
 
 
@@ -113,11 +132,9 @@ def _tracked_yyp_paths(directory: Path, errors: list[str] | None = None) -> list
             continue
         if relative.is_absolute():
             continue
-        candidate = (workspace_root / relative).resolve()
-        if not candidate.is_relative_to(workspace_root):
-            continue
-        if candidate.is_file():
-            tracked.append(candidate)
+        candidate = workspace_root / relative
+        if candidate.is_file() and discovery_path_is_contained(candidate, workspace_root):
+            tracked.append(candidate.resolve())
     return tracked
 
 
@@ -190,9 +207,8 @@ def _resolve_candidate(
     if _list_yyp_files(candidate):
         return candidate
 
-    gamemaker_dir = candidate / "gamemaker"
-    if gamemaker_dir.is_dir() and _list_yyp_files(gamemaker_dir):
-        return gamemaker_dir
+    if project := _gamemaker_project(candidate):
+        return project
 
     tracked_project = _single_tracked_nested_yyp_directory(candidate)
     if tracked_project is not None:
@@ -202,7 +218,7 @@ def _resolve_candidate(
     if found is not None:
         return found
 
-    return _search_upwards_for_gamemaker_yyp(candidate)
+    return _search_upwards_for_gamemaker_yyp(candidate, skip_start=True)
 
 
 def resolve_project_directory(project_root: str | Path | None = None) -> Path:

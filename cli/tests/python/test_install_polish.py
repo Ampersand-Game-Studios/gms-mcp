@@ -1415,5 +1415,30 @@ class TestChecksWithoutInstalledLauncher(unittest.TestCase):
             self.assertIn("gms-mcp was not found on a trusted PATH", output)
 
 
+class TestCredentialRedaction(unittest.TestCase):
+    def test_mixed_case_credentials_hidden_in_checks_and_previews(self):
+        with tempfile.TemporaryDirectory() as directory, temporary_home(Path(directory)):
+            root = Path(directory).resolve()
+            config = root / ".codex" / "config.toml"
+            config.parent.mkdir()
+            names = ["apiKey", "authToken", "clientSecret", "APIKey", "api-key", "API_TOKEN", "apikey"]
+            config.write_text(
+                '[mcp_servers.other]\nargs = ["--apiKey=marker-key", "--authToken", "marker-token"]\n'
+                "[mcp_servers.other.env]\n" + "".join(f'{key}="marker-{key}"\n' for key in names)
+            )
+            for flags in (
+                ["--codex-check"],
+                ["--codex-check-json"],
+                ["--client", "codex", "--action", "check-json"],
+                ["--client", "codex", "--dry-run"],
+            ):
+                with self.subTest(flags=flags), redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(
+                        main(["--workspace-root", str(root), "--server-name", "other", "--non-interactive", *flags]), 0
+                    )
+                    self.assertNotIn("marker-", output.getvalue())
+                    self.assertIn("***REDACTED***", output.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

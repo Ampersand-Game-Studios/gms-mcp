@@ -24,6 +24,8 @@ UPDATE_STATUS_FILE = "update_status.json"
 CACHE_TTL_SECONDS = 24 * 60 * 60
 NOTIFY_TTL_SECONDS = 24 * 60 * 60
 REQUEST_TIMEOUT_SECONDS = 3
+# Release metadata is a few hundred KB; a larger reply is refused instead of buffered.
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 FAILURE_BACKOFF_SECONDS = 60 * 60
 UPDATE_CHECK_DISABLE_ENV = "GMS_MCP_DISABLE_UPDATE_CHECK"
 _TRUE_VALUES = {"1", "true", "yes", "on"}
@@ -162,7 +164,10 @@ def _fetch_json(url: str) -> Any:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "gms-mcp-update-checker"})
             with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-                outcome["data"] = json.loads(response.read().decode())
+                body = response.read(MAX_RESPONSE_BYTES + 1)
+                if len(body) > MAX_RESPONSE_BYTES:
+                    raise ValueError(f"response is larger than {MAX_RESPONSE_BYTES} bytes")
+                outcome["data"] = json.loads(body.decode())
         except Exception as exc:
             outcome["error"] = exc
 

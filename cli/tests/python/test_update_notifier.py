@@ -51,6 +51,14 @@ class TestUpdateNotifier(unittest.TestCase):
             self.assertEqual(update_notifier.get_latest_version_pypi(), "2.0.0")
             self.assertEqual(update_notifier.get_latest_version_github(), "2.1.0")
 
+    def test_oversized_release_metadata_is_refused_not_buffered(self):
+        """Regression: the whole reply was read into memory whatever its size."""
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b" " * (update_notifier.MAX_RESPONSE_BYTES + 1)
+        with patch("gms_mcp.update_notifier.urllib.request.urlopen", return_value=response):
+            self.assertIsNone(update_notifier.get_latest_version_pypi())
+        response.__enter__.return_value.read.assert_called_once_with(update_notifier.MAX_RESPONSE_BYTES + 1)
+
     def test_update_available_pypi(self):
         with (
             tempfile.TemporaryDirectory() as tmpdir,

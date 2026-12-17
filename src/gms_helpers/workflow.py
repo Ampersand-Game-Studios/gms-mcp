@@ -807,9 +807,12 @@ def delete_asset(
 
     warnings: List[str] = []
     detached: List[str] = []
+    deleted_code_files: List[str] = []
     if dependencies and force:
         try:
-            detached = _detach_structural_references(project_root, asset_path, asset_name, apply=False)
+            detached, deleted_code_files = _detach_structural_references(
+                project_root, asset_path, asset_name, apply=False
+            )
         except ValidationError as exc:
             return OperationResult.fail(
                 str(exc),
@@ -818,10 +821,7 @@ def delete_asset(
                 details={"dependencies": dependencies},
                 data={"asset_name": asset_name, "asset_type": asset_type, "asset_path": asset_path},
             )
-        warnings.append(
-            f"Forced deletion detaches {len(detached)} structural reference(s); GML code references are left "
-            "unresolved and no code was rewritten."
-        )
+        warnings.append(_forced_delete_warning(detached, deleted_code_files))
 
     if dry_run:
         message = f"[dry-run] Would delete {asset_type} '{asset_name}' at {asset_path}"
@@ -837,6 +837,7 @@ def delete_asset(
                 "dependencies": dependencies,
                 "dependency_count": len(dependencies),
                 "detached_references": detached,
+                "deleted_code_files": deleted_code_files,
                 "deleted": False,
                 "dry_run": True,
                 "force": force,
@@ -892,6 +893,7 @@ def delete_asset(
             "dependencies": dependencies,
             "dependency_count": len(dependencies),
             "detached_references": detached,
+            "deleted_code_files": deleted_code_files,
             "deleted": True,
             "dry_run": False,
             "force": force,
@@ -899,24 +901,37 @@ def delete_asset(
     )
 
 
+def _forced_delete_warning(detached: List[str], deleted_code_files: List[str]) -> str:
+    """Say what a forced deletion changes in other assets, so a preview and its apply read the same."""
+    warning = f"Forced deletion detaches {len(detached)} structural reference(s) in other assets"
+    if deleted_code_files:
+        warning += f" and deletes {len(deleted_code_files)} code file(s) that belonged to them"
+    return warning + "; GML code that names the asset is left unresolved and not rewritten."
+
+
 # Optional resource fields GameMaker serializes as null when unset.
 _NULLABLE_REFERENCE_KEYS = frozenset({"spriteId", "spriteMaskId", "parentObjectId"})
 
 
-def _detach_structural_references(project_root: Path, asset_path: str, asset_name: str, *, apply: bool) -> List[str]:
+def _detach_structural_references(
+    project_root: Path, asset_path: str, asset_name: str, *, apply: bool
+) -> Tuple[List[str], List[str]]:
     """Remove or null every structural reference to a force-deleted asset.
 
     Optional fields become null; room instances, room sprite graphics,
     overridden properties and collision events that exist only for the target
     are removed (with their code files). Any other reference cannot be
     detached safely and raises ``ValidationError`` before anything changes.
-    Returns a description of each detached reference.
+    Returns a description of each detached reference and the project-relative
+    path of each code file removed with it; a preview (``apply=False``) returns
+    exactly what applying would change and delete.
     """
     from .reference_scanner import _normalized_resource_path, is_ignored_project_path, load_project_json
 
     target = asset_path.replace("\\", "/")
     target_folder = (project_root / target).parent
     detached: List[str] = []
+    deleted_files: List[str] = []
 
     def is_target(reference: Any) -> bool:
         # Paths may carry GameMaker's ${project_dir}/ macro, as the validator accepts.
@@ -988,12 +1003,13 @@ def _detach_structural_references(project_root: Path, asset_path: str, asset_nam
         if not changes:
             continue
         detached.extend(changes)
+        existing_files = [code_file for code_file in removed_files if code_file.is_file()]
+        deleted_files.extend(code_file.relative_to(project_root).as_posix() for code_file in existing_files)
         if apply:
             save_pretty_json_gm(yy_path, data)
-            for code_file in removed_files:
-                if code_file.is_file():
-                    transactional_unlink(code_file)
-    return detached
+            for code_file in existing_files:
+                transactional_unlink(code_file)
+    return detached, deleted_files
 
 
 def _resolve_asset_path(project_root: Path, asset_type: str, asset_name: str) -> Optional[str]:
@@ -1201,15 +1217,27 @@ def safe_delete_asset(
     blocked = bool(preflight["blocked"])
     warnings: List[str] = []
 
+    detached: List[str] = []
+    deleted_code_files: List[str] = []
+    detach_error: Optional[str] = None
     if blocked:
         warnings.append(
             "Deletion blocked because other assets refer to this one. Remove those references first, "
-            "or pass force=True to delete anyway and leave them pointing at nothing."
+            "or pass force=True to delete anyway: room placements and collision events are removed "
+            "(with their code), optional sprite and parent fields are cleared, and GML code is left unresolved."
         )
-    elif dependencies:
-        warnings.append(
-            f"Force permits deletion with {len(dependencies)} unresolved dependent reference(s); no code will be rewritten."
-        )
+    elif dependencies and dry_run:
+        # The preview plans the same structural changes the forced apply makes, so it lists every
+        # edit and every file the apply deletes outside the asset's own folder.
+        try:
+            detached, deleted_code_files = _detach_structural_references(
+                project_root, str(asset_path), asset_name, apply=False
+            )
+        except ValidationError as exc:
+            detach_error = str(exc)
+            warnings.append(f"A forced delete would be refused: {detach_error}")
+        else:
+            warnings.append(_forced_delete_warning(detached, deleted_code_files))
 
     if dry_run or blocked:
         message = (
@@ -1217,8 +1245,8 @@ def safe_delete_asset(
             f"({len(dependencies)} dependent reference(s))."
         )
         print(_c(message, "yellow"))
-        return {
-            "ok": not blocked,
+        preview = {
+            "ok": not blocked and detach_error is None,
             "blocked": blocked,
             "asset_type": asset_type,
             "asset_name": asset_name,
@@ -1232,6 +1260,12 @@ def safe_delete_asset(
             "message": message,
             "preflight": preflight,
         }
+        if detached or deleted_code_files:
+            preview["detached_references"] = detached
+            preview["deleted_code_files"] = deleted_code_files
+        if detach_error is not None:
+            preview["error"] = detach_error
+        return preview
 
     # The preflight above was just gathered (either right here or in the automatic non-elicited
     # resolver milliseconds ago); elicited calls pass preflight=None and scan freshly above.
@@ -1250,6 +1284,11 @@ def safe_delete_asset(
         "dependencies": final_preflight["dependencies"],
         "dependency_count": final_preflight["dependency_count"],
         "deleted": bool(delete_result.success),
+        **{
+            key: list(delete_result.data[key])
+            for key in ("detached_references", "deleted_code_files")
+            if (delete_result.data or {}).get(key)
+        },
         "warnings": warnings,
         "message": delete_result.message,
         "preflight": preflight,

@@ -461,12 +461,15 @@ class RunSessionManager:
                 sig = sig_kill if force else sig_term
 
                 try:
-                    parent_pgid = os.getpgid(pid)
+                    process_group = os.getpgid(pid)
                     current_pgid = os.getpgrp()
 
-                    # Only kill the process group if it is not our own shell/group.
-                    if parent_pgid and parent_pgid != current_pgid:
-                        os.killpg(parent_pgid, sig)
+                    # Signal the whole group only when the run leads a group of its own (it was
+                    # started in a new session). A run that inherited its launcher's group shares
+                    # it with that launcher (an MCP server, its client, a shell) and anything else
+                    # it started, so only the recorded process is signalled.
+                    if process_group == pid and process_group != current_pgid:
+                        os.killpg(process_group, sig)
                     else:
                         os.kill(pid, sig)
                 except ProcessLookupError:

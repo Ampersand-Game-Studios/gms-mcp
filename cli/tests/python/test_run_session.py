@@ -11,6 +11,7 @@ Tests cover:
 
 import json
 import os
+import select
 import subprocess
 import signal
 import sys
@@ -364,10 +365,10 @@ class TestRunSessionManagerProcessChecks(unittest.TestCase):
     @patch("gms_helpers.run_session.os.kill")
     @patch("gms_helpers.run_session.os.killpg", create=True)
     @patch("gms_helpers.run_session.os.getpgrp", return_value=900, create=True)
-    @patch("gms_helpers.run_session.os.getpgid", return_value=1000, create=True)
+    @patch("gms_helpers.run_session.os.getpgid", return_value=12345, create=True)
     @patch("gms_helpers.run_session.platform.system", return_value="Darwin")
     def test_kill_process_uses_process_group(self, mock_system, mock_getpgid, mock_getpgrp, mock_killpg, mock_kill):
-        """Test Unix kill_process targets the process group when available."""
+        """A run that leads its own process group is stopped with its whole group."""
         session = RunSession(
             run_id="r", pid=12345, exe_path="/g", project_root="/p", started_at="", process_started="t", process_exe="e"
         )
@@ -377,8 +378,73 @@ class TestRunSessionManagerProcessChecks(unittest.TestCase):
 
         mock_getpgid.assert_called_once_with(12345)
         mock_getpgrp.assert_called_once_with()
-        mock_killpg.assert_called_once_with(1000, expected_signal)
+        mock_killpg.assert_called_once_with(12345, expected_signal)
         mock_kill.assert_not_called()
+
+    @patch("gms_helpers.run_session.os.kill")
+    @patch("gms_helpers.run_session.os.killpg", create=True)
+    @patch("gms_helpers.run_session.os.getpgrp", return_value=900, create=True)
+    @patch("gms_helpers.run_session.os.getpgid", return_value=1000, create=True)
+    @patch("gms_helpers.run_session.platform.system", return_value="Linux")
+    def test_kill_process_never_signals_an_inherited_group(
+        self, mock_system, mock_getpgid, mock_getpgrp, mock_killpg, mock_kill
+    ):
+        """A run in its launcher's group (another process leads it) is signalled alone."""
+        session = RunSession(
+            run_id="r", pid=12345, exe_path="/g", project_root="/p", started_at="", process_started="t", process_exe="e"
+        )
+        with patch.object(self.manager, "owns_process", return_value=True):
+            self.assertTrue(self.manager.kill_process(session))
+
+        mock_killpg.assert_not_called()
+        mock_kill.assert_called_once_with(12345, signal.SIGTERM)
+
+    @unittest.skipIf(os.name == "nt", "process groups are POSIX")
+    def test_stop_from_another_group_spares_the_launcher_and_its_other_children(self):
+        """Regression: a stop from another process once killed the group the run inherited."""
+        launcher = subprocess.Popen(
+            [
+                sys.executable,
+                "-c",
+                "import subprocess, sys, time\n"
+                "sleeper = [sys.executable, '-c', 'import time; time.sleep(60)']\n"
+                "bystander = subprocess.Popen(sleeper)\n"
+                "run = subprocess.Popen(sleeper)\n"
+                "print(bystander.pid, run.pid, flush=True)\n"
+                "print('stopped', run.wait(), flush=True)\n"
+                "time.sleep(60)\n",
+            ],
+            stdout=subprocess.PIPE,
+            text=True,
+            start_new_session=True,
+        )
+        assert launcher.stdout is not None
+        bystander_pid, run_pid = map(int, launcher.stdout.readline().split())
+
+        def alive(pid: int) -> bool:
+            try:
+                os.kill(pid, 0)
+            except OSError:
+                return False
+            return True
+
+        try:
+            session = self.manager.create_session(pid=run_pid, exe_path=sys.executable)
+            self.assertTrue(self.manager.kill_process(session))
+            # The launcher reaps the run and reports it; a launcher that was signalled too reports nothing.
+            ready, _, _ = select.select([launcher.stdout], [], [], 10)
+            self.assertTrue(ready, "the recorded run was not stopped")
+            self.assertTrue(launcher.stdout.readline().startswith("stopped"), "the launcher was signalled")
+            self.assertIsNone(launcher.poll(), "the launcher sharing the run's group was signalled")
+            self.assertTrue(alive(bystander_pid), "an unrelated process in the run's group was signalled")
+        finally:
+            for pid in (bystander_pid, run_pid):
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            launcher.kill()
+            launcher.wait(timeout=10)
 
     def test_new_log_path_prunes_old_logs(self):
         paths = []

@@ -4,7 +4,6 @@ import datetime as _dt
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -26,6 +25,8 @@ from .common import (
     _update_config_text,
     _validate_common_entry,
     _validate_config_destination,
+    _which_without_cwd,
+    _write_asset_atomic,
     _write_json,
     _write_json_atomic_with_backup,
     validate_server_name,
@@ -255,6 +256,7 @@ def _merge_codex_text(
     source_label: str,
     server_name: str,
     server_block: str,
+    workspace_scope: bool,
 ) -> str:
     """Return the final merged Codex TOML payload; validates existing TOML first."""
     if existing_text is None:
@@ -267,6 +269,7 @@ def _merge_codex_text(
         existing_text=existing_text,
         server_name=server_name,
         server_block=server_block,
+        workspace_scope=workspace_scope,
     )
 
 
@@ -324,11 +327,11 @@ def _upsert_codex_server_config(
     *,
     server_name: str,
     server_block: str,
+    workspace_scope: bool = True,
 ) -> str:
     """Return TOML text with the target server entry inserted or updated.
 
-    Only installer-owned keys are replaced; other keys in an existing entry and
-    full-line comments inside its tables are kept.
+    Preserve full-line comments and user settings except unsafe workspace overrides.
     """
     validate_server_name(server_name)
     before = _parse_toml_or_raise(text=existing_text, source_label="existing config")
@@ -338,7 +341,7 @@ def _upsert_codex_server_config(
     if isinstance(existing_entry, dict):
         if CODEX_TOOL_TIMEOUT_KEY in existing_entry:
             generated = {key: value for key, value in generated.items() if key != CODEX_TOOL_TIMEOUT_KEY}
-        entry, removed = _merge_server_entry(existing_entry, generated)
+        entry, removed = _merge_server_entry(existing_entry, generated, workspace_scope=workspace_scope)
         _report_removed_keys(server_name, removed)
         block = _render_toml_tables(("mcp_servers", server_name), entry)
     else:
@@ -484,7 +487,7 @@ def _generate_codex_config(
         onboarding_profile=onboarding_profile,
         toolsets=toolsets,
     )
-    _validate_config_destination(output_path, workspace_root if include_project_root else None)
+    output_path = _validate_config_destination(output_path, workspace_root if include_project_root else None)
     merged, _backup = _update_config_text(
         output_path=output_path,
         render=lambda existing_text: _merge_codex_text(
@@ -492,6 +495,7 @@ def _generate_codex_config(
             source_label=str(output_path),
             server_name=server_name,
             server_block=payload,
+            workspace_scope=include_project_root,
         ),
         dry_run=dry_run,
     )
@@ -554,7 +558,9 @@ def _merge_antigravity_config(
     if not isinstance(mcp_servers, dict):
         raise ValueError(f"Malformed JSON in {output_path}: `mcpServers` must be an object.")
     mcp_servers = dict(mcp_servers)
-    mcp_servers[server_name], removed = _merge_server_entry(mcp_servers.get(server_name), server_entry)
+    mcp_servers[server_name], removed = _merge_server_entry(
+        mcp_servers.get(server_name), server_entry, workspace_scope=False
+    )
     _report_removed_keys(server_name, removed)
     merged["mcpServers"] = mcp_servers
     return merged
@@ -877,9 +883,9 @@ def _print_codex_app_setup_summary(*, workspace_root: Path, server_name: str) ->
 def _copy_tree(*, source: Path, destination: Path, dry_run: bool, written: list[Path]) -> None:
     if not source.exists():
         return
+    destination = _validate_config_destination(destination)
     if source.resolve() == destination.resolve():
         return
-    _validate_config_destination(destination)
 
     for item in sorted(source.rglob("*")):
         rel = item.relative_to(source)
@@ -893,8 +899,7 @@ def _copy_tree(*, source: Path, destination: Path, dry_run: bool, written: list[
                 target.mkdir(parents=True, exist_ok=True)
             continue
         if not dry_run:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(item, target)
+            _write_asset_atomic(target, item.read_bytes(), base=destination, mode=item.stat().st_mode)
         written.append(target)
 
 
@@ -1001,10 +1006,12 @@ def _generate_claude_code_plugin(
         toolsets=toolsets,
     )
 
+    manifest_path = _validate_config_destination(manifest_path)
     _check_plugin_manifest_ownership(manifest_path, force=force)
     # Validate both targets (dry-run parses existing files) before copying assets.
     _write_json(manifest_path, manifest, dry_run=True)
-    _write_json(mcp_config_path, mcp_config, dry_run=True)
+    workspace = None if include_bundle_assets else plugin_dir
+    _write_json(mcp_config_path, mcp_config, dry_run=True, workspace_root=workspace)
 
     if include_bundle_assets:
         _copy_tree(
@@ -1027,7 +1034,7 @@ def _generate_claude_code_plugin(
 
     _write_json(manifest_path, manifest, dry_run=dry_run)
     written.append(manifest_path)
-    _write_json(mcp_config_path, mcp_config, dry_run=dry_run)
+    _write_json(mcp_config_path, mcp_config, dry_run=dry_run, workspace_root=workspace)
     written.append(mcp_config_path)
 
     return written
@@ -1041,7 +1048,7 @@ _OPENCLAW_TIMEOUT_SECONDS = 60
 
 
 def _openclaw_cli() -> str:
-    executable = shutil.which("openclaw")
+    executable = _which_without_cwd("openclaw")
     if not executable:
         raise RuntimeError(
             "The OpenClaw CLI (`openclaw`) was not found on PATH. Install OpenClaw, "

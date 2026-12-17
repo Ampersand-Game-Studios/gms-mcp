@@ -15,7 +15,7 @@ from gms_mcp.telemetry import (
 def handle_telemetry_enable(args) -> OperationResult:
     include_install_hash = bool(getattr(args, "with_install_id", False))
     enable_telemetry(include_install_hash=include_install_hash)
-    emit_consent_changed("enable")
+    emit_consent_changed("enable", cli_override=getattr(args, "telemetry", "inherit"))
     print("[OK] Telemetry enabled.")
     print(f"[INFO] Stable install hash: {'enabled' if include_install_hash else 'disabled'}")
     return OperationResult.ok(
@@ -53,7 +53,7 @@ def handle_telemetry_status(args) -> OperationResult:
 
 
 def handle_telemetry_flush(args) -> OperationResult:
-    result = flush_spool(force=True)
+    result = flush_spool(force=True, cli_override=getattr(args, "telemetry", "inherit"))
     data = {
         "sent_events": result.sent_events,
         "sent_batches": result.sent_batches,

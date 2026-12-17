@@ -434,7 +434,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         # Checks only read existing configs, so they never need a launcher.
         command, args_prefix = (
-            ("", []) if checks_only else _resolve_launcher(mode=args.mode, python_command=args.python)
+            ("", []) if checks_only else _resolve_launcher(mode=args.mode, python_command=args.python, dry_run=dry_run)
         )
     except ValueError as exc:
         print(f"[ERROR] {exc}")

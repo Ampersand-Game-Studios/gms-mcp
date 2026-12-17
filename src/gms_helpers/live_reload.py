@@ -31,6 +31,7 @@ from .exceptions import ValidationError
 from .mac_runtime import project_identity
 from .project_config import global_setting, project_setting, project_live_reload_command_warnings
 from .path_safety import project_relative_path
+from .run_status import ensure_state_directory
 from .transactions import _assert_plain_infrastructure
 from .utils import _read_text_preserving_newlines, atomic_write_text
 
@@ -165,7 +166,7 @@ def _start_process(root: Path, command: list[str], *, startup_wait_seconds: floa
     log_path = root / ".gms_mcp" / "live_reload.log"
     project_relative_path(".gms_mcp/live_reload.log", project_root=root, kind="live-reload log")
     _assert_plain_infrastructure(root, log_path)
-    log_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_state_directory(log_path.parent)
     descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(descriptor, "ab") as log:
         process = subprocess.Popen(
