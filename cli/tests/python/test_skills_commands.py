@@ -579,6 +579,7 @@ class TestSkillsSourceFiles(unittest.TestCase):
         self.assertEqual(failures, [], "\n".join(failures))
 
     @pytest.mark.wheel
+    @pytest.mark.timeout(600)  # builds a wheel and sdist when no prebuilt dist is given
     def test_fresh_wheel_runs_skill_and_claude_bundle_setup_outside_repo(self):
         """Prove public bundle assets are present and usable in the built wheel."""
         repository_root = self.skills_dir.parents[1]
