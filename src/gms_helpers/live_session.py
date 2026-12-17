@@ -163,7 +163,7 @@ def _write_run_meta(run_dir: Path, *, label: str, run_id: str | None, pid: int |
     """Persist run_id -> label metadata beside run.log so gm_run_log can resolve a run_id."""
     if not run_id:
         return
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_status.ensure_state_directory(run_dir)
     meta_path = run_dir / "run_meta.json"
     if meta_path.is_symlink():
         return
@@ -204,7 +204,7 @@ def _launch_game(runner: Path, staging: Path, game_file: Path, run_dir: Path, en
     }
     env.update(environment)
     env["GMS_MUTE"] = "1"
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_status.ensure_state_directory(run_dir)
     with snapshot_build.artifact_writer(run_dir / "runner_stderr.log") as stderr_log:
         process = subprocess.Popen(
             [
@@ -529,7 +529,7 @@ def screenshot(project_root: str | Path, name: str = "shot", timeout_seconds: fl
     shots_dir = session.run_dir / "shots"
     if shots_dir.is_symlink():
         raise LiveSessionError("The screenshot destination must not be a symlink.")
-    shots_dir.mkdir(parents=True, exist_ok=True)
+    run_status.ensure_state_directory(shots_dir)
     deadline = time.monotonic() + timeout_seconds
     # screen_save writes at the end of the frame; wait for a complete file.
     while source is not None and time.monotonic() < deadline:
@@ -648,7 +648,7 @@ def _archive_persisted(project_root: str | Path, persisted: Any) -> None:
         return
     save_dir, staging, log, work = _persisted_paths(project_root, persisted)
     run_dir = snapshot_build.runs_directory(project_root, persisted.runtime_label or "run")
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_status.ensure_state_directory(run_dir)
     _archive_run_log(
         run_dir,
         log,
@@ -704,7 +704,7 @@ def _cleanup(session: LiveSession) -> list[Path]:
         session.bridge.stop()
         shots: list[Path] = []
         try:
-            session.run_dir.mkdir(parents=True, exist_ok=True)
+            run_status.ensure_state_directory(session.run_dir)
             archived_log = _archive_run_log(
                 session.run_dir,
                 session.debug_log,

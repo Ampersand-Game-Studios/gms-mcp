@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -31,7 +30,9 @@ from .exceptions import ValidationError
 from .mac_runtime import project_identity
 from .project_config import global_setting, project_setting, project_live_reload_command_warnings
 from .path_safety import project_relative_path
+from .run_status import ensure_state_directory
 from .transactions import _assert_plain_infrastructure
+from .trusted_commands import which_without_cwd
 from .utils import _read_text_preserving_newlines, atomic_write_text
 
 
@@ -57,12 +58,14 @@ def _command(project_root: Path, action: str) -> list[str]:
             '["gms-fire", "start"]; shell command strings are not accepted.'
         )
     command = [part.replace("{project}", str(project_root)) for part in configured]
-    if shutil.which(command[0]) is None and not Path(command[0]).is_file():
+    # Run the tool found on PATH, never a file of that name in the project or current folder.
+    executable = which_without_cwd(command[0])
+    if executable is None:
         raise LiveReloadError(
             f"The live-reload tool '{command[0]}' is not installed or not on PATH. Install it, or correct "
             f"live_reload.{action} in ~/.gms-mcp/config.json."
         )
-    return command
+    return [executable, *command[1:]]
 
 
 def _read_status_file(project_root: Path) -> dict[str, Any] | None:
@@ -165,7 +168,7 @@ def _start_process(root: Path, command: list[str], *, startup_wait_seconds: floa
     log_path = root / ".gms_mcp" / "live_reload.log"
     project_relative_path(".gms_mcp/live_reload.log", project_root=root, kind="live-reload log")
     _assert_plain_infrastructure(root, log_path)
-    log_path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_state_directory(log_path.parent)
     descriptor = os.open(log_path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
     with os.fdopen(descriptor, "ab") as log:
         process = subprocess.Popen(

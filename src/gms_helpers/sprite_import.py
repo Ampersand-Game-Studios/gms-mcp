@@ -7,6 +7,7 @@ from typing import Literal, Tuple, List, Optional, TYPE_CHECKING
 from .utils import atomic_write_bytes, generate_uuid, ensure_directory, load_json_loose, save_pretty_json
 from .exceptions import ValidationError
 from .path_safety import assert_project_tree_contained, project_relative_path, validate_resource_name
+from .run_status import ensure_state_directory
 
 MAX_SPRITE_FRAMES = 4096
 
@@ -297,7 +298,7 @@ def import_frames_to_existing_sprite(
     import tempfile
 
     temporary_root = project_relative_path(".gms_mcp/tmp", project_root=project_root, kind="sprite temporary directory")
-    temporary_root.mkdir(parents=True, exist_ok=True)
+    ensure_state_directory(temporary_root)
     with tempfile.TemporaryDirectory(prefix="sprite-frames-", dir=temporary_root) as tmpdir:
         tmpdir = Path(tmpdir)
 

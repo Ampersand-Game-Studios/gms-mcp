@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import os
 import unittest
@@ -109,6 +110,42 @@ class MCPV2HTTPTransportTests(unittest.TestCase):
         self.assertIn("absolute URL path", stderr.getvalue())
 
 
+def test_http_token_never_reaches_child_environments(tmp_path, monkeypatch):
+    from gms_helpers import snapshot_build
+    from gms_mcp.server import direct, subprocess_runner
+
+    key = "GMS_MCP_HTTP_BEARER_TOKEN"
+    monkeypatch.setenv(key, HTTP_BEARER_TOKEN)
+    monkeypatch.setenv("GM_PROJECT_ROOT", str(tmp_path))
+    (tmp_path / "Game.yyp").write_text("{}", encoding="utf-8")
+    environments = {}
+
+    def start(**kwargs):
+        environments["startup"] = os.environ.copy()
+        return MagicMock()
+
+    with (
+        patch.object(gamemaker_mcp_server, "build_server", side_effect=start),
+        patch.object(gamemaker_mcp_server, "_record_mcp_event"),
+    ):
+        assert gamemaker_mcp_server.main(["--transport", "streamable-http"]) == 0
+
+    # Even a launch override copied before startup must not put the token back.
+    overrides = {key: HTTP_BEARER_TOKEN, "GMS_BRIDGE_PORT": "1234"}
+    with patch.object(subprocess_runner, "_run_subprocess_async") as cli:
+        asyncio.run(subprocess_runner._run_cli_async(["run", "compile"], str(tmp_path), extra_environment=overrides))
+        environments["cli"] = cli.call_args.kwargs["env"]
+    environments["worker"] = direct._worker_environment(None)
+    with patch.object(snapshot_build.subprocess, "Popen") as child, patch.object(snapshot_build, "_end_process_tree"):
+        snapshot_build.launch_mac_runner(tmp_path / "runner", tmp_path, tmp_path / "game", tmp_path, overrides)
+        environments["game"] = child.call_args.kwargs["env"]
+        child.return_value.wait.return_value = 0
+        snapshot_build._default_run_igor(["igor"], tmp_path / "igor.log", 10)
+        environments["igor"] = child.call_args.kwargs["env"]
+    assert [name for name, env in environments.items() if key in env] == []
+    assert environments["game"]["GMS_BRIDGE_PORT"] == environments["cli"]["GMS_BRIDGE_PORT"] == "1234"
+
+
 class MCPV2HTTPRebindingTests(unittest.IsolatedAsyncioTestCase):
     async def test_local_token_is_bound_to_the_configured_resource(self):
         from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend
@@ -151,11 +188,15 @@ class MCPV2HTTPRebindingTests(unittest.IsolatedAsyncioTestCase):
 class MCPV2HTTPAuthenticationAndBodyLimitTests(unittest.TestCase):
     def test_http_app_rejects_missing_credentials_and_oversized_bodies(self):
         fixture_project = Path(__file__).parents[1] / "fixtures" / "mcp-conformance"
-        with patch.dict(os.environ, {"GM_PROJECT_ROOT": str(fixture_project)}, clear=False):
-            app = gamemaker_mcp_server.build_server(
-                http_auth_value=HTTP_BEARER_TOKEN,
-                http_auth_issuer_url="http://127.0.0.1:8765/mcp",
-            ).streamable_http_app(
+        key = "GMS_MCP_HTTP_BEARER_TOKEN"
+        self.enterContext(patch.dict(os.environ, {"GM_PROJECT_ROOT": str(fixture_project), key: HTTP_BEARER_TOKEN}))
+        with (
+            patch("mcp.server.mcpserver.MCPServer.run", autospec=True) as run,
+            patch.object(gamemaker_mcp_server, "_record_mcp_event"),
+        ):
+            self.assertEqual(gamemaker_mcp_server.main(["--transport", "streamable-http", "--port", "8765"]), 0)
+            self.assertFalse(key in os.environ)
+            app = run.call_args.args[0].streamable_http_app(
                 streamable_http_path="/mcp",
                 stateless_http=True,
                 host="127.0.0.1",

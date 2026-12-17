@@ -58,6 +58,7 @@ def _collect_client_check_state(
     workspace_root: Path,
     server_name: str,
     config_path_override: str | None,
+    dry_run: bool = False,
 ) -> ConfigState:
     spec = resolve_client_spec(client)
     not_applicable_reason = _scope_not_applicable_reason(client=spec.key, scope=scope)
@@ -84,6 +85,7 @@ def _collect_client_check_state(
 
     target = spec.resolve_path(workspace_root=workspace_root, scope=scope, override=config_path_override)
     try:
+        target = _validate_config_destination(target, workspace_root if scope == "workspace" else None)
         if spec.key == "codex":
             entry, _ = _read_codex_server_entry(config_path=target, server_name=server_name)
             readiness = _validate_common_entry(
@@ -102,6 +104,18 @@ def _collect_client_check_state(
             )
 
         if spec.key == "openclaw" and scope == "global" and not config_path_override:
+            if dry_run:
+                return ConfigState(
+                    client=spec.key,
+                    scope=scope,
+                    server_name=server_name,
+                    path=str(target),
+                    exists=target.exists(),
+                    entry=None,
+                    readiness=ReadinessResult(
+                        False, ["OpenClaw readiness check skipped during dry run."], not_applicable=True
+                    ),
+                )
             entry = _read_openclaw_server_entry(server_name=server_name)
             return ConfigState(
                 client=spec.key,
@@ -150,7 +164,7 @@ def _collect_client_check_state(
             env_required=True,
             not_applicable_reason=not_applicable_reason,
         )
-    except (RuntimeError, ValueError) as exc:
+    except (RuntimeError, ValueError, OSError) as exc:
         return ConfigState(
             client=spec.key,
             scope=scope,
@@ -223,7 +237,7 @@ def _setup_client(
 
     target = spec.resolve_path(workspace_root=workspace_root, scope=scope, override=config_path_override)
     try:
-        _validate_config_destination(target, workspace_root if scope == "workspace" else None)
+        target = _validate_config_destination(target, workspace_root if scope == "workspace" else None)
     except ValueError as exc:
         print(f"[ERROR] {exc}")
         return 2
@@ -538,6 +552,7 @@ def _run_canonical_flow(
             workspace_root=workspace_root,
             server_name=server_name,
             config_path_override=config_path_override,
+            dry_run=dry_run,
         )
         return _print_standard_check(state)
 
@@ -548,6 +563,7 @@ def _run_canonical_flow(
             workspace_root=workspace_root,
             server_name=server_name,
             config_path_override=config_path_override,
+            dry_run=dry_run,
         )
         return _print_standard_check_json(state)
 
@@ -585,6 +601,7 @@ def _run_canonical_flow(
         workspace_root=workspace_root,
         server_name=server_name,
         config_path_override=config_path_override,
+        dry_run=dry_run,
     )
     _print_standard_check(state)
     summary_code = _print_standard_app_setup_summary(state)
