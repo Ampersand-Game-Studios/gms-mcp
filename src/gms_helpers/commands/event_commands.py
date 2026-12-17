@@ -54,6 +54,19 @@ def handle_event_remove(args):
         if project_root is not None
         else remove_event(args.object, args.event, keep_file)
     )
+    if not success:
+        message = (
+            f"Event '{args.event}' is not on {args.object}, so nothing was removed. "
+            f"gm_event_list (gms event list {args.object}) shows its events."
+        )
+        print(f"[ERROR] {message}")
+        return OperationResult.fail(
+            message,
+            code="event_not_found",
+            error_type="event_error",
+            details={"operation": "Event remove", "object": args.object, "event": args.event},
+            data={"object": args.object, "event": args.event},
+        )
     return _event_result(
         success,
         "Event remove",

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -14,6 +15,9 @@ from ..exceptions import LicenseNotFoundError, RuntimeNotFoundError
 from ..runner_process import stop_igor_process
 from .security import private_directory
 from .targets import _to_igor_platform, ensure_igor_supported_runtime_type, normalize_platform_target
+
+# A count of zero ("0 errors", "Errors: 0") mentions errors without reporting one.
+_NO_ERRORS_LINE = re.compile(r"\b0\s+errors?\b|\berrors?\s*:\s*0\b", re.IGNORECASE)
 
 
 class RunnerIgorMixin:
@@ -193,8 +197,12 @@ class RunnerIgorMixin:
             return 1800.0
 
     def _system_temp_root(self) -> Path:
-        """Return the private per-user base used for Igor build folders."""
-        return private_directory(private_directory(Path.home() / ".gms-mcp") / "build")
+        """Return the private per-user base used for Igor build folders.
+
+        ``~/.gms-mcp`` itself is shared with telemetry, locks and caches that create it with a
+        normal ``mkdir``; check it as an ancestor and enforce the private DACL/mode on ``build``.
+        """
+        return private_directory(Path.home() / ".gms-mcp" / "build")
 
     def _igor_output_dir(self) -> Path:
         """Return this project's package/export folder, keyed by the .yyp path like the Igor work root.
@@ -339,19 +347,50 @@ class RunnerIgorMixin:
         lowered_lines = [line.lower() for line in output_lines]
         return any(any(marker in line for marker in markers) for line in lowered_lines)
 
+    @staticmethod
+    def _igor_error_summary(output_lines: List[str], limit: int = 3) -> str:
+        """Quote Igor's last error lines, so a failure message names its cause without the whole log."""
+        errors = [
+            line.strip()[:300]
+            for line in output_lines
+            if ("error" in line.lower() or "exception" in line.lower()) and not _NO_ERRORS_LINE.search(line)
+        ]
+        if not errors:
+            return ""
+        return " Igor reported: " + " | ".join(errors[-limit:])
+
+    @staticmethod
+    def _runtime_accepts_windows_compile(runtime_path: Optional[Path]) -> bool:
+        """Igor before runtime 2026 aborts on ``Windows Compile`` with TargetParameterCountException."""
+        if runtime_path is None:
+            return False
+        version = runtime_path.name.removeprefix("runtime-")
+        major = version.split(".", 1)[0]
+        return major.isdigit() and int(major) >= 2026
+
     def _build_stage_failure_message(self, stage_label: str, returncode: int, output_lines: List[str]) -> str:
         """Build a stage-aware failure summary instead of a generic compile error."""
         if self._is_retryable_igor_failure(returncode, output_lines):
             return "GameMaker runtime aborted with System.AccessViolationException before compilation completed."
         if self._igor_rejected_command(output_lines):
             return "GameMaker rejected the requested Igor command."
+        if stage_label == "compile":
+            reported = self._igor_error_summary(output_lines)
+            return f"Compile failed with exit code {returncode}.{reported}"
         if stage_label == "package/export":
             if self._is_macos_signing_failure(output_lines):
                 return (
                     "Package/export step failed during macOS signing or certificate selection. "
                     "Igor reached packaging; this is not a source compile failure."
                 )
-            return f"Package/export step failed with exit code {returncode}."
+            reported = self._igor_error_summary(output_lines)
+            if self._compile_stage_succeeded(output_lines):
+                # Without this an agent reads "failed" as a code error and edits GML that already compiles.
+                return (
+                    f"The game code compiled, but the package/export step after it failed with exit code "
+                    f"{returncode}, so there is no new build. This is not an error in the game's code.{reported}"
+                )
+            return f"Package/export step failed with exit code {returncode}.{reported}"
         if stage_label == "local compile validation":
             return f"Local compile validation failed with exit code {returncode}."
         if stage_label == "local run":
@@ -441,7 +480,12 @@ class RunnerIgorMixin:
                     if work is not None:
                         shutil.rmtree(work, ignore_errors=True)
 
-            stage_label = "package/export"
+            use_windows_compile = False
+            if platform_target == "Windows" and runtime_type == "VM":
+                self.find_gamemaker_runtime()
+                use_windows_compile = self._runtime_accepts_windows_compile(self.runtime_path)
+
+            stage_label = "compile" if use_windows_compile else "package/export"
             self._clear_last_result(stage_label)
             project_name = self.find_project_file().stem
             ide_temp_dir = self._igor_output_dir()
@@ -455,9 +499,15 @@ class RunnerIgorMixin:
                 self._verified_html5_artifacts(html5_output_dir) if platform_target == "HTML5" else {}
             )
 
-            compile_action = "Package" if platform_target in {"Android", "Linux"} else "PackageZip"
+            compile_action = (
+                "Compile"
+                if use_windows_compile
+                else "Package"
+                if platform_target in {"Android", "Linux"}
+                else "PackageZip"
+            )
             output_args = [f"/of={ide_temp_dir / project_name}"]
-            if platform_target == "Windows":
+            if platform_target == "Windows" and not use_windows_compile:
                 output_args.append(f"--tf={ide_temp_dir / (project_name + '.zip')}")
             if platform_target == "HTML5":
                 compile_action = "folder"

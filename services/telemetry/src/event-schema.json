@@ -44,7 +44,8 @@
     "system_exit",
     "runtime",
     "unexpected",
-    "project_access"
+    "project_access",
+    "compile_error"
   ],
   "duration_buckets": [
     "lt_100",

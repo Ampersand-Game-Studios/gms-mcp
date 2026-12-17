@@ -410,7 +410,18 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
     @mcp.tool()
     async def gm_create_folder(
         name: str,
-        path: str,
+        path: Annotated[
+            str,
+            Field(
+                description=(
+                    'The folder\'s own path, such as "folders/UI/Menus.yy". Optional: without it the folder '
+                    "goes in parent_path, or at the top level."
+                )
+            ),
+        ] = "",
+        parent_path: Annotated[
+            str, Field(description='An existing folder to create it in, such as "folders/UI.yy".')
+        ] = "",
         resolution: CreateFolderResolution = None,
         skip_maintenance: bool = True,
         no_auto_fix: bool = False,
@@ -422,19 +433,23 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         quiet: bool = False,
         ctx: Context | None = None,
     ) -> Dict[str, Any]:
-        """Create a GameMaker folder asset (`folders/My Folder.yy`)."""
-        requested_name = name
-        name = resolved_asset_name(name, resolution)
+        """Create a GameMaker asset-browser folder (`folders/My Folder.yy`), and any enclosing folders it needs.
+
+        A name with slashes ("UI/Menus") nests the folder. Use the returned path as parent_path when
+        creating assets inside it.
+        """
+        from gms_helpers.asset_types.project import folder_request
+
+        requested_name, path = folder_request(name, path, parent_path)
+        name = resolved_asset_name(requested_name, resolution)
         if not name:
             return {
                 "ok": False,
                 "cancelled": resolution is not None and resolution.action == "cancel",
                 "message": "A replacement name is required; existing assets are never overwritten.",
             }
-        normalized_path = path.replace("\\", "/")
-        requested_suffix = f"/{requested_name}.yy"
-        if name != requested_name and normalized_path.casefold().endswith(requested_suffix.casefold()):
-            path = f"{normalized_path[: -len(requested_suffix)]}/{name}.yy"
+        if name != requested_name:
+            path = f"{path.rsplit('/', 1)[0]}/{name}.yy"
         repo_root = _resolve_repo_root(project_root)
         _ensure_cli_on_sys_path(repo_root)
         from gms_helpers.commands.asset_commands import handle_asset_create

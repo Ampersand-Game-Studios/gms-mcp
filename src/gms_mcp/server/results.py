@@ -5,7 +5,7 @@ import contextvars
 import datetime as dt
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, is_dataclass
 from enum import Enum
 from pathlib import Path, PurePosixPath, PureWindowsPath
@@ -220,6 +220,7 @@ def mcp_tool_result(
     project_root: str | Path | None,
     expose_host_diagnostics: bool = False,
     total_seconds: float | None = None,
+    update_hint_provider: Callable[[bool], dict[str, Any] | None] | None = None,
 ) -> Any:
     """Return a native v2 tool result with structured, sanitized failure data.
 
@@ -270,6 +271,10 @@ def mcp_tool_result(
         else:
             error_code = "tool_failed"
         public_value = {**public_value, "error_code": error_code}
+    if update_hint_provider is not None and isinstance(public_value, dict) and "update_available" not in public_value:
+        update_hint = update_hint_provider(is_error)
+        if update_hint:
+            public_value = {**public_value, "update_available": update_hint}
     return CallToolResult(
         content=[
             TextContent(
