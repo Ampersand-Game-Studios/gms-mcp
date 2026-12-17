@@ -433,7 +433,9 @@ class TestRunSessionManagerProcessChecks(unittest.TestCase):
                 sys.executable,
                 "-c",
                 "import subprocess, sys, time\n"
-                "sleeper = [sys.executable, '-c', 'import time; time.sleep(60)']\n"
+                # /bin/sleep, not Python: macOS framework Pythons re-exec themselves, which
+                # changes the process name the session recorded and so its ownership.
+                "sleeper = ['/bin/sleep', '60']\n"
                 "bystander = subprocess.Popen(sleeper)\n"
                 "run = subprocess.Popen(sleeper)\n"
                 "print(bystander.pid, run.pid, flush=True)\n"
