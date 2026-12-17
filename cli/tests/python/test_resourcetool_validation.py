@@ -176,6 +176,57 @@ class TestResourceToolValidation(unittest.TestCase):
 
         self.assertIsNone(command)
 
+    def test_sandbox_wrapper_generates_darwin_profile_and_linux_bwrap_argv(self) -> None:
+        temp_root = Path(self.temp_dir.name) / "sandbox-tmp"
+        temp_root.mkdir()
+        inner_cmd = [str(self.executable), "resourcetool", "eval", "resource list", str(temp_root / "project/Game.yyp")]
+
+        with (
+            patch("gms_mcp.resourcetool_validation.platform.system", return_value="Darwin"),
+            patch.object(Path, "is_file", return_value=True),
+        ):
+            darwin_cmd = _sandboxed_command(inner_cmd, source=self.project, temporary_root=temp_root)
+
+        self.assertIsNotNone(darwin_cmd)
+        assert darwin_cmd is not None
+        profile_path = temp_root / "resourcetool.sb"
+        self.assertEqual(darwin_cmd, ["/usr/bin/sandbox-exec", "-f", str(profile_path), *inner_cmd])
+        profile_text = profile_path.read_text(encoding="utf-8")
+        self.assertIn("(deny network*)", profile_text)
+        self.assertIn(f'(deny file-read* (subpath "{self.project}"))', profile_text)
+        self.assertIn(f'(deny file-write* (require-not (subpath "{temp_root}")))', profile_text)
+
+        with (
+            patch("gms_mcp.resourcetool_validation.platform.system", return_value="Linux"),
+            patch("gms_mcp.resourcetool_validation.shutil.which", return_value="/usr/bin/bwrap"),
+        ):
+            linux_cmd = _sandboxed_command(inner_cmd, source=self.project, temporary_root=temp_root)
+
+        self.assertEqual(
+            linux_cmd,
+            [
+                "/usr/bin/bwrap",
+                "--die-with-parent",
+                "--unshare-all",
+                "--new-session",
+                "--ro-bind",
+                "/",
+                "/",
+                "--dev",
+                "/dev",
+                "--proc",
+                "/proc",
+                "--tmpfs",
+                str(self.project),
+                "--bind",
+                str(temp_root),
+                str(temp_root),
+                "--chdir",
+                str(temp_root / "project"),
+                *inner_cmd,
+            ],
+        )
+
     def test_detects_copy_rewrite(self) -> None:
         def rewrite_copy(command, **_kwargs):
             Path(command[-1]).with_name("script.gml").write_text("rewritten", encoding="utf-8")

@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import json
+import re
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
+from scripts.setup_gamemaker_ci import APPROVED_RUNTIME_FEEDS, HOST_CONFIGS, _run_private
 from scripts.verify_release_certification import REQUIRED_CERTIFICATIONS, _runtime_version_matches, verify_reports
 
 
@@ -223,18 +227,34 @@ class TestReleaseCertification(unittest.TestCase):
         self.assertNotIn("pip install", ci)
 
     def test_gamemaker_ci_setup_is_pinned_and_suppresses_private_vendor_output(self):
-        setup = (REPO_ROOT / "scripts" / "setup_gamemaker_ci.py").read_text(encoding="utf-8")
+        self.assertEqual(
+            set(HOST_CONFIGS.keys()),
+            {("Darwin", "arm64"), ("Windows", "x64"), ("Linux", "x64")},
+        )
+        seen_hashes: set[str] = set()
+        for host in HOST_CONFIGS.values():
+            self.assertRegex(host.bootstrap_url, r"^https://gms\.yoyogames\.com/igor_[a-z0-9-]+\.zip$")
+            self.assertRegex(host.bootstrap_sha256, r"^[0-9a-f]{64}$")
+            seen_hashes.add(host.bootstrap_sha256)
+        self.assertEqual(len(seen_hashes), len(HOST_CONFIGS))
 
-        self.assertIn("https://gms.yoyogames.com/igor_osx-arm64.zip", setup)
-        self.assertIn("https://gms.yoyogames.com/igor_win-x64.zip", setup)
-        self.assertIn("https://gms.yoyogames.com/igor_linux-x64.zip", setup)
-        self.assertIn("850260ede5f591000533d760a2c0379bd753e5a6ebb0db30e1003c7957ca1599", setup)
-        self.assertIn("2036f66ac7c3a5d195434a4be528d6d9b62bffd89a65bd664c174168749bc561", setup)
-        self.assertIn("ffebba4bfc90de0a6fe23f9767179bdd4336d10358555a7e3e649d6aeb91ddc0", setup)
-        self.assertIn("2024.14.4.268", setup)
-        self.assertIn("2026.1.1.30", setup)
-        self.assertIn("stdout=subprocess.DEVNULL", setup)
-        self.assertIn("stderr=subprocess.DEVNULL", setup)
+        self.assertTrue(APPROVED_RUNTIME_FEEDS)
+        for runtime_version, feed_url in APPROVED_RUNTIME_FEEDS.items():
+            self.assertRegex(runtime_version, r"^\d{4}\.\d+\.\d+\.\d+$")
+            self.assertRegex(feed_url, r"^https://gms\.yoyogames\.com/.+\.rss$")
+
+        ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        ci_runtimes = set(re.findall(r"expected_runtime:\s*([0-9.]+)", ci_text))
+        self.assertEqual(ci_runtimes, set(APPROVED_RUNTIME_FEEDS.keys()))
+
+        with patch("scripts.setup_gamemaker_ci.subprocess.run") as run_mock:
+            run_mock.return_value = subprocess.CompletedProcess(args=["igor"], returncode=0)
+            _run_private(["igor"], cwd=REPO_ROOT, timeout=30, failure="failed")
+        self.assertEqual(run_mock.call_args.kwargs["stdin"], subprocess.DEVNULL)
+        self.assertEqual(run_mock.call_args.kwargs["stdout"], subprocess.DEVNULL)
+        self.assertEqual(run_mock.call_args.kwargs["stderr"], subprocess.DEVNULL)
+
+        setup = (REPO_ROOT / "scripts" / "setup_gamemaker_ci.py").read_text(encoding="utf-8")
         self.assertIn('os.environ.pop("GAMEMAKER_ACCESS_KEY", None)', setup)
         self.assertIn("license_file.chmod(0o600)", setup)
         self.assertNotIn("set -x", setup)

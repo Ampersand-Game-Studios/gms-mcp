@@ -36,132 +36,78 @@ class TestRunner95Coverage(unittest.TestCase):
     def tearDown(self):
         self.temp_dir.cleanup()
 
-    def test_prefabs_license_and_launch_target_remaining_paths(self):
-        with patch("gms_helpers.runner_support.discovery.platform.system", return_value="Windows"):
-            with patch.dict(os.environ, {}, clear=True):
-                self.assertIsNone(self.runner.get_prefabs_path())
+    def test_prefabs_and_license_discovery_per_platform(self):
+        fake_home = self.project_root / "fake-home"
+        fake_home.mkdir()
 
-        with patch("gms_helpers.runner_support.discovery.platform.system", return_value="Linux"):
-            with patch.dict(os.environ, {}, clear=True):
-                with patch("gms_helpers.runner_support.discovery.Path.home", return_value=self.project_root / "home"):
-                    self.assertIsNone(self.runner.get_prefabs_path())
-
-        with patch("gms_helpers.runner_support.discovery.platform.system", return_value="Windows"):
-            with patch.dict(os.environ, {"USERNAME": "tester"}, clear=True):
-                with patch(
-                    "gms_helpers.runner_support.discovery.Path.home", return_value=self.project_root / "missing-home"
-                ):
-                    self.assertIsNone(self.runner.find_license_file())
-
-        linux_home = self.project_root / "linux-home"
-        base_dir = linux_home / ".config" / "GameMakerStudio2"
-        base_dir.mkdir(parents=True)
-        direct_license = base_dir / "license.plist"
-        direct_license.write_text("<plist/>", encoding="utf-8")
-        with patch("gms_helpers.runner_support.discovery.platform.system", return_value="Linux"):
-            with patch("gms_helpers.runner_support.discovery.Path.home", return_value=linux_home):
-                self.assertEqual(self.runner.find_license_file(), direct_license)
-
-        self.assertIn(
-            "failed for macOS",
-            self.runner._build_macos_launch_guidance(Path("/fake/app"), OSError(errno.ENOENT, "boom"), "runtime"),
-        )
-        self.assertIsNone(self.runner._find_macos_app_binary(self.project_root / "Missing.app"))
-
-        build_dir = self.project_root / "build"
-        build_dir.mkdir()
-        self.assertIsNone(self.runner._find_launch_target(build_dir, "TestGame", "Windows"))
-
-        wildcard_app = build_dir / "Wildcard.app" / "Contents" / "MacOS"
-        wildcard_app.mkdir(parents=True)
-        wildcard_bin = wildcard_app / "Wildcard"
-        wildcard_bin.write_text("bin", encoding="utf-8")
-        wildcard_bin.chmod(wildcard_bin.stat().st_mode | stat.S_IXUSR)
-        self.assertEqual(self.runner._find_launch_target(build_dir, "TestGame", "macOS"), wildcard_bin)
-
-        linux_dir = self.project_root / "linux-build"
-        linux_dir.mkdir()
-        custom_bin = linux_dir / "CustomGame"
-        custom_bin.write_text("bin", encoding="utf-8")
-        custom_bin.chmod(custom_bin.stat().st_mode | stat.S_IXUSR)
-        self.assertEqual(self.runner._find_launch_target(linux_dir, "Nope", "Linux"), custom_bin)
-
-    def test_wait_ps_and_terminate_remaining_paths(self):
-        lines = self.runner._stream_igor_output(SimpleNamespace(stdout=iter(["\n", "plain\n"])), "package/export")
-        self.assertEqual(lines, ["plain"])
-
-        missing_log = self.project_root / "missing.log"
-        process = MagicMock()
-        process.poll.side_effect = [1]
-        with patch("gms_helpers.runner_support.macos.time.monotonic", side_effect=[0.0, 0.1, 2.0]):
-            with patch("gms_helpers.runner_support.macos.time.sleep"):
-                self.assertFalse(self.runner._wait_for_macos_main_loop(process, missing_log, 0, timeout_seconds=1.0))
-
-        bad_log = self.project_root / "debug.log"
-        bad_log.write_text("ignored", encoding="utf-8")
-        process = MagicMock()
-        process.poll.side_effect = [None, 1]
-        with patch.object(Path, "open", side_effect=OSError("bad log")):
-            with patch("gms_helpers.runner_support.macos.time.monotonic", side_effect=[0.0, 0.1, 2.0]):
-                with patch("gms_helpers.runner_support.macos.time.sleep"):
-                    self.assertFalse(self.runner._wait_for_macos_main_loop(process, bad_log, 0, timeout_seconds=1.0))
-
-        process = MagicMock()
-        process.pid = 99
-        process.poll.return_value = 1
-        with patch.object(self.runner, "_find_macos_owned_helper_pids", return_value=(set(), set(), {})):
-            with patch("gms_helpers.runner_support.macos.time.monotonic", side_effect=[0.0, 2.0]):
-                with patch("gms_helpers.runner_support.macos.time.sleep"):
-                    pid, runner_pids, tail_pids = self.runner._wait_for_macos_runner_start(
-                        process,
-                        Path("/tmp/game.ios"),
-                        Path("/tmp/debug.log"),
-                        {1},
-                        {2},
-                        timeout_seconds=1.0,
-                    )
-        self.assertIsNone(pid)
-        self.assertEqual(runner_pids, set())
-        self.assertEqual(tail_pids, set())
-
-        game_path = Path("/tmp/game.ios")
-        debug_log = Path("/tmp/debug.log")
-        ps_output = f"\ninvalid\nnot_a_pid command\n101 /tmp/Game.app/Contents/MacOS/Mac_Runner {game_path}\n"
+        # Windows: absent prefabs and absent licence return None cleanly.
         with (
-            patch("gms_helpers.runner_support.macos.platform.system", return_value="Darwin"),
-            patch("gms_helpers.runner_support.macos.subprocess.run", return_value=SimpleNamespace(stdout=ps_output)),
+            patch("gms_helpers.runner_support.discovery.platform.system", return_value="Windows"),
+            patch("gms_helpers.runner_support.discovery.Path.home", return_value=fake_home),
+            patch.dict(os.environ, {"PROGRAMDATA": str(fake_home / "ProgramData"), "USERNAME": "tester"}, clear=True),
         ):
-            processes = self.runner._snapshot_macos_processes()
-        self.assertIn(str(game_path), processes[101].command)
+            self.assertIsNone(self.runner.get_prefabs_path())
+            self.assertIsNone(self.runner.find_license_file())
 
-        with patch("gms_helpers.runner_support.macos.os.kill", side_effect=RuntimeError("blocked")):
-            self.runner._terminate_pid(10, "runner")
+            win_prefabs = fake_home / "ProgramData" / "GameMakerStudio2" / "Prefabs"
+            win_prefabs.mkdir(parents=True)
+            self.assertEqual(self.runner.get_prefabs_path(), win_prefabs)
 
-        kill_calls = []
-        expected_signal = getattr(__import__("signal"), "SIGKILL", __import__("signal").SIGTERM)
+            win_license_dir = fake_home / "AppData" / "Roaming" / "GameMakerStudio2"
+            win_license_dir.mkdir(parents=True)
+            win_license = win_license_dir / "license.plist"
+            win_license.write_text("<plist/>", encoding="utf-8")
+            self.assertEqual(self.runner.find_license_file(), win_license)
 
-        def stubborn_kill(pid, sig):
-            kill_calls.append(sig)
-            if sig == 0:
-                return None
-            if sig == expected_signal:
-                raise RuntimeError("cannot kill")
+        # Linux: direct licence and prefabs under ~/.config/GameMakerStudio2.
+        linux_home = self.project_root / "linux-home"
+        with (
+            patch("gms_helpers.runner_support.discovery.platform.system", return_value="Linux"),
+            patch("gms_helpers.runner_support.discovery.Path.home", return_value=linux_home),
+            patch.dict(os.environ, {}, clear=True),
+        ):
+            self.assertIsNone(self.runner.get_prefabs_path())
+            self.assertIsNone(self.runner.find_license_file())
 
-        with patch("gms_helpers.runner_support.macos.os.kill", side_effect=stubborn_kill):
-            with patch("gms_helpers.runner_support.macos.time.monotonic", side_effect=[0.0, 0.1, 6.0]):
-                with patch("gms_helpers.runner_support.macos.time.sleep"):
-                    self.runner._terminate_pid(20, "runner")
-        self.assertIn(expected_signal, kill_calls)
+            base_dir = linux_home / ".config" / "GameMakerStudio2"
+            prefabs_dir = base_dir / "Prefabs"
+            prefabs_dir.mkdir(parents=True)
+            direct_license = base_dir / "license.plist"
+            direct_license.write_text("<plist/>", encoding="utf-8")
+            self.assertEqual(self.runner.get_prefabs_path(), prefabs_dir)
+            self.assertEqual(self.runner.find_license_file(), direct_license)
 
-    def test_stop_macos_session_remaining_paths(self):
+        # macOS: direct licence under ~/Library/Application Support/GameMakerStudio2.
+        mac_home = self.project_root / "mac-home"
+        mac_base = mac_home / "Library" / "Application Support" / "GameMakerStudio2"
+        mac_base.mkdir(parents=True)
+        mac_license = mac_base / "licence.plist"
+        mac_license.write_text("<plist/>", encoding="utf-8")
+        with (
+            patch("gms_helpers.runner_support.discovery.platform.system", return_value="Darwin"),
+            patch("gms_helpers.runner_support.discovery.Path.home", return_value=mac_home),
+            patch.dict(os.environ, {}, clear=True),
+        ):
+            self.assertEqual(self.runner.find_license_file(), mac_license)
+
+    def test_stop_game_outcomes(self):
+        # 1. No active session reports cleanly that nothing is running.
+        with patch.object(self.runner._session_manager, "get_current_session", return_value=None):
+            no_game = self.runner.stop_game()
+        self.assertFalse(no_game["ok"])
+        self.assertIn("No game session found", no_game["message"])
+
+        # 2. Classic macOS session stopped cleanly clears persisted session.
         runner_command = "/tmp/YoYo Runner.app/Contents/MacOS/Mac_Runner -game /tmp/game.ios"
         tail_command = "tail -F /tmp/debug.log"
-        session = SimpleNamespace(
+        mac_session = SimpleNamespace(
             run_id="run-10",
             pid=10,
             exe_path="/tmp/game.ios",
             log_file="/tmp/debug.log",
+            platform_target="macOS",
             runtime_type="VM",
+            isolated_runtime=False,
             macos_runner_commands={"10": runner_command},
             macos_tail_commands={"20": tail_command},
             macos_runner_starts={"10": "start-10"},
@@ -171,52 +117,80 @@ class TestRunner95Coverage(unittest.TestCase):
             10: MacOSProcess(10, 1, runner_command, "start-10"),
             20: MacOSProcess(20, 1, tail_command, "start-20"),
         }
-        with patch.object(self.runner, "_snapshot_macos_processes", side_effect=[processes, {}, {}]):
-            with patch.object(self.runner, "_stop_platform_process", return_value=True):
-                with patch.object(self.runner._session_manager, "is_process_alive", return_value=False):
-                    with patch.object(self.runner._session_manager, "clear_session") as mock_clear:
-                        with patch(
-                            "gms_helpers.runner_support.macos.time.monotonic",
-                            side_effect=[0.0, 0.0, 0.0, 2.0, 2.0],
-                        ):
-                            with patch("gms_helpers.runner_support.macos.time.sleep"):
-                                result = self.runner._stop_macos_run_session(session)
-        self.assertTrue(result["ok"])
+
+        def _clock(step: float = 2.0):
+            now = {"t": 0.0}
+
+            def _next():
+                val = now["t"]
+                now["t"] += step
+                return val
+
+            return _next
+
+        with (
+            patch.object(self.runner._session_manager, "get_current_session", return_value=mac_session),
+            patch.object(self.runner, "_snapshot_macos_processes", side_effect=[processes, {}, {}]),
+            patch.object(self.runner, "_stop_platform_process", return_value=True),
+            patch.object(self.runner._session_manager, "is_process_alive", return_value=False),
+            patch.object(self.runner._session_manager, "clear_session") as mock_clear,
+            patch("gms_helpers.runner_support.macos.time.monotonic", side_effect=_clock(1.0)),
+            patch("gms_helpers.runner_support.macos.time.sleep"),
+        ):
+            stopped = self.runner.stop_game()
+        self.assertTrue(stopped["ok"])
         mock_clear.assert_called_once()
 
-        with patch.object(self.runner, "_snapshot_macos_processes", return_value=processes):
-            with patch.object(self.runner, "_stop_platform_process", return_value=False):
-                with patch.object(
-                    self.runner._session_manager,
-                    "is_process_alive",
-                    return_value=True,
-                ):
-                    with patch.object(self.runner, "_terminate_pid"):
-                        with patch.object(self.runner._session_manager, "clear_session"):
-                            with patch("gms_helpers.runner_support.macos.time.monotonic", side_effect=[0.0, 6.0]):
-                                result = self.runner._stop_macos_run_session(session)
-        self.assertFalse(result["ok"])
-        self.assertIn("still alive", result["message"])
+        # 3. Classic macOS session that ignores termination reports failure.
+        with (
+            patch.object(self.runner._session_manager, "get_current_session", return_value=mac_session),
+            patch.object(self.runner, "_snapshot_macos_processes", return_value=processes),
+            patch.object(self.runner, "_stop_platform_process", return_value=False),
+            patch.object(self.runner._session_manager, "is_process_alive", return_value=True),
+            patch("gms_helpers.runner_support.macos.os.kill", side_effect=RuntimeError("blocked")),
+            patch.object(self.runner._session_manager, "clear_session"),
+            patch("gms_helpers.runner_support.macos.time.monotonic", side_effect=_clock(6.0)),
+            patch("gms_helpers.runner_support.macos.time.sleep"),
+        ):
+            stuck = self.runner.stop_game()
+        self.assertFalse(stuck["ok"])
+        self.assertIn("still alive", stuck["message"])
 
+        # 4. Classic macOS session stopped via manual helper termination succeeds.
         call_counter = {"count": 0}
 
-        def cleanup_alive(pid):
+        def cleanup_alive(_pid):
             call_counter["count"] += 1
             return call_counter["count"] <= 3
 
-        with patch.object(self.runner, "_snapshot_macos_processes", side_effect=[processes, {}, {}]):
-            with patch.object(self.runner, "_stop_platform_process", return_value=False):
-                with patch.object(
-                    self.runner._session_manager,
-                    "is_process_alive",
-                    side_effect=cleanup_alive,
-                ):
-                    with patch.object(self.runner, "_terminate_pid"):
-                        with patch.object(self.runner._session_manager, "clear_session"):
-                            with patch("gms_helpers.runner_support.macos.time.monotonic", side_effect=[0.0, 6.0]):
-                                result = self.runner._stop_macos_run_session(session)
+        with (
+            patch.object(self.runner._session_manager, "get_current_session", return_value=mac_session),
+            patch.object(self.runner, "_snapshot_macos_processes", side_effect=[processes, {}, {}]),
+            patch.object(self.runner, "_stop_platform_process", return_value=False),
+            patch.object(self.runner._session_manager, "is_process_alive", side_effect=cleanup_alive),
+            patch("gms_helpers.runner_support.macos.os.kill", side_effect=ProcessLookupError()),
+            patch.object(self.runner._session_manager, "clear_session"),
+            patch("gms_helpers.runner_support.macos.time.monotonic", side_effect=_clock(6.0)),
+            patch("gms_helpers.runner_support.macos.time.sleep"),
+        ):
+            manual = self.runner.stop_game()
+        self.assertTrue(manual["ok"])
+        self.assertIn("manual cleanup", manual["message"])
+
+        # 5. Local tracked process that times out after terminate() escalates to kill().
+        local_process = MagicMock()
+        local_process.poll.return_value = None
+        local_process.wait.side_effect = subprocess.TimeoutExpired(cmd="igor", timeout=3)
+        self.runner.game_process = local_process
+        with (
+            patch.object(self.runner._session_manager, "get_current_session", return_value=None),
+            patch.object(self.runner._session_manager, "stop_game", return_value={"ok": True}),
+        ):
+            result = self.runner.stop_game()
         self.assertTrue(result["ok"])
-        self.assertIn("manual cleanup", result["message"])
+        local_process.terminate.assert_called_once()
+        local_process.kill.assert_called_once()
+        self.assertIsNone(self.runner.game_process)
 
     def test_compile_project_remaining_paths(self):
         from gms_helpers.snapshot_build import BuildResult

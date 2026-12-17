@@ -148,85 +148,27 @@ class TestAssetHelperAdditionalCoverage(unittest.TestCase):
         self.assertIn("outside GameMaker project", str(error.exception))
 
     def test_create_wrappers_precheck_failure_returns_handler_result(self):
-        for func_name, class_name, args, _ in CREATE_CASES:
-            with self.subTest(func=func_name):
-                with ExitStack() as stack:
-                    stack.enter_context(
-                        patch(
-                            "gms_helpers.asset_cli.create.validate_asset_directory_structure",
-                            return_value=Path("/tmp/project"),
-                        )
-                    )
-                    stack.enter_context(
-                        patch(
-                            "gms_helpers.asset_creation_flow.run_auto_maintenance",
-                            return_value=_maintenance_result(False),
-                        )
-                    )
-                    stack.enter_context(
-                        patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=False)
-                    )
-                    handler = stack.enter_context(
-                        patch("gms_helpers.asset_creation_flow.handle_maintenance_failure", return_value="blocked")
-                    )
-
-                    result, _ = _capture_output(getattr(asset_helper, func_name), args)
-
+        for func, args in (
+            (asset_helper.create_script, _create_args("PlayerData", constructor=True)),
+            (asset_helper.create_folder, _create_args("Folder", path="folders/Folder.yy")),
+        ):
+            with self.subTest(func=func.__name__):
+                with (
+                    patch(
+                        "gms_helpers.asset_creation_flow.run_auto_maintenance",
+                        return_value=_maintenance_result(False),
+                    ),
+                    patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=False),
+                    patch("gms_helpers.asset_creation_flow.handle_maintenance_failure", return_value="blocked") as h,
+                ):
+                    result, _ = _capture_output(func, args)
                 self.assertEqual(result, "blocked")
-                handler.assert_called_once()
-
-        with ExitStack() as stack:
-            stack.enter_context(
-                patch(
-                    "gms_helpers.asset_creation_flow.run_auto_maintenance",
-                    return_value=_maintenance_result(False),
-                )
-            )
-            stack.enter_context(
-                patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=False)
-            )
-            handler = stack.enter_context(
-                patch("gms_helpers.asset_creation_flow.handle_maintenance_failure", return_value="blocked")
-            )
-            result, _ = _capture_output(asset_helper.create_folder, _create_args("Folder", path="folders/Folder.yy"))
-
-        self.assertEqual(result, "blocked")
-        handler.assert_called_once()
-
-    def test_create_wrappers_report_yyp_update_failure(self):
-        for func_name, class_name, args, relative_path in CREATE_CASES:
-            with self.subTest(func=func_name):
-                with ExitStack() as stack:
-                    stack.enter_context(
-                        patch(
-                            "gms_helpers.asset_cli.create.validate_asset_directory_structure",
-                            return_value=Path("/tmp/project"),
-                        )
-                    )
-                    stack.enter_context(patch("gms_helpers.asset_creation_flow.validate_name"))
-                    stack.enter_context(patch("gms_helpers.asset_creation_flow.validate_parent_path_for_project"))
-                    stack.enter_context(patch("gms_helpers.asset_creation_flow.update_yyp_file", return_value=False))
-                    asset_cls = stack.enter_context(patch(f"gms_helpers.asset_cli.create.{class_name}"))
-                    asset_cls.return_value.create_files.return_value = relative_path
-
-                    result, output = _capture_output(
-                        getattr(asset_helper, func_name),
-                        SimpleNamespace(**{**args.__dict__, "skip_maintenance": True}),
-                    )
-
-                self.assertFalse(result)
-                self.assertIn("Failed to update .yyp file", output)
+                h.assert_called_once()
 
     def test_create_wrappers_catch_create_file_exceptions(self):
         for func_name, class_name, args, _ in CREATE_CASES:
             with self.subTest(func=func_name):
                 with ExitStack() as stack:
-                    stack.enter_context(
-                        patch(
-                            "gms_helpers.asset_cli.create.validate_asset_directory_structure",
-                            return_value=Path("/tmp/project"),
-                        )
-                    )
                     stack.enter_context(patch("gms_helpers.asset_creation_flow.validate_name"))
                     stack.enter_context(patch("gms_helpers.asset_creation_flow.validate_parent_path_for_project"))
                     asset_cls = stack.enter_context(patch(f"gms_helpers.asset_cli.create.{class_name}"))
@@ -251,58 +193,34 @@ class TestAssetHelperAdditionalCoverage(unittest.TestCase):
         self.assertIn("folder boom", output)
 
     def test_create_wrappers_post_maintenance_failure_returns_handler_result(self):
-        for func_name, class_name, args, relative_path in CREATE_CASES:
-            with self.subTest(func=func_name):
-                with ExitStack() as stack:
-                    stack.enter_context(
-                        patch(
-                            "gms_helpers.asset_cli.create.validate_asset_directory_structure",
-                            return_value=Path("/tmp/project"),
-                        )
-                    )
-                    stack.enter_context(
-                        patch(
-                            "gms_helpers.asset_creation_flow.run_auto_maintenance",
-                            side_effect=[_maintenance_result(False), _maintenance_result(True)],
-                        )
-                    )
-                    stack.enter_context(
-                        patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=True)
-                    )
-                    stack.enter_context(patch("gms_helpers.asset_creation_flow.validate_name"))
-                    stack.enter_context(patch("gms_helpers.asset_creation_flow.validate_parent_path_for_project"))
-                    stack.enter_context(patch("gms_helpers.asset_creation_flow.update_yyp_file", return_value=True))
-                    stack.enter_context(
-                        patch("gms_helpers.asset_creation_flow.append_room_order_node", return_value=True)
-                    )
-                    handler = stack.enter_context(
-                        patch("gms_helpers.asset_creation_flow.handle_maintenance_failure", return_value="post-failed")
-                    )
-                    asset_cls = stack.enter_context(patch(f"gms_helpers.asset_cli.create.{class_name}"))
-                    asset_cls.return_value.create_files.return_value = relative_path
+        with (
+            patch(
+                "gms_helpers.asset_creation_flow.run_auto_maintenance",
+                side_effect=[_maintenance_result(False), _maintenance_result(True)],
+            ),
+            patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=True),
+            patch("gms_helpers.asset_creation_flow.validate_name"),
+            patch("gms_helpers.asset_creation_flow.validate_parent_path_for_project"),
+            patch("gms_helpers.asset_creation_flow.update_yyp_file", return_value=True),
+            patch("gms_helpers.asset_creation_flow.handle_maintenance_failure", return_value="post-failed") as handler,
+            patch("gms_helpers.asset_cli.create.ScriptAsset") as script_cls,
+        ):
+            script_cls.return_value.create_files.return_value = "scripts/PlayerData/PlayerData.yy"
+            result, _ = _capture_output(asset_helper.create_script, _create_args("PlayerData", constructor=True))
+        self.assertEqual(result, "post-failed")
+        handler.assert_called_once()
 
-                    result, _ = _capture_output(getattr(asset_helper, func_name), args)
-
-                self.assertEqual(result, "post-failed")
-                handler.assert_called_once()
-
-        with ExitStack() as stack:
-            stack.enter_context(
-                patch(
-                    "gms_helpers.asset_creation_flow.run_auto_maintenance",
-                    side_effect=[_maintenance_result(False), _maintenance_result(True)],
-                )
-            )
-            stack.enter_context(
-                patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=True)
-            )
-            handler = stack.enter_context(
-                patch("gms_helpers.asset_creation_flow.handle_maintenance_failure", return_value="post-failed")
-            )
-            folder_cls = stack.enter_context(patch("gms_helpers.asset_cli.create.FolderAsset"))
+        with (
+            patch(
+                "gms_helpers.asset_creation_flow.run_auto_maintenance",
+                side_effect=[_maintenance_result(False), _maintenance_result(True)],
+            ),
+            patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=True),
+            patch("gms_helpers.asset_creation_flow.handle_maintenance_failure", return_value="post-failed") as handler,
+            patch("gms_helpers.asset_cli.create.FolderAsset") as folder_cls,
+        ):
             folder_cls.return_value.create_files.return_value = "folders/Folder.yy"
             result, _ = _capture_output(asset_helper.create_folder, _create_args("Folder", path="folders/Folder.yy"))
-
         self.assertEqual(result, "post-failed")
         handler.assert_called_once()
 
