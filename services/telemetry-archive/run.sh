@@ -17,4 +17,5 @@ set +a
 export PATH="/opt/homebrew/bin:${HOME}/bin:/usr/bin:/bin"
 version="$(cat "${here}/VERSION" 2>/dev/null || echo unversioned)"
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) telemetry archive ${version} starting $*"
-exec python3 "${here}/telemetry_archive.py" "$@"
+# -u: write each line to the log as it happens, in order with errors.
+exec python3 -u "${here}/telemetry_archive.py" "$@"
