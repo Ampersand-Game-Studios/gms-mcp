@@ -30,6 +30,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from dataclasses import dataclass, field
@@ -97,8 +98,26 @@ def get_session(project_root: str | Path) -> LiveSession | None:
 def _require_session(project_root: str | Path) -> LiveSession:
     session = get_session(project_root)
     if session is None:
-        raise LiveSessionError("No live game is running for this project. Start one with gm_game_start.")
+        raise LiveSessionError(_no_live_game_message(project_root))
     return session
+
+
+def _no_live_game_message(project_root: str | Path) -> str:
+    """Say which tools reach the game that is running, since gm_run games are not live sessions."""
+    run = RunSessionManager(Path(project_root)).get_current_session()
+    if run is not None and not run.isolated_runtime:
+        return (
+            "This project's game was started with gm_run, and gm_game_command, gm_game_screenshot "
+            "and gm_game_log only reach a game started with gm_game_start. Send commands to it with "
+            "gm_run_command and read its __mcp_log lines with gm_run_logs."
+        )
+    if sys.platform != "darwin":
+        return (
+            "No live game is running for this project. gm_game_start, which these tools need, runs on macOS "
+            "hosts only. On this host start the game with gm_run and use gm_run_command and gm_run_logs; "
+            "gm_bridge_enable_one_shot installs the bridge they talk to."
+        )
+    return "No live game is running for this project. Start one with gm_game_start."
 
 
 def endpoint_problem(hello: dict[str, Any] | None) -> str | None:

@@ -7,23 +7,52 @@ from typing import Any, Callable, Iterable
 
 from .auto_maintenance import handle_maintenance_failure, run_auto_maintenance, validate_asset_creation_safe
 from .base_asset import preflight_asset_destination
+from .results import AssetResult
 from .utils import find_yyp, load_json, save_json, update_yyp_file, validate_name, validate_parent_path_for_project
 
 
-def run_pre_creation_maintenance(args: Any, operation: str) -> Any:
-    """Run the shared pre-creation maintenance gate."""
+def _maintenance_error_keys(result: Any) -> frozenset[str]:
+    """One stable key per blocking maintenance finding, so two scans can be compared."""
+    keys = {f"json:{path}" for path, ok, _message in result.json_issues if not ok}
+    keys |= {
+        f"lint:{issue.category}:{issue.file_path}:{issue.message}"
+        for issue in result.lint_issues
+        if issue.severity == "error"
+    }
+    keys |= {
+        f"path:{issue.asset_path}:{issue.issue_type}:{issue.referenced_folder}"
+        for issue in result.path_issues
+        if issue.severity == "error"
+    }
+    keys |= {f"missing:{name}:{path}" for name, path in result.missing_assets}
+    keys |= {f"scan:{error}" for error in result.scan_errors}
+    if result.degraded_mode:
+        keys.add("degraded")
+    return frozenset(keys)
+
+
+def run_pre_creation_maintenance(args: Any, operation: str) -> frozenset[str] | None:
+    """Scan the project before a creation and return its blocking findings (None when skipped).
+
+    Problems the project already has do not stop the creation: they are the baseline the
+    post-creation scan is compared with, so only a problem the creation adds fails it.
+    """
     if getattr(args, "skip_maintenance", False):
-        return True
+        return None
     print("[VALIDATE] Running pre-creation validation...")
     project_root = getattr(args, "project_root", ".")
     pre_result = run_auto_maintenance(project_root, fix_issues=False, verbose=False)
+    baseline = _maintenance_error_keys(pre_result)
     if not validate_asset_creation_safe(pre_result):
-        return handle_maintenance_failure(operation, pre_result)
-    return True
+        print(
+            f"[WARN] {operation}: the project already has {len(baseline) or 'some'} issue(s) "
+            "(run 'gms maint lint' to list them, 'gms maint fix-issues' to repair); they do not block this change."
+        )
+    return baseline
 
 
-def run_post_creation_maintenance(args: Any, operation: str) -> bool:
-    """Run the shared post-creation maintenance gate."""
+def run_post_creation_maintenance(args: Any, operation: str, baseline: frozenset[str] | None = None) -> bool:
+    """Fail the creation only for maintenance problems that were not there before it (``baseline``)."""
     if getattr(args, "skip_maintenance", False):
         return True
     print("[MAINT] Running post-creation maintenance...")
@@ -32,7 +61,7 @@ def run_post_creation_maintenance(args: Any, operation: str) -> bool:
         fix_issues=False,
         verbose=getattr(args, "maintenance_verbose", True),
     )
-    if not post_result.has_errors:
+    if not post_result.has_errors or not _maintenance_error_keys(post_result) - (baseline or frozenset()):
         print("[OK] Asset created and validated successfully!")
         return True
     return handle_maintenance_failure(operation, post_result)
@@ -86,6 +115,24 @@ def append_room_order_node(project_root: Path, room_name: str, room_path: str) -
     return True
 
 
+def _collision_failure(name: str, asset_type: str, label: str, preflight: dict[str, Any]) -> AssetResult:
+    """Say what is already there, so the caller can pick another name or use the existing asset."""
+    taken = sorted({str(c.get("path") or c.get("name") or "") for c in preflight.get("collisions") or []} - {""})
+    where = f" ({', '.join(taken[:5])})" if taken else ""
+    message = (
+        preflight.get("error")
+        or f"{label} '{name}' already exists in this project{where}. Choose another name; existing assets are "
+        "never overwritten."
+    )
+    print(f"[ERROR] {message}")
+    return AssetResult.fail(
+        message,
+        code="asset_exists",
+        error_type="validation_error",
+        details={"asset_type": asset_type, "asset_name": name, "collisions": preflight.get("collisions") or []},
+    )
+
+
 def create_project_asset(
     args: Any,
     *,
@@ -96,31 +143,21 @@ def create_project_asset(
     success_message: str | None = None,
     success_lines: Iterable[str] | Callable[[Any], Iterable[str]] = (),
     allow_constructor: bool = False,
-) -> bool:
+) -> Any:
     """Create files for a standard project asset and register it in the .yyp file."""
     initial_preflight = preflight_asset_creation(args, asset, asset_type)
     if not initial_preflight["available"] and initial_preflight.get("replacement_name_required"):
-        print(
-            f"[ERROR] Asset destination collision for '{args.name}'; "
-            "provide a replacement name. Existing assets are never overwritten."
-        )
-        return False
+        return _collision_failure(args.name, asset_type, label, initial_preflight)
 
-    precheck = run_pre_creation_maintenance(args, f"{label} '{args.name}' creation")
-    if precheck is not True:
-        return precheck
-
+    # The name and parent are checked first: they fail fast, while maintenance scans the whole project.
     validate_named_asset(args, asset_type, allow_constructor=allow_constructor)
+    baseline = run_pre_creation_maintenance(args, f"{label} '{args.name}' creation")
 
     # Maintenance can change the project, so revalidate immediately before the
     # first write. A stale resolution never permits an overwrite.
     final_preflight = preflight_asset_creation(args, asset, asset_type)
     if not final_preflight["available"]:
-        print(
-            f"[ERROR] Asset destination collision for '{args.name}'; "
-            "provide a replacement name. Existing assets are never overwritten."
-        )
-        return False
+        return _collision_failure(args.name, asset_type, label, final_preflight)
 
     project_root = Path(getattr(args, "project_root", ".")).resolve()
     relative_path = asset.create_files(project_root, args.name, args.parent_path, **(kwargs or {}))
@@ -137,4 +174,4 @@ def create_project_asset(
     for line in lines:
         print(line)
 
-    return run_post_creation_maintenance(args, f"{label} '{args.name}' post-creation")
+    return run_post_creation_maintenance(args, f"{label} '{args.name}' post-creation", baseline)

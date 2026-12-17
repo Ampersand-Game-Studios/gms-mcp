@@ -9,6 +9,7 @@ from pathlib import Path
 
 _PRIVATE_DIRECTORY_MODE = 0o700
 _PRIVATE_FILE_MODE = 0o600
+_WINDOWS = os.name == "nt"
 
 
 def _project_identifier(project_directory: Path) -> str:
@@ -53,6 +54,10 @@ def diagnostic_log_dir(project_directory: Path) -> Path:
     last_error: OSError | None = None
     for root in _candidate_roots(project_directory):
         try:
+            if _WINDOWS:
+                # Validate ~/.gms-mcp as an ancestor and enforce the private DACL on logs/<id>,
+                # because other ~/.gms-mcp writers create the parent directory with plain mkdir.
+                return _make_private_directory(root / "logs" / project_id)
             private_root = _make_private_directory(root)
             logs_root = _make_private_directory(private_root / "logs")
             return _make_private_directory(logs_root / project_id)

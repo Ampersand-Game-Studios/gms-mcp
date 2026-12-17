@@ -75,6 +75,42 @@ def _find_layer_by_name(room_data: Dict[str, Any], layer_name: str) -> Dict[str,
     raise ValidationError(f"Layer '{layer_name}' not found in room")
 
 
+def _instance_layer(room_data: Dict[str, Any], layer_name: Optional[str], room_name: str) -> Dict[str, Any]:
+    """The instance layer to place an instance on.
+
+    A named layer is matched exactly, else ignoring case. Without a name the room's "Instances"
+    layer is used, or its only instance layer.
+    """
+    layers = list(_iter_layers(room_data.get("layers", [])))
+    instance_layers = [layer for layer in layers if layer.get("resourceType") == "GMRInstanceLayer"]
+    names = ", ".join(f"'{layer.get('name')}'" for layer in instance_layers)
+    available = (
+        f"Its instance layers are {names}."
+        if instance_layers
+        else f"It has no instance layer; add one with gm_room_layer_add (gms room layer add {room_name} instance Instances)."
+    )
+    if not layer_name:
+        named = [layer for layer in instance_layers if layer.get("name") == "Instances"]
+        if named or len(instance_layers) == 1:
+            return (named or instance_layers)[0]
+        raise ValidationError(
+            f"Room '{room_name}' has no single instance layer to use; name one with layer. {available}"
+        )
+
+    matches = [layer for layer in layers if layer.get("name") == layer_name] or [
+        layer for layer in layers if str(layer.get("name", "")).lower() == layer_name.lower()
+    ]
+    if len(matches) != 1:
+        problem = "is not in" if not matches else "names more than one layer of"
+        raise ValidationError(f"Layer '{layer_name}' {problem} room '{room_name}'. {available}")
+    layer = matches[0]
+    if layer.get("resourceType") != "GMRInstanceLayer":
+        raise ValidationError(
+            f"Layer '{layer.get('name')}' is not an instance layer (type: {layer.get('resourceType')}). {available}"
+        )
+    return layer
+
+
 def _iter_layers(layers: Any):
     """Yield every layer in GameMaker's nested room-layer hierarchy."""
     if not isinstance(layers, list):
@@ -119,12 +155,13 @@ def add_instance(
     object_name: str,
     x: float,
     y: float,
-    layer_name: str = "Instances",
+    layer_name: str | None = None,
     project_root: str | Path | None = None,
 ) -> str:
     """
     Add an object instance to a room layer.
-    Returns the new instance name (UUID).
+    Without layer_name the room's "Instances" layer, or its only instance layer, is used.
+    Returns the new instance name.
     """
     room_name = validate_resource_name(room_name, "room")
     object_name = validate_resource_name(object_name, "object")
@@ -137,9 +174,8 @@ def add_instance(
     root = Path(project_root).resolve() if project_root is not None else Path.cwd().resolve()
     object_reference = resolve_asset_reference(root, object_name, "GMObject")
 
-    layer = _find_layer_by_name(room_data, layer_name)
-    if layer.get("resourceType") != "GMRInstanceLayer":
-        raise ValidationError(f"Layer '{layer_name}' is not an instance layer (type: {layer.get('resourceType')})")
+    layer = _instance_layer(room_data, layer_name, room_name)
+    layer_name = layer.get("name")
 
     instance_id = _new_instance_name(root)
 
@@ -223,7 +259,17 @@ def remove_instance(room_name: str, instance_id: str):
                 break
 
     if not found:
-        raise AssetNotFoundError(f"Instance '{instance_id}' not found in room '{room_name}'")
+        present = [
+            f"{inst.get('name')} ({(inst.get('objectId') or {}).get('name', '?')})"
+            for layer in _iter_layers(room_data.get("layers", []))
+            if layer.get("resourceType") == "GMRInstanceLayer"
+            for inst in layer.get("instances", [])
+        ]
+        listing = ", ".join(present[:20]) + (f" and {len(present) - 20} more" if len(present) > 20 else "")
+        raise AssetNotFoundError(
+            f"Instance '{instance_id}' not found in room '{room_name}'. "
+            + (f"Its instances are: {listing}." if present else "The room has no instances.")
+        )
 
     # Also remove from instanceCreationOrder if present.
     creation_order = room_data.get("instanceCreationOrder")
@@ -430,7 +476,7 @@ def main():
     add_parser.add_argument("object", help="Object name")
     add_parser.add_argument("--x", type=float, default=0.0, help="X position")
     add_parser.add_argument("--y", type=float, default=0.0, help="Y position")
-    add_parser.add_argument("--layer", default="Instances", help="Layer name (default: Instances)")
+    add_parser.add_argument("--layer", help="Layer name (default: Instances, or the room's only instance layer)")
     add_parser.set_defaults(func=handle_add_instance)
 
     # Remove Instance

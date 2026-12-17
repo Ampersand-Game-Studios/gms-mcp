@@ -603,6 +603,7 @@ dependencies = [
     { name = "mcp" },
     { name = "mcp-types" },
     { name = "opentelemetry-api" },
+    { name = "pillow" },
     { name = "pydantic" },
 ]
 
@@ -612,7 +613,6 @@ dev = [
     { name = "filelock" },
     { name = "opentelemetry-sdk" },
     { name = "packaging" },
-    { name = "pillow" },
     { name = "pip" },
     { name = "pip-audit" },
     { name = "pyright" },
@@ -626,9 +626,6 @@ dev = [
     { name = "tomli" },
     { name = "wheel" },
 ]
-import = [
-    { name = "pillow" },
-]
 
 [package.metadata]
 requires-dist = [
@@ -641,8 +638,7 @@ requires-dist = [
     { name = "opentelemetry-api", specifier = ">=1.45.2,<2" },
     { name = "opentelemetry-sdk", marker = "extra == 'dev'", specifier = ">=1.45.2,<2" },
     { name = "packaging", marker = "extra == 'dev'", specifier = ">=25,<27" },
-    { name = "pillow", marker = "extra == 'dev'", specifier = ">=13,<14" },
-    { name = "pillow", marker = "extra == 'import'", specifier = ">=13,<14" },
+    { name = "pillow", specifier = ">=13,<14" },
     { name = "pip", marker = "extra == 'dev'", specifier = ">=26.2.2" },
     { name = "pip-audit", marker = "extra == 'dev'", specifier = ">=2.9,<3" },
     { name = "pydantic", specifier = ">=2,<3" },
@@ -657,7 +653,7 @@ requires-dist = [
     { name = "tomli", marker = "extra == 'dev'", specifier = ">=2,<3" },
     { name = "wheel", marker = "extra == 'dev'", specifier = ">=0.45,<1" },
 ]
-provides-extras = ["dev", "import"]
+provides-extras = ["dev"]
 
 [[package]]
 name = "h11"
