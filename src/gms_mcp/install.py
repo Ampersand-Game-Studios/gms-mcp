@@ -7,6 +7,7 @@ import argparse
 import json
 import sys
 import time
+from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 
 from .client_registry import (
@@ -232,11 +233,19 @@ def _write_requested_json_configs(
             print("       For Claude Code CLI, use --claude-code (per-project) instead.")
 
 
+def _package_version() -> str:
+    try:
+        return package_version("gms-mcp")
+    except PackageNotFoundError:
+        return "unknown"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Generate MCP client configs for the GameMaker MCP server.",
         epilog=HELP_EPILOG,
     )
+    parser.add_argument("--version", action="version", version=f"gms-mcp-init {_package_version()}")
     parser.add_argument("--workspace-root", default=".", help="Workspace root where configs should be written.")
     parser.add_argument(
         "--server-name",

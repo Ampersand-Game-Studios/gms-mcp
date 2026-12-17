@@ -77,7 +77,7 @@ Examples:
     )
 
     # Global options
-    parser.add_argument("--version", action="version", version="GMS Tools 2.0")
+    parser.add_argument("--version", action="version", version=f"gms {_installed_package_version()}")
     parser.add_argument(
         "--project-root",
         default=".",
@@ -1347,6 +1347,24 @@ def _is_non_project_command(argv: list[str]) -> bool:
     return first is not None and first in _NON_PROJECT_CATEGORIES
 
 
+# Errors caused by the command's input (a missing file, a bad value) are reported
+# in one line; anything else is a bug and keeps its traceback behind GMS_DEBUG=1.
+_USER_INPUT_ERRORS = (FileNotFoundError, NotADirectoryError, IsADirectoryError, PermissionError, ValueError)
+
+
+def _print_cli_exception(exc: Exception) -> None:
+    if isinstance(exc, _USER_INPUT_ERRORS):
+        print(f"[ERROR] {exc}")
+        return
+    print(f"[ERROR] Unexpected error: {exc}")
+    if os.environ.get("GMS_DEBUG") == "1":
+        import traceback
+
+        traceback.print_exception(exc)
+    else:
+        print("Set GMS_DEBUG=1 and run the command again to see the traceback.")
+
+
 def _installed_package_version() -> str:
     try:
         return package_version("gms-mcp")
@@ -1549,9 +1567,9 @@ def main():
                     command="version",
                     ok=True,
                     exit_code=0,
-                    message="GMS Tools 2.0",
+                    message=f"gms {pkg_version}",
                     result={
-                        "version": "GMS Tools 2.0",
+                        "version": pkg_version,
                         "package_version": pkg_version,
                         "schema_version": CLI_JSON_SCHEMA_VERSION,
                     },
@@ -1665,6 +1683,8 @@ def main():
                 )
             else:
                 print(f"[ERROR] {e}")
+            if isinstance(e, GMSError):
+                raise
             return False
 
     args = _parse_args_with_json_support(parser, argv, json_output=json_output)
@@ -1682,6 +1702,8 @@ def main():
             emit_cli_json(build_cli_exception_envelope(command=tool_name, exc=e))
         else:
             print(f"[ERROR] {e}")
+        if isinstance(e, GMSError):
+            raise
         return False
 
     # Run the CLI from the resolved directory so all helper modules can keep using relative paths.
@@ -1787,7 +1809,7 @@ def main():
                 )
             else:
                 print("\n[WARN]  Operation cancelled by user")
-            return False
+            raise SystemExit(130) from e
         except Exception as e:
             duration_ms = int((time.monotonic() - start) * 1000)
             _queue_cli_event(
@@ -1809,10 +1831,7 @@ def main():
                     )
                 )
             else:
-                print(f"[ERROR] Unexpected error: {e}")
-                import traceback
-
-                traceback.print_exc()
+                _print_cli_exception(e)
             return False
     finally:
         os.chdir(previous_cwd)
