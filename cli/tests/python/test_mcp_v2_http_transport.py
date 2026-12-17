@@ -15,7 +15,12 @@ from starlette.requests import Request
 from starlette.testclient import TestClient
 
 from gms_mcp import gamemaker_mcp_server
-from gms_mcp.server.http_security import local_bearer_auth
+from gms_mcp.server.http_security import (
+    REFUSAL_LOG_INTERVAL_SECONDS,
+    RefusalLoggingMCPServer,
+    RefusalLogMiddleware,
+    local_bearer_auth,
+)
 
 HTTP_BEARER_TOKEN = "q8F0Zvr2N3ukMiJ9cLeA5DwyX7sBpR4h"
 
@@ -203,7 +208,9 @@ class MCPV2HTTPAuthenticationAndBodyLimitTests(unittest.TestCase):
                 max_request_body_size=gamemaker_mcp_server._HTTP_MAX_REQUEST_BODY_BYTES,
             )
 
-        with TestClient(app, base_url="http://127.0.0.1:8765") as client:
+        self.assertIsInstance(run.call_args.args[0], RefusalLoggingMCPServer)
+        refusals = io.StringIO()
+        with redirect_stderr(refusals), TestClient(app, base_url="http://127.0.0.1:8765") as client:
             authenticated = client.post(
                 "/mcp",
                 json={
@@ -250,6 +257,67 @@ class MCPV2HTTPAuthenticationAndBodyLimitTests(unittest.TestCase):
         self.assertEqual(unauthenticated.status_code, 401)
         self.assertEqual(invalid_token.status_code, 401)
         self.assertEqual(oversized.status_code, 413)
+
+        # Each refusal is reported without the token or the request's contents; the second 401
+        # inside the same interval is held back and counted rather than written again.
+        lines = refusals.getvalue().splitlines()
+        self.assertEqual(
+            lines,
+            [
+                "gms-mcp server: refused an HTTP request with 401: missing or wrong bearer token.",
+                "gms-mcp server: refused an HTTP request with 413: request body over the size limit.",
+            ],
+        )
+        self.assertNotIn(HTTP_BEARER_TOKEN, refusals.getvalue())
+
+
+class RefusalLogMiddlewareTests(unittest.TestCase):
+    def test_reports_refusals_once_per_interval_with_a_count_of_those_held_back(self):
+        now = [0.0]
+
+        async def app(scope, receive, send):
+            await send({"type": "http.response.start", "status": scope["status"], "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        middleware = RefusalLogMiddleware(app, clock=lambda: now[0])
+        sent: list[int] = []
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                sent.append(message["status"])
+
+        async def requests(statuses):
+            for status in statuses:
+                await middleware({"type": "http", "status": status}, None, send)  # type: ignore[arg-type]
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            asyncio.run(requests([200, 401, 401, 401, 421]))
+            now[0] = REFUSAL_LOG_INTERVAL_SECONDS
+            asyncio.run(requests([401, 200, 204]))
+
+        self.assertEqual(sent, [200, 401, 401, 401, 421, 401, 200, 204])  # responses pass through untouched
+        self.assertEqual(
+            stderr.getvalue().splitlines(),
+            [
+                "gms-mcp server: refused an HTTP request with 401: missing or wrong bearer token.",
+                "gms-mcp server: refused an HTTP request with 421: Host that is not the configured loopback address.",
+                "gms-mcp server: refused an HTTP request with 401: missing or wrong bearer token"
+                " (2 more since the last report).",
+            ],
+        )
+
+    def test_passes_lifespan_and_other_scopes_through_untouched(self):
+        seen = []
+
+        async def app(scope, receive, send):
+            seen.append(scope["type"])
+
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            asyncio.run(RefusalLogMiddleware(app)({"type": "lifespan"}, None, None))  # type: ignore[arg-type]
+        self.assertEqual(seen, ["lifespan"])
+        self.assertEqual(stderr.getvalue(), "")
 
 
 if __name__ == "__main__":

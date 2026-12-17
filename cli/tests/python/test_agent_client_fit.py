@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 import os
 import time
@@ -377,6 +378,36 @@ def test_long_calls_report_progress_and_short_calls_report_nothing(tmp_path: Pat
     assert len(long_reports) >= 2
     assert all(total is None and "gm_compile has been running" in message for _, total, message in long_reports)
     assert short_reports == []
+
+
+def test_a_reporter_cancelled_as_its_send_finishes_stops(tmp_path: Path):
+    # On Python 3.11 asyncio.wait_for swallowed a cancellation that arrived as the send finished,
+    # so the reporter kept going and the tool call waiting for it never returned.
+    async def run() -> tuple[bool, int]:
+        reporter: dict[str, asyncio.Task] = {}
+
+        class _CancelledMidSend:
+            calls = 0
+
+            async def report_progress(self, *_args):
+                self.calls += 1
+                reporter["task"].cancel()
+
+        ctx = _CancelledMidSend()
+        reporter["task"] = asyncio.create_task(progress._report(ctx, "gm_compile", tmp_path))
+        with contextlib.suppress(asyncio.CancelledError, TimeoutError):
+            async with asyncio.timeout(5):
+                await reporter["task"]
+        return reporter["task"].cancelled(), ctx.calls
+
+    with (
+        patch.object(progress, "FIRST_REPORT_SECONDS", 0.0),
+        patch.object(progress, "REPORT_INTERVAL_SECONDS", 0.0),
+        patch("gms_helpers.gamemaker_machine_lock.machine_lock_holder", return_value=None),
+    ):
+        cancelled, calls = asyncio.run(run())
+
+    assert cancelled and calls == 1
 
 
 def test_a_client_that_stops_reading_progress_cannot_stall_the_call(tmp_path: Path):
