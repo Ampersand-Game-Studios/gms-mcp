@@ -54,9 +54,10 @@ def _is_ok(result: Any) -> bool:
 _SECRET_FIELD = re.compile(
     r"authorization|cookie|password|passwd|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key", re.I
 )
+_SECRET_KEYWORD = r"(?:password|passwd|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key)"
 _SECRET_ASSIGNMENT = re.compile(
-    r"(?i)((?:--)?[\w-]*(?:password|passwd|secret|token|credential|api[_-]?key|access[_-]?key|private[_-]?key)[\w-]*"
-    r"[\"']?\s*(?:[:=]\s*|\s+))(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)"
+    rf"(?i)(?<![\w-])((?:(?!{_SECRET_KEYWORD})[\w-])*+{_SECRET_KEYWORD}[\w-]*+"
+    r"[\"']?(?:\s*+[:=]\s*+|\s++))(?:\"[^\"]*\"|'[^']*'|[^\s,;]+)"
 )
 _DIAGNOSTIC_KEYS = frozenset(
     {"error", "errors", "message", "reason", "cause", "exception", "stderr", "stdout", "traceback"}

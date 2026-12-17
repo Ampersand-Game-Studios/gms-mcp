@@ -14,6 +14,8 @@ Optional:
 - `--config-path <path>` to override default location
 - `--safe-profile` to enforce conservative env defaults
 
+`app-setup` writes the config, then runs `check` on it; it exits 1 when that check reports the config not ready (including a scope the client does not support).
+
 `check-json` returns a stable payload contract:
 - `ok`, `client`, `scope`, `server_name`
 - `config.path`, `config.exists`, `config.entry`

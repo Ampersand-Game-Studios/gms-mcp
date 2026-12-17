@@ -4,11 +4,14 @@ Test suite for texture group helpers.
 Covers CRUD, membership scanning, assignment, rename/delete safety, and config handling.
 """
 
+import contextlib
+import io
 import json
 import sys
 import unittest
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 SRC_ROOT = PROJECT_ROOT / "src"
@@ -26,6 +29,12 @@ from gms_helpers.texture_groups import (
     texture_group_rename,
     texture_group_scan,
     texture_group_update,
+)
+from gms_helpers.commands.texture_group_commands import (
+    handle_texture_groups_assign,
+    handle_texture_groups_create,
+    handle_texture_groups_rename,
+    handle_texture_groups_update,
 )
 from gms_helpers.utils import load_json_loose
 
@@ -373,6 +382,68 @@ class TestTextureGroups(unittest.TestCase):
                 )
                 self.assertFalse(result.success)
         self.assertEqual((self.project_root / "TestGame.yyp").read_text(encoding="utf-8"), before)
+
+    def _snapshot(self) -> dict:
+        return {str(p): p.read_bytes() for p in self.project_root.rglob("*") if p.is_file()}
+
+    def test_cli_dry_runs_only_say_what_would_change(self):
+        """content CLI-13: no '[OK] Created ...' line for a dry run that writes nothing."""
+        root = str(self.project_root)
+        cases = [
+            (
+                handle_texture_groups_create,
+                dict(name="new_group", template="Default", set=None),
+                "Would create texture group 'new_group'",
+            ),
+            (
+                handle_texture_groups_update,
+                dict(name="game", set=["mipsToGenerate=2"], configs=None, update_existing_configs=True),
+                "Would update texture group 'game'",
+            ),
+            (
+                handle_texture_groups_rename,
+                dict(old_name="game", new_name="gameplay", update_references=True),
+                "Would rename texture group 'game' -> 'gameplay'",
+            ),
+            (
+                handle_texture_groups_assign,
+                dict(
+                    group="fonts",
+                    assets="spr_test",
+                    asset_type=None,
+                    name_contains=None,
+                    folder_prefix=None,
+                    from_group=None,
+                    configs=None,
+                    no_top_level=False,
+                    no_update_existing_configs=False,
+                ),
+                "Would assign 1 assets to texture group 'fonts'",
+            ),
+        ]
+        before = self._snapshot()
+        for handler, kwargs, message in cases:
+            with self.subTest(handler=handler.__name__):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    result = handler(SimpleNamespace(project_root=root, dry_run=True, **kwargs))
+                self.assertTrue(result.success)
+                self.assertEqual(result.message, message)
+                lines = out.getvalue().splitlines()
+                self.assertEqual(lines[0], f"[DRY-RUN] {message}; nothing was changed")
+                if handler is not handle_texture_groups_assign:
+                    self.assertIn("  TestGame.yyp", lines)
+                self.assertNotIn("[OK]", out.getvalue())
+        self.assertEqual(self._snapshot(), before)
+
+    def test_cli_create_reports_ok_when_it_writes(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            result = handle_texture_groups_create(
+                SimpleNamespace(project_root=str(self.project_root), name="new_group", template="Default", set=None)
+            )
+        self.assertTrue(result.success)
+        self.assertIn("[OK] Created texture group 'new_group'", out.getvalue())
 
 
 if __name__ == "__main__":

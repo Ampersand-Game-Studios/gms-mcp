@@ -374,7 +374,7 @@ def _wait_for_posix_process_group_exit(
             proc.poll()
         if not _posix_process_group_exists(process_group_id):
             return True
-        time.sleep(0.05)
+        time.sleep(0.01)
     if proc is not None:
         proc.poll()
     return not _posix_process_group_exists(process_group_id)
@@ -527,7 +527,7 @@ async def _run_subprocess_async(
     *,
     cwd: Path,
     env: Dict[str, str] | None = None,
-    timeout_seconds: int | None = None,
+    timeout_seconds: float | None = None,
     heartbeat_seconds: float = 5.0,
     tool_name: str | None = None,
     ctx: Any | None = None,
@@ -668,30 +668,43 @@ async def _run_subprocess_async(
     t_out.start()
     t_err.start()
 
+    loop = asyncio.get_running_loop()
+    exited = asyncio.Event()
+
+    def _wait_exit() -> None:
+        try:
+            proc.wait()
+        except Exception:
+            pass
+        finally:
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(exited.set)
+
+    t_wait = threading.Thread(target=_wait_exit, daemon=True)
+    t_wait.start()
+
     timed_out = False
     forced_termination = False
     ownership_cleanup_done = False
     termination_verified: bool | None = None
     try:
-        while True:
-            rc = proc.poll()
-            if rc is not None:
-                break
-
-            elapsed = time.monotonic() - start
-            if timeout_seconds is not None and elapsed > float(timeout_seconds):
-                timed_out = True
-                forced_termination = True
-                _append_and_log(
-                    "stderr",
-                    f"[gms-mcp] TIMEOUT after {timeout_seconds}s; terminating process tree (pid={proc.pid})\n",
-                )
-                termination_verified = _terminate_process_tree(proc)
-                if not termination_verified:
-                    _append_and_log("stderr", "[gms-mcp] Process-tree exit could not be verified\n")
-                break
-
-            await asyncio.sleep(0.2)
+        if timeout_seconds is None:
+            await exited.wait()
+        else:
+            remaining = max(0.0, float(timeout_seconds) - (time.monotonic() - start))
+            try:
+                await asyncio.wait_for(exited.wait(), timeout=remaining)
+            except asyncio.TimeoutError:
+                if proc.poll() is None:
+                    timed_out = True
+                    forced_termination = True
+                    _append_and_log(
+                        "stderr",
+                        f"[gms-mcp] TIMEOUT after {timeout_seconds}s; terminating process tree (pid={proc.pid})\n",
+                    )
+                    termination_verified = _terminate_process_tree(proc)
+                    if not termination_verified:
+                        _append_and_log("stderr", "[gms-mcp] Process-tree exit could not be verified\n")
     except asyncio.CancelledError:
         forced_termination = True
         _append_and_log("stderr", "[gms-mcp] CANCELLED by client; terminating process tree\n")
@@ -711,6 +724,7 @@ async def _run_subprocess_async(
         except OSError:
             termination_verified = False
 
+        t_wait.join(timeout=1)
         t_out.join(timeout=1)
         t_err.join(timeout=1)
         if termination_verified is False:

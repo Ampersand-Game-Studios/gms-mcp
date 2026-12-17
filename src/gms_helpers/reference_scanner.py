@@ -108,6 +108,16 @@ class JsonRewriteStats:
         return self.names + self.paths + self.expressions + self.collision_events
 
 
+_GML_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# Asset types GML code never names, so their names need not be identifiers.
+NON_CODE_ASSET_TYPES = frozenset({"folder", "note"})
+
+
+def is_gml_identifier(name: str) -> bool:
+    """Return whether *name* is one GML identifier token (ASCII, as GameMaker asset names are)."""
+    return _GML_IDENTIFIER.fullmatch(name) is not None
+
+
 def _is_identifier_start(char: str) -> bool:
     return char == "_" or char.isalpha()
 
@@ -1061,6 +1071,8 @@ def preflight_asset_rename(
     new_path: str,
 ) -> None:
     """Reject unreadable files, collision and GML binding ambiguities before any asset path moves."""
+    if asset_type not in NON_CODE_ASSET_TYPES and not is_gml_identifier(new_name):
+        raise ValidationError(f"Rename blocked: '{new_name}' is not a GML identifier, so code references would break.")
     scanner = ReferenceScanner(project_root)
     for json_path in scanner._scanned_json_files():
         parsed = load_project_json(json_path)

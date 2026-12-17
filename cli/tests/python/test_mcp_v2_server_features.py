@@ -97,6 +97,44 @@ class GMSMCPV2FeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("TestGame contains", _text_content(result.content[0]))
         self.assertEqual(_structured_content(result)["project_name"], "TestGame")
 
+    async def test_dashboard_cards_are_labelled_in_words(self):
+        (self.project_root / "TestGame.yyp").write_text(
+            json.dumps(
+                {
+                    "name": "TestGame",
+                    "resources": [
+                        {"id": {"name": "obj_player", "path": "objects/obj_player/obj_player.yy"}},
+                        {"id": {"name": "obj_enemy", "path": "objects/obj_enemy/obj_enemy.yy"}},
+                        {"id": {"name": "ac_jump", "path": "animcurves/ac_jump/ac_jump.yy"}},
+                    ],
+                    "IncludedFiles": [{"name": "levels.json", "filePath": "datafiles"}],
+                    "Folders": [{"name": "Objects", "folderPath": "folders/Objects.yy"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        async with Client(build_server(), mode="2026-07-28") as client:
+            result = await client.call_tool("gm_project_dashboard", {})
+
+        cards = _structured_content(result)["cards"]
+        self.assertEqual(
+            cards,
+            [
+                {"label": "Assets", "count": 3},
+                {"label": "Folder", "count": 1},
+                {"label": "Animation curve", "count": 1},
+                {"label": "Included file", "count": 1},
+                {"label": "Objects", "count": 2},
+            ],
+        )
+        self.assertIn("TestGame contains 3 project assets.", _text_content(result.content[0]))
+
+    def test_every_asset_type_has_a_card_label(self):
+        from gms_helpers.introspection import ASSET_TYPE_MAP
+        from gms_mcp.server.mcp_apps import _TYPE_LABELS
+
+        self.assertEqual(set(ASSET_TYPE_MAP.values()), set(_TYPE_LABELS))
+
     async def test_dashboard_failure_is_structured_and_does_not_leak_host_details(self):
         with patch(
             "gms_helpers.introspection.get_project_stats",
@@ -125,12 +163,18 @@ class GMSMCPV2FeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(str(self.project_root.parent), _text_content(result.content[0]))
 
     async def test_external_project_edit_reaches_a_modern_client_subscription(self):
-        async with Client(build_server(), mode="2026-07-28") as client:
-            async with client.listen(resource_subscriptions=["gms://project/index"]) as subscription:
-                (self.project_root / "external_edit.gml").write_text(
-                    "show_debug_message('external');", encoding="utf-8"
-                )
-                event = await asyncio.wait_for(anext(subscription), timeout=3)
+        from gms_mcp.server import mcp_v2
+
+        with (
+            patch.object(mcp_v2, "_DEFAULT_POLL_SECONDS", 0.02),
+            patch.object(mcp_v2, "_DEFAULT_DEBOUNCE_SECONDS", 0.02),
+        ):
+            async with Client(build_server(), mode="2026-07-28") as client:
+                async with client.listen(resource_subscriptions=["gms://project/index"]) as subscription:
+                    (self.project_root / "external_edit.gml").write_text(
+                        "show_debug_message('external');", encoding="utf-8"
+                    )
+                    event = await asyncio.wait_for(anext(subscription), timeout=3)
 
         if not isinstance(event, ResourceUpdated):
             raise AssertionError(f"Expected resource update, got {event!r}")

@@ -94,6 +94,10 @@ def _snapshot_project(project_root: Path) -> ProjectSnapshot:
     return tuple(entries)
 
 
+_DEFAULT_POLL_SECONDS = 0.5
+_DEFAULT_DEBOUNCE_SECONDS = 0.2
+
+
 class MCPV2Runtime:
     """Own project change delivery and mutation concurrency for one server."""
 
@@ -101,15 +105,15 @@ class MCPV2Runtime:
         self,
         project_access_policy: ProjectAccessPolicy,
         *,
-        poll_seconds: float = 0.5,
-        debounce_seconds: float = 0.2,
+        poll_seconds: float | None = None,
+        debounce_seconds: float | None = None,
     ) -> None:
         self.project_access_policy = project_access_policy
         self.project_root = project_access_policy.project_root
         self.resolution = ResolutionRuntime(project_access_policy)
         self.subscriptions = InMemorySubscriptionBus()
-        self.poll_seconds = poll_seconds
-        self.debounce_seconds = debounce_seconds
+        self.poll_seconds = _DEFAULT_POLL_SECONDS if poll_seconds is None else poll_seconds
+        self.debounce_seconds = _DEFAULT_DEBOUNCE_SECONDS if debounce_seconds is None else debounce_seconds
         self.mutation_lock = anyio.Lock()
         self._snapshot_lock = anyio.Lock()
         self._mutation_active = False
@@ -120,7 +124,7 @@ class MCPV2Runtime:
         self._watch_subscribers = 0
         self._watch_generation = 0
         self._watch_requested = anyio.Event()
-        self._poll_delay = poll_seconds
+        self._poll_delay = self.poll_seconds
 
     @asynccontextmanager
     async def project_subscription_scope(self):

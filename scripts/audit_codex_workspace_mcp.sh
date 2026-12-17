@@ -69,26 +69,18 @@ find_repo_root() {
   return 1
 }
 
-extract_gm_project_root() {
+# Print the string value of <key> in the [<section>] table of a TOML file.
+toml_string_value() {
   local config_file="$1"
-  local server_name="$2"
+  local section="$2"
+  local key="$3"
 
-  awk -v server="$server_name" '
-    $0 ~ "^\\[mcp_servers\\." server "\\]$" {
-      in_server = 1
-      in_env = 0
+  awk -v header="[${section}]" -v key="$key" '
+    /^\[/ {
+      in_section = ($0 == header)
       next
     }
-    $0 ~ "^\\[mcp_servers\\." server "\\.env\\]$" {
-      in_server = 0
-      in_env = 1
-      next
-    }
-    $0 ~ "^\\[mcp_servers\\." {
-      in_server = 0
-      in_env = 0
-    }
-    in_env && $0 ~ /^GM_PROJECT_ROOT[[:space:]]*=/ {
+    in_section && $0 ~ "^" key "[[:space:]]*=" {
       value = $0
       sub(/^[^=]*=[[:space:]]*/, "", value)
       gsub(/^"/, "", value)
@@ -97,6 +89,22 @@ extract_gm_project_root() {
       exit
     }
   ' "$config_file"
+}
+
+# Resolve a configured path the way the server does: "~" is the home folder and a
+# relative path is taken from <base>. Prints the physical directory, or fails.
+resolve_dir() {
+  local path="$1"
+  local base="$2"
+
+  case "$path" in
+    "~") path="$HOME" ;;
+    "~/"*) path="$HOME/${path#\~/}" ;;
+  esac
+  if [[ "$path" != /* ]]; then
+    path="$base/$path"
+  fi
+  (cd "$path" 2>/dev/null && pwd -P)
 }
 
 MAP_FILE="$(mktemp -t codex-gm-map.XXXXXX)"
@@ -118,6 +126,7 @@ while IFS= read -r yyp; do
     continue
   fi
 
+  project_dir="$(cd "$project_dir" && pwd -P)"
   printf '%s|%s|%s\n' "$repo_root" "$project_dir" "$yyp" >> "$MAP_FILE"
 done < <(
   find "$SCAN_ROOT" \
@@ -186,15 +195,27 @@ while IFS= read -r repo; do
     continue
   fi
 
-  gm_root="$(extract_gm_project_root "$workspace_config" "$SERVER_NAME" || true)"
-  if [[ -z "$gm_root" ]]; then
+  configured_root="$(toml_string_value "$workspace_config" "mcp_servers.${SERVER_NAME}.env" GM_PROJECT_ROOT || true)"
+  if [[ -z "$configured_root" ]]; then
     echo "  [FAIL] Missing GM_PROJECT_ROOT in [mcp_servers.${SERVER_NAME}.env]"
     issues=$((issues + 1))
     continue
   fi
 
-  if [[ ! -d "$gm_root" ]]; then
-    echo "  [FAIL] GM_PROJECT_ROOT does not exist on disk: $gm_root"
+  # The server resolves a relative GM_PROJECT_ROOT from the folder it starts in: the
+  # entry's cwd when set, otherwise the workspace Codex starts it from.
+  configured_cwd="$(toml_string_value "$workspace_config" "mcp_servers.${SERVER_NAME}" cwd || true)"
+  start_dir="$repo"
+  if [[ -n "$configured_cwd" ]]; then
+    if ! start_dir="$(resolve_dir "$configured_cwd" "$repo")"; then
+      echo "  [FAIL] cwd does not exist on disk: $configured_cwd"
+      issues=$((issues + 1))
+      continue
+    fi
+  fi
+
+  if ! gm_root="$(resolve_dir "$configured_root" "$start_dir")"; then
+    echo "  [FAIL] GM_PROJECT_ROOT does not exist on disk: $configured_root (resolved from $start_dir)"
     issues=$((issues + 1))
     continue
   fi

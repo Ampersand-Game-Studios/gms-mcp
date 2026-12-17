@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import time
 import unittest
+from unittest.mock import patch
 
 from mcp import Client
 from mcp.server.mcpserver import MCPServer
+from mcp.shared import _otel
 from mcp.shared._otel import extract_trace_context
 from mcp.types import CallToolResult, TextContent
-from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -20,7 +21,11 @@ class MCPV2OpenTelemetryTests(unittest.IsolatedAsyncioTestCase):
         provider = TracerProvider()
         exporter = InMemorySpanExporter()
         provider.add_span_processor(SimpleSpanProcessor(exporter))
-        trace.set_tracer_provider(provider)
+        # Hand the SDK a tracer for this test only. Setting the global provider would leak into
+        # every later test on the same worker, which would then send trace context in `_meta`.
+        tracer = patch.object(_otel, "_tracer", provider.get_tracer("mcp-python-sdk"))
+        tracer.start()
+        self.addCleanup(tracer.stop)
         server = MCPServer("otel-contract")
 
         @server.tool()

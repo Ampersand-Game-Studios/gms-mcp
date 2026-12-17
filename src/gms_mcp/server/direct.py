@@ -204,7 +204,7 @@ def _run_direct(
                 request_bytes = None
                 if cancellation_requested is not None and cancellation_requested.is_set():
                     stop_reason = "cancelled"
-                elif deadline is not None and time.monotonic() >= deadline:
+                elif deadline is not None and (cancellation_requested is None or time.monotonic() >= deadline):
                     stop_reason = "timeout"
                 else:
                     continue

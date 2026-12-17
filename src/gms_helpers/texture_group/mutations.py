@@ -187,7 +187,7 @@ def texture_group_create(
     return {
         "ok": True,
         "dry_run": dry_run,
-        "message": f"Created texture group '{name}'",
+        "message": f"{'Would create' if dry_run else 'Created'} texture group '{name}'",
         "warnings": warnings,
         "changed_files": changed_files,
         "details": {"template": template},
@@ -278,7 +278,7 @@ def texture_group_update(
     return {
         "ok": True,
         "dry_run": dry_run,
-        "message": f"Updated texture group '{name}'",
+        "message": f"{'Would update' if dry_run else 'Updated'} texture group '{name}'",
         "warnings": warnings,
         "changed_files": changed_files,
         "details": {"patched_keys": sorted(patch.keys())},
@@ -360,7 +360,7 @@ def texture_group_rename(
     return {
         "ok": True,
         "dry_run": dry_run,
-        "message": f"Renamed texture group '{old_name}' -> '{new_name}'",
+        "message": f"{'Would rename' if dry_run else 'Renamed'} texture group '{old_name}' -> '{new_name}'",
         "warnings": warnings,
         "changed_files": sorted(set(changed_files)),
         # Every other asset that can carry a texture group was left alone; their names were a
@@ -747,7 +747,7 @@ def texture_group_assign(
     return {
         "ok": True,
         "dry_run": dry_run,
-        "message": f"Assigned {assets_changed} assets to texture group '{group_name}'",
+        "message": f"{'Would assign' if dry_run else 'Assigned'} {assets_changed} assets to texture group '{group_name}'",
         "warnings": warnings,
         "changed_files": sorted(set(changed_files)),
         "details": {
