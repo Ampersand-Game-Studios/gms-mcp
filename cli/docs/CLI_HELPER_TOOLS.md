@@ -246,6 +246,8 @@ gms --project-root gamemaker event list o_player --json
 gms --json --version
 ```
 
+Without `--json`, an error caused by the command's input (a missing file, a bad value) prints one `[ERROR]` line. An unexpected error prints `[ERROR] Unexpected error: ...`; set `GMS_DEBUG=1` to see its Python traceback.
+
 ### Schema v1.0 Envelope
 
 Every `--json` invocation writes one JSON object with these fixed top-level fields:
@@ -255,7 +257,7 @@ Every `--json` invocation writes one JSON object with these fixed top-level fiel
 | `schema_version` | `string` | Contract version (`"1.0"`). Additive fields may be introduced within `1.x`; breaking changes increment the major version. |
 | `ok` | `boolean` | `true` when the command succeeded, `false` otherwise. |
 | `command` | `string` | Canonical dotted command name (e.g. `diagnostics`, `room.ops.list`, `room.instance.list`, `asset.create.script`, `version`). |
-| `exit_code` | `integer` | Process exit code (`0` on success, non-zero on failure). |
+| `exit_code` | `integer` | Process exit code (`0` on success, non-zero on failure, `130` when cancelled with Ctrl-C). The process exits with this same code. |
 | `message` | `string` | Short summary of the outcome. |
 | `data` | `object` | Structured command payload (for example `rooms`, `layers`, `events`, `items`, `diagnostics`, or `run_log`). |
 | `warnings` | `array<string>` | Non-fatal warnings emitted by the operation. |
@@ -454,6 +456,8 @@ gms run start --output-location project          # Classic output folder in proj
 gms run start --platform Windows --runtime YYC  # Specify platform and runtime
 gms run start --background                       # Run in background mode
 ```
+
+  In the foreground, `start` prints the game's output as it runs. It ends when the game window is closed or `gms run stop` (from another terminal) stops it; both exit 0, and a game that crashes or fails to build exits 1 with the reason.
 
 - **compile** - Compile the project without running
 ```bash
