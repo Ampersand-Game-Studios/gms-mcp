@@ -12,7 +12,6 @@ from unittest.mock import patch
 from gms_mcp.install import main
 from gms_mcp.install_support.client_configs import (
     _build_codex_env,
-    _build_codex_env_args,
     _collect_antigravity_check_state,
     _collect_codex_check_state,
     _generate_antigravity_config,
@@ -376,8 +375,8 @@ class TestClaudeCodeSupport(unittest.TestCase):
         self.assertEqual(_make_codex_toml_value("value"), '"value"')
         self.assertEqual(_make_codex_toml_value(["a", "b"]), '["a", "b"]')
 
-    def test_build_codex_env_and_args(self):
-        """Codex env helpers should include defaults plus overrides and render CLI args."""
+    def test_build_codex_env(self):
+        """Codex env helper should include defaults plus overrides."""
         with tempfile.TemporaryDirectory() as tmpdir:
             workspace = Path(tmpdir)
             gm_project = workspace / "game"
@@ -385,17 +384,9 @@ class TestClaudeCodeSupport(unittest.TestCase):
             os.environ["GMS_MCP_DEFAULT_TIMEOUT_SECONDS"] = "45"
             try:
                 env = _build_codex_env(gm_project_root=gm_project, workspace_root=workspace)
-                self.assertEqual(
-                    env["GM_PROJECT_ROOT"],
-                    "game",
-                )
+                self.assertEqual(env["GM_PROJECT_ROOT"], "game")
                 self.assertEqual(env["PYTHONUNBUFFERED"], "1")
                 self.assertEqual(env["GMS_MCP_DEFAULT_TIMEOUT_SECONDS"], "45")
-
-                env_args = _build_codex_env_args(env)
-                self.assertIn("GM_PROJECT_ROOT=", env_args)
-                self.assertIn("PYTHONUNBUFFERED=1", env_args)
-                self.assertIn("GMS_MCP_DEFAULT_TIMEOUT_SECONDS=45", env_args)
             finally:
                 del os.environ["GMS_MCP_DEFAULT_TIMEOUT_SECONDS"]
 

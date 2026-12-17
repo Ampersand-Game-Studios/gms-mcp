@@ -232,24 +232,29 @@ class TestInstallCoverage(unittest.TestCase):
 
     def test_antigravity_and_codex_helper_branches(self):
         with tempfile.TemporaryDirectory() as temp_dir:
-            output_path = Path(temp_dir) / "config.json"
+            root = Path(temp_dir)
+            workspace = root / "workspace"
+            workspace.mkdir()
+            output_path = root / "config.json"
             output_path.write_text(json.dumps({"mcpServers": {"old": {"command": "old"}}}), encoding="utf-8")
-            merged = client_configs._render_antigravity_merged_config(
+            _, _, merged, _ = client_configs._generate_antigravity_config(
+                workspace_root=workspace,
                 output_path=output_path,
                 server_name="gms",
-                server_entry={
-                    "command": "cmd",
-                    "args": [],
-                    "env": {"GM_PROJECT_ROOT": "/tmp", "PYTHONUNBUFFERED": "1"},
-                },
+                command="cmd",
+                args_prefix=[],
+                gm_project_root=workspace,
+                safe_profile=False,
+                dry_run=True,
             )
             self.assertIn("gms", merged["mcpServers"])
+            self.assertIn("old", merged["mcpServers"])
 
             backup = common._write_json_atomic_with_backup(output_path=output_path, payload={"mcpServers": {}})
             self.assertIsNotNone(backup)
             self.assertTrue(backup.exists())
 
-            malformed = Path(temp_dir) / "bad.json"
+            malformed = root / "bad.json"
             malformed.write_text("[]", encoding="utf-8")
             with self.assertRaises(ValueError):
                 common._parse_json_object_or_raise(text="[]", source_label=str(malformed))
@@ -264,16 +269,18 @@ class TestInstallCoverage(unittest.TestCase):
                     parsed={"mcp_servers": []}, source_label="bad", server_name="gms"
                 )
 
-            workspace = Path(temp_dir) / "workspace"
-            workspace.mkdir()
             output_toml = workspace / ".codex" / "config.toml"
             output_toml.parent.mkdir(parents=True)
             output_toml.write_text("[mcp_servers]\ngms = []\n", encoding="utf-8")
             with self.assertRaises(ValueError):
-                client_configs._render_codex_merged_config(
+                client_configs._generate_codex_config(
+                    workspace_root=workspace,
                     output_path=output_toml,
                     server_name="gms",
-                    server_block='[mcp_servers.gms]\ncommand = "cmd"\nargs = []\n',
+                    command="cmd",
+                    args_prefix=[],
+                    gm_project_root=workspace,
+                    dry_run=True,
                 )
 
     def test_setup_project_config_and_openclaw_skill_branches(self):
