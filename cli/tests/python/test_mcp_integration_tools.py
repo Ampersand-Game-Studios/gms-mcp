@@ -714,6 +714,68 @@ class TestMCPIntegrationTools(unittest.TestCase):
         self.assertTrue(texture_groups.get("ok"))
         self.assertGreaterEqual(int(texture_groups.get("count", 0)), 1)
 
+    def test_forced_safe_delete_preview_lists_every_change_the_apply_makes(self):
+        """Regression: a forced preview once omitted the room instances and code files the apply deleted."""
+        import contextlib
+
+        from gms_helpers.room_instance_helper import add_instance, set_creation_code
+
+        for tool, name in (("gm_create_object", "o_user"), ("gm_create_room", "r_play")):
+            created = self._call_tool(tool, {"name": name, "project_root": str(self.project_root)})
+            self.assertTrue(created.get("ok"), msg=created)
+        with contextlib.chdir(self.project_root):
+            instance = add_instance("r_play", "o_user", 32, 32)
+            set_creation_code("r_play", instance, "score = 10;")
+        code_file = f"rooms/r_play/InstanceCreationCode_{instance}.gml"
+        self.assertTrue((self.project_root / code_file).is_file())
+        order_file = "TestProject.resource_order"
+        (self.project_root / order_file).write_text(
+            json.dumps(
+                {
+                    "FolderOrderSettings": [],
+                    "ResourceOrderSettings": [
+                        {"name": "o_user", "order": 1, "path": "objects/o_user/o_user.yy"},
+                        {"name": "r_play", "order": 2, "path": "rooms/r_play/r_play.yy"},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        def snapshot() -> dict[str, bytes]:
+            return {
+                path.relative_to(self.project_root).as_posix(): path.read_bytes()
+                for path in self.project_root.rglob("*")
+                if path.is_file() and ".gms_mcp" not in path.parts
+            }
+
+        before = snapshot()
+        arguments = {
+            "asset_type": "object",
+            "asset_name": "o_user",
+            "force": True,
+            "project_root": str(self.project_root),
+        }
+        preview = self._call_tool("gm_safe_delete", {**arguments, "dry_run": True})
+        self.assertTrue(preview.get("ok"), msg=preview)
+        self.assertEqual(snapshot(), before, "the preview changed the project")
+        self.assertEqual(preview.get("deleted_code_files"), [code_file])
+        self.assertEqual(len(preview.get("detached_references", [])), 1, msg=preview)
+        self.assertIn("rooms/r_play/r_play.yy", preview["detached_references"][0])
+        self.assertEqual(preview.get("updated_order_files"), [order_file])
+
+        applied = self._call_tool("gm_safe_delete", {**arguments, "dry_run": False})
+        self.assertTrue(applied.get("deleted"), msg=applied)
+        after = snapshot()
+        removed = sorted(set(before) - set(after))
+        modified = sorted(path for path in set(before) & set(after) if before[path] != after[path])
+        # Outside the asset's own folder, the apply deleted and rewrote only what the preview listed.
+        self.assertEqual([path for path in removed if not path.startswith("objects/o_user/")], [code_file])
+        self.assertEqual(modified, [order_file, "TestProject.yyp", "rooms/r_play/r_play.yy"])
+        self.assertEqual(applied.get("updated_order_files"), preview["updated_order_files"])
+        self.assertEqual(applied.get("deleted_code_files"), preview["deleted_code_files"])
+        self.assertEqual(applied.get("detached_references"), preview["detached_references"])
+
     def test_safe_delete_tool_dry_run_and_apply(self):
         create_target = self._call_tool(
             "gm_create_script",

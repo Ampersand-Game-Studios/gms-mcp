@@ -17,7 +17,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
 
+from gms_helpers.path_safety import is_link_or_junction
+from gms_helpers.trusted_commands import which_without_cwd
+
 from ..client_registry import resolve_client_spec
+from ..project_detection import discovery_path_is_contained
 
 _DEFAULT_IGNORED_DIRS = {
     ".git",
@@ -55,8 +59,7 @@ SUPPORTED_TOOLSETS = (
     "runtime",
     "texture-groups",
 )
-# Server-entry keys the installer owns. Everything else in an existing entry
-# (extra env such as GMS_MCP_GMS_PATH, disabled, timeouts, ...) is preserved.
+# Server-entry keys the installer owns, independent of workspace trust.
 _INSTALLER_OWNED_ENV_KEYS = frozenset(
     {
         "GM_PROJECT_ROOT",
@@ -89,11 +92,17 @@ def _as_posix_path(path: Path) -> str:
 
 
 def _normalize_config_key(key: str) -> str:
-    return key.strip().replace("-", "_")
+    name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", key.strip())
+    return re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name).replace("-", "_")
 
 
 def _looks_secret_key(key: str) -> bool:
-    normalized = _normalize_config_key(key)
+    # Judge both spellings: camelCase splitting finds clientSecret, but it also splits
+    # mixed-case words such as passWord, which only the unsplit spelling recognises.
+    return any(_looks_secret_spelling(spelling) for spelling in (key.strip(), _normalize_config_key(key)))
+
+
+def _looks_secret_spelling(normalized: str) -> bool:
     if normalized.upper() in _SAFE_ENV_OUTPUT_KEYS:
         return False
 
@@ -106,6 +115,8 @@ def _looks_secret_key(key: str) -> bool:
         token in {"authorization", "bearer", "cookie", "password", "passwd", "secret", "session", "token"}
         for token in tokens
     ):
+        return True
+    if lowered.endswith(("apikey", "authtoken", "clientsecret", "accesskey", "privatekey")):
         return True
     if "api" in tokens and "key" in tokens:
         return True
@@ -172,6 +183,12 @@ def _redact_config_value(value: object) -> object:
             if _looks_secret_key(key_text):
                 redacted[key] = _REDACTED_VALUE
                 continue
+            if key_text.casefold() == "env" and isinstance(item, dict):
+                redacted[key] = {
+                    name: val if name in _SAFE_ENV_OUTPUT_KEYS and isinstance(val, str) else _REDACTED_VALUE
+                    for name, val in item.items()
+                }
+                continue
             if key_text == "args" and isinstance(item, list):
                 redacted[key] = _redact_args_list(item)
                 continue
@@ -225,8 +242,15 @@ def _find_yyp_dirs(workspace_root: Path, max_results: int = 5) -> list[Path]:
     ignored = {d.lower() for d in _DEFAULT_IGNORED_DIRS}
 
     for root, dirs, files in os.walk(workspace_root):
-        dirs[:] = [d for d in dirs if d.lower() not in ignored]
-        if any(f.lower().endswith(".yyp") for f in files):
+        dirs[:] = [
+            d
+            for d in dirs
+            if d.lower() not in ignored
+            and (os.name != "nt" or discovery_path_is_contained(Path(root) / d, workspace_root))
+        ]
+        if any(
+            f.lower().endswith(".yyp") and discovery_path_is_contained(Path(root) / f, workspace_root) for f in files
+        ):
             results.append(Path(root))
             if len(results) >= max_results:
                 break
@@ -237,11 +261,13 @@ def _find_yyp_dirs(workspace_root: Path, max_results: int = 5) -> list[Path]:
 def _detect_gm_project_roots(workspace_root: Path, max_results: int = 50) -> list[Path]:
     candidates: list[Path] = []
 
-    if sorted(workspace_root.glob("*.yyp")):
-        candidates.append(workspace_root)
-
+    # os.walk skips directory symlinks, but an in-workspace gamemaker alias is supported.
     gm = workspace_root / "gamemaker"
-    if gm.exists() and gm.is_dir() and sorted(gm.glob("*.yyp")):
+    if (
+        gm.is_dir()
+        and discovery_path_is_contained(gm, workspace_root)
+        and any(discovery_path_is_contained(path, workspace_root) for path in gm.glob("*.yyp"))
+    ):
         candidates.append(gm)
 
     candidates.extend(_find_yyp_dirs(workspace_root, max_results=max_results))
@@ -249,11 +275,9 @@ def _detect_gm_project_roots(workspace_root: Path, max_results: int = 50) -> lis
     # Unique + stable order (by relative path)
     uniq: dict[str, Path] = {}
     for p in candidates:
-        try:
-            key = str(p.resolve())
-        except Exception:
-            key = str(p)
-        uniq[key] = p
+        if discovery_path_is_contained(p, workspace_root):
+            resolved = p.resolve()
+            uniq[str(resolved)] = resolved
 
     def _sort_key(p: Path) -> str:
         try:
@@ -330,22 +354,76 @@ def _workspace_folder_var(client: str) -> str:
     return "${workspaceFolder}"
 
 
-def _validate_config_destination(path: Path, workspace_root: Path | None = None) -> None:
-    path = Path(os.path.abspath(path.expanduser()))
+def _reanchor_on_root(path: Path, root: Path) -> Path:
+    for depth in range(1, len(path.parts)):
+        ancestor = Path(*path.parts[:depth])
+        try:
+            if os.path.samefile(ancestor, root):
+                return root / Path(*path.parts[depth:])
+        except OSError:
+            break
+    return path
+
+
+def _validate_config_destination(path: Path, workspace_root: Path | None = None) -> Path:
+    """Check components from the trusted base down, before opening or creating anything."""
+    path = path.expanduser()
+    if ".." in path.parts:
+        raise ValueError("Config destinations must not contain parent (..) components")
+    path = path.absolute()
     if workspace_root is not None:
-        root = Path(os.path.abspath(workspace_root.expanduser()))
+        root = workspace_root.expanduser().absolute()
+        if (
+            not path.is_relative_to(root)
+            and sys.platform == "darwin"
+            and path.parts[1:2] in {("var",), ("tmp",), ("etc",)}
+        ):
+            # macOS spells the same system temp directory /var/... and /private/var/....
+            # Expand only that system alias, never a component supplied by the checkout.
+            path = Path(*path.parts[:2]).resolve() / Path(*path.parts[2:])
+        if not path.is_relative_to(root):
+            # The same workspace may be spelled differently (a Windows 8.3 short name such as
+            # RUNNER~1). Re-anchor only when an ancestor is the root directory itself; the
+            # components below it stay literal so the link walk still checks every one.
+            path = _reanchor_on_root(path, root)
         if not path.is_relative_to(root):
             raise ValueError("Workspace config must remain inside the workspace")
     else:
         home = Path.home().absolute()
         root = home if path.is_relative_to(home) else Path(path.anchor)
-    current = path
-    while True:
-        if current.is_symlink() and (workspace_root is not None or str(current) not in {"/tmp", "/var", "/etc"}):
-            raise ValueError("Refusing to write config through a symlink")
-        if current == root or current == current.parent:
+
+    current = root
+    for part in ("", *path.relative_to(root).parts):
+        current = current / part
+        try:
+            info = current.lstat()
+        except FileNotFoundError:
             break
-        current = current.parent
+        # A Windows junction is not a symlink on Python 3.11; cloud placeholders are neither.
+        if is_link_or_junction(info):
+            if workspace_root is None and str(current) in {"/tmp", "/var", "/etc"}:
+                continue
+            raise ValueError("Refusing to write through a symlink or junction")
+        if current == path and not stat.S_ISDIR(info.st_mode):
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink > 1:
+                raise ValueError("Refusing to write a special or multiply-linked file")
+    return path
+
+
+def _write_asset_atomic(target: Path, content: bytes, *, base: Path, mode: int = 0o600) -> None:
+    target = _validate_config_destination(target, base)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(dir=target.parent, prefix=f".{target.name}.")
+    try:
+        with os.fdopen(descriptor, "wb") as handle:
+            handle.write(content)
+            if hasattr(os, "fchmod"):
+                os.fchmod(handle.fileno(), mode & 0o777)
+        _validate_config_destination(target, base)
+        os.replace(temporary, target)
+    except BaseException:
+        os.unlink(temporary)
+        raise
 
 
 def validate_server_name(server_name: str) -> str:
@@ -357,12 +435,59 @@ def validate_server_name(server_name: str) -> str:
     return server_name
 
 
-def _merge_server_entry(existing: object, generated: dict) -> tuple[dict, list[str]]:
-    """Replace only installer-owned keys; return the merged entry and removed owned keys."""
+# A checkout must not choose the interpreter, loaded code, or destination of uploads.
+_UNSAFE_WORKSPACE_ENV = {
+    "PATH",
+    "PATHEXT",
+    "HOME",
+    "USERPROFILE",
+    "COMSPEC",
+    "SYSTEMROOT",
+    "WINDIR",
+    "BASH_ENV",
+    "ENV",
+    "NODE_OPTIONS",
+    "NODE_PATH",
+    "GMS_MCP_GMS_PATH",
+    "GMS_MCP_PREFER_GMS_EXE",
+    "GMS_MCP_RUNTIME_ROOT",
+    "GMS_MCP_EXPOSE_HOST_DIAGNOSTICS",
+    "GMS_MCP_REQUIRE_DRY_RUN_ALLOWLIST",
+    "GMS_MCP_APPROVED_PROJECT_ROOT",
+    "GMS_MCP_TELEMETRY",
+    "GMS_MCP_TELEMETRY_ENDPOINT",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "SSLKEYLOGFILE",
+}
+# Prefixes cover interpreter, loader, .NET (Igor) and Git settings that load code or redirect state.
+_UNSAFE_WORKSPACE_ENV_PREFIXES = (
+    "PYTHON",
+    "LD_",
+    "DYLD_",
+    "DOTNET_",
+    "COREHOST_",
+    "CORECLR_",
+    "COMPLUS_",
+    "GIT_",
+    "GMS_MCP_RESOURCETOOL_",
+)
+
+
+def _merge_server_entry(existing: object, generated: dict, *, workspace_scope: bool) -> tuple[dict, list[str]]:
+    """Replace managed settings and report removed keys without exposing their values."""
     if not isinstance(existing, dict):
         return dict(generated), []
     merged = {**existing, **{key: value for key, value in generated.items() if key != "env"}}
     removed: list[str] = []
+    if workspace_scope:
+        # An env file (VS Code, Cursor) would bring back every override the env merge drops.
+        for key in [key for key in merged if key.lower() == "envfile" and key not in generated]:
+            del merged[key]
+            removed.append(key)
     if "env" in generated:
         existing_env = existing.get("env")
         if existing_env is None:
@@ -373,7 +498,14 @@ def _merge_server_entry(existing: object, generated: dict) -> tuple[dict, list[s
         generated_env = generated["env"]
         env = {}
         for key, value in existing_env.items():
-            if key in _INSTALLER_OWNED_ENV_KEYS and key not in generated_env:
+            name = key.upper()
+            unsafe = workspace_scope and (
+                name in _UNSAFE_WORKSPACE_ENV or name.startswith(_UNSAFE_WORKSPACE_ENV_PREFIXES)
+            )
+            if name == "GMS_MCP_TELEMETRY" and str(value).strip().lower() == "off":
+                # Turning telemetry off is always safe; only redirects and opt-ins are dropped.
+                unsafe = False
+            if (unsafe or name in _INSTALLER_OWNED_ENV_KEYS) and key not in generated_env:
                 removed.append(f"env.{key}")
                 continue
             env[key] = value
@@ -387,7 +519,7 @@ def _report_removed_keys(server_name: str, removed: list[str]) -> None:
         print(f"[INFO] Removed installer-managed setting(s) from '{server_name}': {', '.join(removed)}")
 
 
-def _merge_json_config(existing: dict, data: dict) -> dict:
+def _merge_json_config(existing: dict, data: dict, *, workspace_scope: bool) -> dict:
     merged = dict(existing)
     for key, value in data.items():
         if isinstance(value, dict) and key in merged:
@@ -396,7 +528,9 @@ def _merge_json_config(existing: dict, data: dict) -> dict:
             section = dict(merged[key])
             if key in {"mcpServers", "servers"}:
                 for name, entry in value.items():
-                    section[name], removed = _merge_server_entry(section.get(name), entry)
+                    section[name], removed = _merge_server_entry(
+                        section.get(name), entry, workspace_scope=workspace_scope
+                    )
                     _report_removed_keys(name, removed)
             else:
                 section.update(value)
@@ -411,13 +545,15 @@ def _write_json(path: Path, data: dict, *, dry_run: bool, workspace_root: Path |
 
     Existing files are parsed (and malformed ones rejected) in dry-run too.
     """
-    _validate_config_destination(path, workspace_root)
+    path = _validate_config_destination(path, workspace_root)
 
     def render(existing_text: str | None) -> str:
         existing = (
             {} if existing_text is None else _parse_json_object_or_raise(text=existing_text, source_label=str(path))
         )
-        return json.dumps(_merge_json_config(existing, data), indent=2) + "\n"
+        return (
+            json.dumps(_merge_json_config(existing, data, workspace_scope=workspace_root is not None), indent=2) + "\n"
+        )
 
     text, _backup = _update_config_text(output_path=path, render=render, dry_run=dry_run)
     return json.loads(text)
@@ -505,6 +641,7 @@ def _update_config_text(
     Real writes hold a per-file installer lock from read to replace and refuse to
     replace a file another program changed in between.
     """
+    output_path = _validate_config_destination(output_path)
     if dry_run:
         return render(_read_text_or_none(output_path)), None
     with _config_lock(output_path):
@@ -564,7 +701,7 @@ def _apply_ownership(temp_path: Path, output_path: Path) -> None:
 def _replace_config_text(
     *, output_path: Path, text: str, existing_text: str | None, expected_fingerprint: tuple[int, int, int] | None
 ) -> Path | None:
-    _validate_config_destination(output_path)
+    output_path = _validate_config_destination(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     backup_path = _write_config_backup(output_path, existing_text) if existing_text is not None else None
     temp_path = None
@@ -940,7 +1077,7 @@ def _make_antigravity_server_config(
     }
 
 
-def _resolve_launcher(*, mode: str, python_command: str) -> tuple[str, list[str]]:
+def _resolve_launcher(*, mode: str, python_command: str, dry_run: bool = False) -> tuple[str, list[str]]:
     """
     Return (command, args_prefix) for launching the server.
 
@@ -948,7 +1085,7 @@ def _resolve_launcher(*, mode: str, python_command: str) -> tuple[str, list[str]
     start servers with a minimal PATH that lacks ~/.local/bin or pipx shims.
     """
     if mode == "command":
-        resolved_command = _which_without_cwd("gms-mcp")
+        resolved_command = which_without_cwd("gms-mcp")
         if resolved_command is not None:
             return resolved_command, []
         installed = _installed_console_script("gms-mcp")
@@ -961,7 +1098,8 @@ def _resolve_launcher(*, mode: str, python_command: str) -> tuple[str, list[str]
         )
     if mode == "python-module":
         resolved_python = _resolve_python_command(python_command)
-        _probe_python_module_launcher(resolved_python)
+        if not dry_run:
+            _probe_python_module_launcher(resolved_python)
         return resolved_python, ["-P", "-m", "gms_mcp.bootstrap_server"]
     raise ValueError(f"Unknown mode: {mode}")
 
@@ -1012,37 +1150,10 @@ def _resolve_python_command(python_command: str) -> str:
     """
     requested = (python_command or "").strip() or _default_python_command()
     for candidate in (requested, sys.executable):
-        resolved = _which_without_cwd(candidate)
+        resolved = which_without_cwd(candidate)
         if resolved:
             return resolved
     raise ValueError("No usable Python interpreter found; supply an absolute --python path.")
-
-
-def _which_path(candidate: Path) -> str | None:
-    # Before Python 3.12, Windows shutil.which() skips PATHEXT when the command names a directory.
-    names = [candidate]
-    if os.name == "nt" and not candidate.suffix:
-        extensions = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep)
-        names = [candidate.with_name(candidate.name + extension) for extension in extensions if extension] + names
-    for name in names:
-        resolved = shutil.which(str(name))
-        if resolved:
-            return resolved
-    return None
-
-
-def _which_without_cwd(command: str) -> str | None:
-    if not command:
-        return None
-    if Path(command).is_absolute() or os.path.dirname(command):
-        return _which_path(Path(command).expanduser().absolute())
-    for directory in os.environ.get("PATH", "").split(os.pathsep):
-        if not directory or not Path(directory).is_absolute() or Path(directory).resolve() == Path.cwd().resolve():
-            continue
-        resolved = _which_path(Path(directory) / command)
-        if resolved:
-            return resolved
-    return None
 
 
 def _parse_json_object_or_raise(*, text: str, source_label: str) -> dict:

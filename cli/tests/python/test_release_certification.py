@@ -177,15 +177,25 @@ class TestReleaseCertification(unittest.TestCase):
 
     def test_publish_workflow_is_ci_and_real_smoke_gated(self):
         publish = (REPO_ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
+        triggers = publish[publish.index("\non:\n") : publish.index("\npermissions:")]
 
-        self.assertIn("workflow_run:", publish)
-        self.assertIn("github.event.workflow_run.conclusion == 'success'", publish)
-        self.assertIn("github.event.workflow_run.event == 'push'", publish)
-        self.assertIn("vars.GMS_MCP_REAL_SMOKE_ENABLED == 'true'", publish)
-        self.assertIn("verify_release_certification.py", publish)
-        self.assertIn("run-id: ${{ github.event.workflow_run.id }}", publish)
+        # Publishing runs on the push itself so the attestation names the built commit;
+        # a workflow_run runs in main's context, and a manual dispatch could skip CI.
+        self.assertIn("  push:", triggers)
+        self.assertNotIn("workflow_run:", triggers)
         self.assertNotIn("workflow_dispatch", publish)
-        self.assertNotIn("github.sha", publish)
+        self.assertNotIn("workflow_run.", publish)
+        self.assertIn("vars.GMS_MCP_REAL_SMOKE_ENABLED == 'true'", publish)
+        self.assertIn('--commit "$SHA"', publish)
+        self.assertIn('if [ "$conclusion" = "success" ]; then', publish)
+        self.assertIn("if: needs.wait_for_ci.outputs.ci_passed == 'true'", publish)
+        self.assertIn("verify_release_certification.py", publish)
+        self.assertIn("run-id: ${{ needs.wait_for_ci.outputs.ci_run_id }}", publish)
+        self.assertIn('--expected-revision "${{ github.sha }}"', publish)
+        self.assertEqual(publish.count("id-token: write"), 1)
+        # Version selection and upload stay in one serialized run per branch.
+        self.assertIn("concurrency:\n  group: pypi-publish-${{ github.ref }}\n  cancel-in-progress: false\n", publish)
+        self.assertEqual(publish.count("concurrency:"), 1)
         self.assertIn("pypa/gh-action-pypi-publish@", publish)
         self.assertNotIn("Verify PyPI project exists", publish)
         self.assertNotIn("first upload manually", publish)
