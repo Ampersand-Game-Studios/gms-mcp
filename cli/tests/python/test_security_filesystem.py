@@ -408,10 +408,10 @@ def test_c3_private_directory_rejects_untrusted_base(tmp_path, kind):
     else:
         path.mkdir(mode=0o755)
         if os.name == "nt":
-            from gms_mcp.server.subprocess_runner import _windows_system_executable
+            from gms_helpers.trusted_commands import windows_system_executable
 
             subprocess.run(
-                [_windows_system_executable("icacls.exe"), str(path), "/grant", "*S-1-1-0:(OI)(CI)(R)"], check=True
+                [windows_system_executable("icacls.exe"), str(path), "/grant", "*S-1-1-0:(OI)(CI)(R)"], check=True
             )
     with pytest.raises(ValidationError):
         private_directory(path)
