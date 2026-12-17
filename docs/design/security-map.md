@@ -67,3 +67,10 @@ The page is `docs/design/security-map.html`, built with `secmap view`.
 - Read the new `services/telemetry-archive` job and the switch of `publish.yml` from `workflow_run` to `push` (same `pypi` environment, `id-token: write` only on the publish job, actions still pinned by SHA, the push CI run for the same commit still required).
 - Two hardening faults in the archive job, reproduced with a local HTTP server and fixed in PR #193: it followed redirects with its bearer token attached, and it wrote manifest object keys such as `../x` outside its temporary folder. Both need a hostile or misrouted archive service, so no row moved; they belong to DATA-02 and SHARE-05.
 - Repository settings still off: Dependabot alerts, code scanning (no analysis), secret scanning for non-provider patterns and validity checks. Secret scanning and push protection are on; no open secret alerts.
+
+### 2026-12-17 · daily review of main 1db93aa and dev 4182f4b · Rating 3.3/5 (unchanged)
+
+- Changes since the last round (`services/telemetry-archive/run.sh` unbuffered output, the Python 3.11 progress-reporter fix in `progress.py`) touch no control.
+- API-06 reproduced against a live loopback server: wrong or missing tokens (`401`) and oversized bodies (`413`) left no trace; the SDK already logged `421` Host and `403` Origin refusals. Fixed: every refusal now writes one throttled stderr line without the token or request. API-06 awaits re-score by a fresh scorer, as does AI-06.
+- Secrets: no hit in the checkout beyond the known placeholders; one tracked image and one past image version over 512 KB not scanned. Dependency audits (pip-audit runtime, dev and build; npm audit) found nothing.
+- Repository settings still off: Dependabot alerts, code scanning (no analysis), private vulnerability reporting, secret scanning for non-provider patterns and validity checks.
