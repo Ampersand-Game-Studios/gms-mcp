@@ -2,6 +2,7 @@
 # Hook: notify-errors
 # Triggers: After gm_run, gm_compile, gm_snapshot_compile, gm_test_run, gm_build_status, or gm_game_start fails.
 # Emits Claude Code hookSpecificOutput.additionalContext JSON so failures reach the model cleanly.
+# Python runs isolated (-I) so modules in the session folder (the GameMaker project) are never imported.
 
 PYTHON_BIN=""
 if command -v python3 >/dev/null 2>&1; then
@@ -12,7 +13,7 @@ else
     exit 0
 fi
 
-exec "$PYTHON_BIN" -c '
+exec "$PYTHON_BIN" -I -c '
 import json
 import re
 import sys
