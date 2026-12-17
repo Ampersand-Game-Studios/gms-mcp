@@ -256,5 +256,45 @@ class TestHardLinksInVcsMetadata(unittest.TestCase):
         self.assertEqual(project_child_path("objects", ".git", project_root=project), project / "objects" / ".git")
 
 
+class TestDryRunDeleteEnvelope(unittest.TestCase):
+    """agent CLI-06: a --json dry-run delete says it is a preview and lists what would change."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.project = _write_project(Path(self._tmp.name) / "game")
+        rel_path = ObjectAsset().create_files(self.project, "o_coin", "")
+        yyp = load_json_loose(self.project / "Fresh.yyp")
+        yyp["resources"].append({"id": {"name": "o_coin", "path": rel_path}})
+        (self.project / "Fresh.yyp").write_text(json.dumps(yyp), encoding="utf-8")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def _delete(self, *extra: str) -> tuple[bool, dict]:
+        return _run_gms_json(["--project-root", str(self.project), "asset", "delete", "object", "o_coin", *extra])
+
+    def test_dry_run_envelope_is_a_preview(self):
+        yyp_before = (self.project / "Fresh.yyp").read_bytes()
+        ok, payload = self._delete("--dry-run")
+        self.assertTrue(ok)
+        self.assertTrue(payload["ok"])
+        self.assertTrue(payload["data"]["dry_run"])
+        self.assertEqual(
+            payload["data"]["would_change"],
+            ["Fresh.yyp", "objects/o_coin/Create_0.gml", "objects/o_coin/o_coin.yy"],
+        )
+        self.assertTrue(payload["message"].startswith("Would delete object 'o_coin'"), payload["message"])
+        self.assertNotIn("completed successfully", payload["message"])
+        self.assertEqual((self.project / "Fresh.yyp").read_bytes(), yyp_before)
+        self.assertTrue((self.project / "objects" / "o_coin" / "o_coin.yy").is_file())
+
+    def test_real_delete_envelope_says_it_deleted(self):
+        ok, payload = self._delete()
+        self.assertTrue(ok, payload)
+        self.assertFalse(payload["data"]["dry_run"])
+        self.assertEqual(payload["message"], "Deleted object 'o_coin'")
+        self.assertFalse((self.project / "objects" / "o_coin").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

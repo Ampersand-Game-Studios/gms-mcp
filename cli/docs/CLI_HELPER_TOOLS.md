@@ -263,6 +263,8 @@ Every `--json` invocation writes one JSON object with these fixed top-level fiel
 | `stdout` | `string` | Captured human-readable stdout produced by the handler, if any. |
 | `stderr` | `string` | Captured stderr produced by the handler, if any. |
 
+A `--dry-run` that previews a change reports `ok: true` when the preview ran, a `message` saying what would change, and `data.dry_run: true`; nothing is written. `asset delete --dry-run` lists the project-relative paths it would change in `data.would_change`, and a real `asset delete` reports `data.dry_run: false`.
+
 ## **CRITICAL: PowerShell Syntax**
 
 **For PowerShell users: Use `;` (semicolon) for command chaining:**
