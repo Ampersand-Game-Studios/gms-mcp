@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..auto_maintenance import handle_maintenance_failure, run_auto_maintenance, validate_asset_creation_safe
+from ..results import AssetResult
 
 # Asset type -> top-level project directory of its registered .yy path.
 ASSET_TYPE_FOLDERS = {
@@ -116,6 +117,11 @@ def delete_asset(args):
             files_to_delete = [disk_path, *(item for item in disk_path.rglob("*") if item.is_file())]
 
         if args.dry_run:
+            would_change = [
+                yyp_file.name,
+                *(item.relative_to(project_root).as_posix() for item in files_to_delete if item.is_file()),
+            ]
+            message = f"Would delete {args.asset_type} '{asset_name}' ({len(would_change)} paths); nothing was changed"
             print(f"[DRY-RUN] Would delete asset '{asset_name}' ({args.asset_type}):")
             print(f"  [FILE] .yyp entry: {registered_path}")
             if registered_path.startswith("rooms/"):
@@ -128,7 +134,14 @@ def delete_asset(args):
                     print(f"    ... and {len(files_to_delete) - 10} more files")
             else:
                 print("  [FILES] No files found on disk")
-            return True
+            return AssetResult(
+                success=True,
+                message=message,
+                data={"dry_run": True, "would_change": would_change},
+                asset_name=asset_name,
+                asset_type=args.asset_type,
+                asset_path=registered_path,
+            )
 
         project_data["resources"] = [resource for resource in resources if resource is not resource_to_remove]
         _remove_resource_order_entries(project_root, project_data, registered_path)
@@ -158,7 +171,14 @@ def delete_asset(args):
 
             print("[OK] Asset deleted and validated successfully!")
 
-        return True
+        return AssetResult(
+            success=True,
+            message=f"Deleted {args.asset_type} '{asset_name}'",
+            data={"dry_run": False},
+            asset_name=asset_name,
+            asset_type=args.asset_type,
+            asset_path=registered_path,
+        )
 
     except Exception as e:
         print(f"[ERROR] Error deleting asset: {e}")

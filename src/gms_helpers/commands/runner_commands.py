@@ -64,7 +64,15 @@ def handle_runner_compile(args) -> RunnerResult:
             )
         else:
             failure_message = runner.last_failure_message or "Build validation failed!"
-            print(f"[ERROR] {failure_message}")
+            compile_errors = getattr(runner, "last_compile_errors", None)
+            if isinstance(compile_errors, (list, tuple)) and compile_errors:
+                # The full message points MCP clients at gm_snapshot_compile, which the gms CLI does not have.
+                count = len(compile_errors)
+                print(
+                    f"[ERROR] The compiler reported {count} {'error' if count == 1 else 'errors'}. Fix them and build again."
+                )
+            else:
+                print(f"[ERROR] {failure_message}")
             failure_data: Dict[str, Any] = {
                 "infrastructure_attempt_count": runner.infrastructure_attempt_count,
                 "retried_infrastructure_failure": runner.retried_infrastructure_failure,

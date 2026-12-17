@@ -4,7 +4,6 @@ import datetime as _dt
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -213,12 +212,6 @@ def _build_codex_env(
     return env
 
 
-def _build_codex_env_args(env: dict[str, str]) -> str:
-    if not env:
-        return ""
-    return " " + " ".join(f"--env {shlex.quote(f'{key}={value}')}" for key, value in env.items())
-
-
 def _parse_toml_or_raise(*, text: str, source_label: str) -> dict:
     """Parse TOML text and return a dictionary; raise a descriptive error on failure."""
     if _toml_parser is None:
@@ -272,25 +265,6 @@ def _merge_codex_text(
     _validate_codex_sections(parsed=parsed, source_label=source_label, server_name=server_name)
     return _upsert_codex_server_config(
         existing_text=existing_text,
-        server_name=server_name,
-        server_block=server_block,
-    )
-
-
-def _render_codex_merged_config(
-    *,
-    output_path: Path,
-    server_name: str,
-    server_block: str,
-) -> str:
-    """
-    Return the final merged Codex TOML payload without writing to disk.
-    Validates existing TOML and section types before merging.
-    """
-    existing_text = output_path.read_text(encoding="utf-8") if output_path.exists() else None
-    return _merge_codex_text(
-        existing_text=existing_text,
-        source_label=str(output_path),
         server_name=server_name,
         server_block=server_block,
     )
@@ -558,18 +532,6 @@ def _validate_antigravity_sections(
     env = target_entry.get("env")
     if env is not None and not isinstance(env, dict):
         raise ValueError(f"Malformed JSON in {source_label}: `mcpServers.{server_name}.env` must be an object.")
-
-
-def _render_antigravity_merged_config(
-    *,
-    output_path: Path,
-    server_name: str,
-    server_entry: dict,
-) -> dict:
-    existing_text = output_path.read_text(encoding="utf-8") if output_path.exists() else None
-    return _merge_antigravity_config(
-        existing_text=existing_text, output_path=output_path, server_name=server_name, server_entry=server_entry
-    )
 
 
 def _merge_antigravity_config(
@@ -844,12 +806,6 @@ def _collect_codex_check_state(*, workspace_root: Path, server_name: str) -> dic
         "problems": problems,
         "not_applicable": False,
     }
-
-
-def _codex_entry_readiness(entry: object) -> tuple[bool, list[str]]:
-    """Validate that an active Codex MCP server entry has required fields."""
-    result = _validate_common_entry(entry, require_project_root=False, env_required=True)
-    return result.ready, result.problems
 
 
 def _print_codex_check(*, workspace_root: Path, server_name: str) -> int:

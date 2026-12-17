@@ -21,6 +21,9 @@ from ..subprocess_runner import _default_timeout_seconds_for_cli_args
 from ..tool_types import OutputMode, RunnerPlatform
 
 
+_LIVE_LOG_HINT_POLL_SECONDS = 0.5
+
+
 def handle_runner_run(args: argparse.Namespace) -> Any:
     """Set bridge credentials only inside the disposable launch worker."""
     from gms_helpers.commands.runner_commands import handle_runner_run as run
@@ -140,7 +143,7 @@ def register(
                 async def follow_compiler_log() -> None:
                     shown = None
                     while True:
-                        await asyncio.sleep(0.5)
+                        await asyncio.sleep(_LIVE_LOG_HINT_POLL_SECONDS)
                         live_log = run_status.read_live_log_hint(hint)
                         if live_log is not None and live_log != shown:
                             shown = live_log

@@ -860,10 +860,11 @@ def validate_parent_path_for_project(project_root: str | Path, parent_path: str)
         if parent_path in folder_paths:
             return True
 
-        available = "\n  - ".join(sorted(path for path in folder_paths if path))
+        available = sorted(path for path in folder_paths if path)
+        choices = "".join(f"\n  - {path}" for path in available) if available else " (the project has no folders yet)"
         raise ValidationError(
-            f"Parent folder path '{parent_path}' not found in project Folders list.\n"
-            f"Available folder paths:\n  - {available}"
+            f"Parent folder path '{parent_path}' not found in the project. "
+            f"Leave the parent path out to use the default folder, or use an existing folder:{choices}"
         )
     except GMSError:
         raise

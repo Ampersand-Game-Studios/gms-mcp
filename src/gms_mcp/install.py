@@ -7,6 +7,7 @@ import argparse
 import json
 import sys
 import time
+from importlib.metadata import PackageNotFoundError, version as package_version
 from pathlib import Path
 
 from .client_registry import (
@@ -19,85 +20,37 @@ from .client_registry import (
 )
 from .install_support.client_configs import (
     _build_claude_plugin_manifest,
-    _build_codex_env,
-    _build_codex_env_args,
-    _collect_antigravity_check_state,
-    _collect_codex_check_state,
     _generate_antigravity_config,
     _generate_claude_code_plugin,
     _generate_codex_config,
     _generate_cursor_config,
     _generate_example_configs,
-    _make_antigravity_server_config,
     _make_claude_code_mcp_config,
-    _make_codex_mcp_config,
-    _make_codex_toml_value,
-    _make_claude_code_plugin_manifest,
-    _parse_toml_or_raise,
     _print_antigravity_app_setup_summary,
     _print_antigravity_check,
     _print_antigravity_check_json,
     _print_codex_app_setup_summary,
     _print_codex_check,
     _print_codex_check_json,
-    _read_antigravity_server_entry,
-    _read_codex_server_entry,
-    _render_antigravity_merged_config,
-    _render_codex_merged_config,
     _render_codex_privacy_safe_preview,
-    _toml_parser,
-    _upsert_codex_server_config,
-    _validate_antigravity_sections,
-    _validate_codex_sections,
 )
 from .install_support.common import (
-    ConfigState,
     ONBOARDING_PROFILES,
-    ReadinessResult,
-    _apply_safe_profile_env,
-    _as_posix_path,
-    _collect_standard_check_state,
-    _default_antigravity_config_path,
     _default_python_command,
-    _detect_gm_project_roots,
-    _find_yyp_dirs,
-    _looks_secret_flag,
-    _looks_secret_key,
     _make_server_config,
-    _normalize_config_key,
-    _parse_json_object_or_raise,
-    _print_standard_app_setup_summary,
-    _print_standard_check,
-    _print_standard_check_json,
-    _redact_args_list,
+    _privacy_safe_path_label,
     _redact_config_value,
     _relpath_posix_or_none,
     _resolve_antigravity_config_path,
-    _resolve_json_entry_root,
     _resolve_launcher,
-    _resolve_python_command,
     _select_gm_project_root,
-    _validate_common_entry,
-    _workspace_folder_var,
-    _write_json,
-    _write_json_atomic_with_backup,
     _which_without_cwd,
     validate_server_name,
 )
 from .install_support.flow import (
-    _collect_client_check_state,
     _install_action_label,
-    _maybe_install_openclaw_skills,
     _run_canonical_flow,
-    _run_setup_for_client,
-    _scope_not_applicable_reason,
     _should_prompt_after_init,
-)
-from .install_support.naming import (
-    HAS_NAMING_CONFIG as _HAS_NAMING_CONFIG,
-    PROJECT_CONFIG_FILE,
-    create_default_config_file,
-    get_factory_defaults,
 )
 from .install_support.project import _setup_project_config
 from .star_cta import HELP_EPILOG, maybe_print_star_cta
@@ -109,19 +62,6 @@ from .telemetry import (
     queue_event,
     resolve_state,
 )
-
-
-def _privacy_safe_path_label(path: Path, *, workspace_root: Path) -> str:
-    """Display a useful config target without exposing an absolute host path."""
-    resolved = path.expanduser().resolve(strict=False)
-    for base, prefix in ((workspace_root, "."), (Path.home(), "~")):
-        try:
-            relative = resolved.relative_to(base.expanduser().resolve(strict=False))
-        except ValueError:
-            continue
-        relative_label = relative.as_posix()
-        return prefix if not relative_label else f"{prefix}/{relative_label}"
-    return "<host-path>"
 
 
 def _legacy_checks_only(args: argparse.Namespace) -> bool:
@@ -232,11 +172,19 @@ def _write_requested_json_configs(
             print("       For Claude Code CLI, use --claude-code (per-project) instead.")
 
 
+def _package_version() -> str:
+    try:
+        return package_version("gms-mcp")
+    except PackageNotFoundError:
+        return "unknown"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Generate MCP client configs for the GameMaker MCP server.",
         epilog=HELP_EPILOG,
     )
+    parser.add_argument("--version", action="version", version=f"gms-mcp-init {_package_version()}")
     parser.add_argument("--workspace-root", default=".", help="Workspace root where configs should be written.")
     parser.add_argument(
         "--server-name",

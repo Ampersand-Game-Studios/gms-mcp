@@ -207,9 +207,17 @@ def _redact_private_paths(value: object) -> object:
     )
 
 
-def _privacy_safe_path_label(path: Path) -> str:
-    """Return a stable label suitable for machine-readable installer output."""
-    return "<host-path>" if path.is_absolute() else path.as_posix()
+def _privacy_safe_path_label(path: Path, *, workspace_root: Path) -> str:
+    """Show a config path relative to the workspace (./) or home (~/), never another absolute host path."""
+    resolved = path.expanduser().resolve(strict=False)
+    for base, prefix in ((workspace_root, "."), (Path.home(), "~")):
+        try:
+            relative = resolved.relative_to(base.expanduser().resolve(strict=False))
+        except ValueError:
+            continue
+        relative_label = relative.as_posix()
+        return prefix if not relative_label or relative_label == "." else f"{prefix}/{relative_label}"
+    return "<host-path>"
 
 
 def _find_yyp_dirs(workspace_root: Path, max_results: int = 5) -> list[Path]:
@@ -607,7 +615,7 @@ def _make_server_config(
     toolsets: str | None = None,
 ) -> dict:
     workspace_var = _workspace_folder_var(client)
-    env: dict[str, str] = {}
+    env: dict[str, str] = {"PYTHONUNBUFFERED": "1"}
 
     if gm_project_root_rel_posix:
         env["GM_PROJECT_ROOT"] = f"{workspace_var}/{gm_project_root_rel_posix}".replace("//", "/")

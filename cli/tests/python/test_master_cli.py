@@ -38,6 +38,7 @@ class TestMasterCLI(unittest.TestCase):
         self.assertIn("workflow", stdout)
         self.assertIn("room", stdout)
         self.assertIn("maintenance", stdout)
+        self.assertIn("Project:", stdout)
 
         # Category help tests
         categories = ["asset", "event", "workflow", "room", "maintenance"]
@@ -125,7 +126,8 @@ class TestMasterCLI(unittest.TestCase):
         """Test version flag."""
         returncode, stdout, stderr = self.run_gms_command(["--version"])
         self.assertEqual(returncode, 0)
-        self.assertIn("GMS Tools 2.0", stdout)
+        self.assertRegex(stdout.strip(), r"^gms \S+$")
+        self.assertNotIn("GMS Tools", stdout)
 
     def test_invalid_commands(self):
         """Test error handling for invalid commands."""

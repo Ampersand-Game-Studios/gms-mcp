@@ -221,10 +221,10 @@ def test_second_live_reload_start_does_not_spawn_a_duplicate(tmp_path, user_conf
             }
         )
     )
-    first = live_reload.start(tmp_path)
+    first = live_reload.start(tmp_path, startup_wait_seconds=0.05)
     try:
         assert first["ok"] and first["started"] and first["pid"]
-        second = live_reload.start(tmp_path)
+        second = live_reload.start(tmp_path, startup_wait_seconds=0.05)
         assert second["ok"] and second["already_running"] and second["pid"] == first["pid"]
         assert live_reload.stop(tmp_path)["stopped"]
     finally:

@@ -218,14 +218,14 @@ def raise_if_stopped() -> None:
 
 
 def sleep_unless_stopped(seconds: float) -> None:
-    """Sleep in short steps so a stop request ends a long wait within half a second."""
-    deadline = time.monotonic() + seconds
-    while True:
-        raise_if_stopped()
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return
-        time.sleep(min(0.5, remaining))
+    """Sleep until ``seconds`` have passed, unwinding immediately when a stop is requested."""
+    tracker = _CURRENT.get()
+    if tracker is None:
+        if seconds > 0:
+            time.sleep(seconds)
+        return
+    if tracker._stop.wait(timeout=max(0.0, seconds)):
+        raise RunStopped("The run was stopped on request.")
 
 
 def waiting_sleep(stage: str, **details: Any):

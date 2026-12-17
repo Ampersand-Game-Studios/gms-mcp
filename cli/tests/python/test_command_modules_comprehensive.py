@@ -1,228 +1,242 @@
 #!/usr/bin/env python3
-"""
-Comprehensive test suite for all command modules.
-"""
+"""Behavior tests for CLI command handler modules on real temporary projects."""
 
-import sys
-import os
-import unittest
-from unittest.mock import Mock, patch, MagicMock, call
-from pathlib import Path
-import tempfile
+from __future__ import annotations
+
 import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
-# Define PROJECT_ROOT
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-
-# Add src directory to path
 SRC_ROOT = PROJECT_ROOT / "src"
-sys.path.insert(0, str(SRC_ROOT))
+if str(SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(SRC_ROOT))
 
-# Import all command modules
-from gms_helpers.commands.asset_commands import handle_asset_create, handle_asset_delete
-from gms_helpers.commands.event_commands import (
-    handle_event_add,
-    handle_event_remove,
-    handle_event_duplicate,
-    handle_event_list,
-    handle_event_validate,
-    handle_event_fix,
-)
-from gms_helpers.commands.workflow_commands import (
-    handle_workflow_duplicate,
-    handle_workflow_rename,
-    handle_workflow_swap_sprite,
-    handle_workflow_safe_delete,
-)
-from gms_helpers.commands.room_commands import (
-    handle_room_layer_add,
-    handle_room_layer_remove,
-    handle_room_layer_list,
-    handle_room_duplicate,
-    handle_room_rename,
-    handle_room_delete,
-    handle_room_list,
-    handle_room_instance_add,
-    handle_room_instance_remove,
-    handle_room_instance_list,
-)
+from gms_helpers.assets import ObjectAsset, RoomAsset, ScriptAsset
+from gms_helpers.commands.asset_commands import handle_asset_create
+from gms_helpers.commands.event_commands import handle_event_add, handle_event_list
 from gms_helpers.commands.maintenance_commands import (
-    handle_maintenance_auto,
-    handle_maintenance_lint,
-    handle_maintenance_validate_json,
-    handle_maintenance_list_orphans,
-    handle_maintenance_prune_missing,
-    handle_maintenance_validate_paths,
-    handle_maintenance_dedupe_resources,
     handle_maintenance_normalize_names,
-    handle_maintenance_sync_events,
-    handle_maintenance_clean_old_files,
-    handle_maintenance_clean_orphans,
-    handle_maintenance_fix_issues,
+    handle_maintenance_validate_json,
 )
+from gms_helpers.commands.room_commands import handle_room_instance_list, handle_room_layer_add
+from gms_helpers.commands.workflow_commands import handle_workflow_duplicate, handle_workflow_safe_delete
+from gms_helpers.utils import load_json_loose
 
 
-class TestAssetCommands(unittest.TestCase):
-    """Test asset command functions."""
+def _create_project(root: Path) -> Path:
+    for folder in ("objects", "sprites", "scripts", "rooms", "folders"):
+        (root / folder).mkdir(parents=True, exist_ok=True)
+    yyp_data = {
+        "$GMProject": "v1",
+        "%Name": "TestProject",
+        "name": "TestProject",
+        "Folders": [
+            {
+                "$GMFolder": "",
+                "%Name": "Scripts",
+                "folderPath": "folders/Scripts.yy",
+                "name": "Scripts",
+                "resourceType": "GMFolder",
+                "resourceVersion": "2.0",
+            },
+            {
+                "$GMFolder": "",
+                "%Name": "Objects",
+                "folderPath": "folders/Objects.yy",
+                "name": "Objects",
+                "resourceType": "GMFolder",
+                "resourceVersion": "2.0",
+            },
+            {
+                "$GMFolder": "",
+                "%Name": "Rooms",
+                "folderPath": "folders/Rooms.yy",
+                "name": "Rooms",
+                "resourceType": "GMFolder",
+                "resourceVersion": "2.0",
+            },
+        ],
+        "resources": [],
+        "RoomOrderNodes": [],
+        "resourceType": "GMProject",
+        "resourceVersion": "2.0",
+    }
+    (root / "TestProject.yyp").write_text(json.dumps(yyp_data, indent=2), encoding="utf-8")
+    return root
 
+
+class _ProjectTestCase(unittest.TestCase):
     def setUp(self):
-        """Set up test fixtures."""
-        self.test_args = Mock()
+        self._temp = tempfile.TemporaryDirectory()
+        self.project_root = _create_project(Path(self._temp.name))
+        self._old_cwd = Path.cwd()
+        os.chdir(self.project_root)
 
-    @patch("gms_helpers.commands.asset_commands.create_script")
-    def test_handle_asset_create_script(self, mock_create):
-        """Test creating a script asset."""
-        mock_create.return_value = True
-        self.test_args.asset_type = "script"
+    def tearDown(self):
+        os.chdir(self._old_cwd)
+        self._temp.cleanup()
 
-        result = handle_asset_create(self.test_args)
+    def _register_resource(self, name: str, rel_path: str) -> None:
+        yyp_path = self.project_root / "TestProject.yyp"
+        data = load_json_loose(yyp_path)
+        assert data is not None
+        data["resources"].append({"id": {"name": name, "path": rel_path}})
+        yyp_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+class TestAssetCommands(_ProjectTestCase):
+    """Test asset command handlers against a real project."""
+
+    def test_handle_asset_create_script(self):
+        args = SimpleNamespace(
+            asset_type="script",
+            name="scr_demo",
+            parent_path="folders/Scripts.yy",
+            constructor=False,
+            code="function scr_demo() { return 1; }\n",
+            skip_maintenance=True,
+            no_auto_fix=True,
+            maintenance_verbose=False,
+            project_root=str(self.project_root),
+        )
+
+        result = handle_asset_create(args)
 
         self.assertTrue(result)
-        mock_create.assert_called_once_with(self.test_args)
+        self.assertTrue((self.project_root / "scripts" / "scr_demo" / "scr_demo.yy").is_file())
+        self.assertIn("scr_demo", (self.project_root / "scripts" / "scr_demo" / "scr_demo.gml").read_text("utf-8"))
+        project = load_json_loose(self.project_root / "TestProject.yyp")
+        assert project is not None
+        self.assertIn("scr_demo", [entry["id"]["name"] for entry in project["resources"]])
 
 
-class TestEventCommands(unittest.TestCase):
-    """Test event command functions."""
+class TestEventCommands(_ProjectTestCase):
+    """Test event command handlers against a real object asset."""
 
     def setUp(self):
-        """Set up test fixtures."""
-        self.test_args = Mock()
+        super().setUp()
+        rel = ObjectAsset().create_files(self.project_root, "o_player", "folders/Objects.yy")
+        self._register_resource("o_player", rel)
 
-    @patch("gms_helpers.commands.event_commands.add_event")
-    def test_handle_event_add(self, mock_add):
-        """Test adding an event."""
-        mock_add.return_value = True
-        self.test_args.object = "o_player"
-        self.test_args.event = "create"
-        self.test_args.template = None
+    def test_handle_event_add_and_list(self):
+        add_result = handle_event_add(SimpleNamespace(object="o_player", event="create", template="hp = 10;\n"))
+        self.assertTrue(add_result)
+        gml_path = self.project_root / "objects" / "o_player" / "Create_0.gml"
+        self.assertTrue(gml_path.is_file())
+        self.assertIn("hp = 10;", gml_path.read_text(encoding="utf-8"))
 
-        result = handle_event_add(self.test_args)
+        list_result = handle_event_list(SimpleNamespace(object="o_player"))
+        self.assertTrue(list_result.success)
+        self.assertEqual(list_result.data["count"], 1)
+        self.assertEqual(list_result.data["events"][0]["filename"], "Create_0.gml")
 
-        self.assertTrue(result)
-        mock_add.assert_called_once_with("o_player", "create", "", overwrite=False)
 
-    @patch("gms_helpers.commands.event_commands.list_events")
-    def test_handle_event_list_returns_structured_result(self, mock_list):
-        """Event list commands wrap raw helper lists in a result envelope."""
-        mock_list.return_value = [{"event": "create"}]
-        self.test_args.object = "o_player"
+class TestWorkflowCommands(_ProjectTestCase):
+    """Test workflow command handlers against real project assets."""
 
-        result = handle_event_list(self.test_args)
+    def setUp(self):
+        super().setUp()
+        rel = ScriptAsset().create_files(self.project_root, "scr_origin", "folders/Scripts.yy")
+        self._register_resource("scr_origin", rel)
+
+    def test_handle_workflow_duplicate(self):
+        args = SimpleNamespace(
+            project_root=str(self.project_root),
+            asset_path="scripts/scr_origin/scr_origin.yy",
+            new_name="scr_copy",
+            yes=True,
+        )
+        with patch("gms_helpers.commands.workflow_commands.should_compile_verify_after_mutation", return_value=False):
+            result = handle_workflow_duplicate(args)
 
         self.assertTrue(result.success)
-        self.assertEqual(result.data["events"], [{"event": "create"}])
-        self.assertEqual(result.data["count"], 1)
+        self.assertTrue((self.project_root / "scripts" / "scr_copy" / "scr_copy.yy").is_file())
+        project = load_json_loose(self.project_root / "TestProject.yyp")
+        assert project is not None
+        names = [entry["id"]["name"] for entry in project["resources"]]
+        self.assertIn("scr_origin", names)
+        self.assertIn("scr_copy", names)
 
-
-class TestWorkflowCommands(unittest.TestCase):
-    """Test workflow command functions."""
-
-    def setUp(self):
-        """Set up test fixtures."""
-        self.test_args = Mock()
-
-    @patch("gms_helpers.commands.workflow_commands.transaction_is_active", return_value=True)
-    @patch("gms_helpers.commands.workflow_commands.duplicate_asset")
-    def test_handle_workflow_duplicate(self, mock_dup, _transaction_active):
-        """Test duplicating an asset."""
-        mock_dup.return_value = MagicMock(success=True)
-        self.test_args.project_root = "."
-        self.test_args.asset_path = "scripts/scr_test/scr_test.yy"
-        self.test_args.new_name = "scr_new"
-
-        result = handle_workflow_duplicate(self.test_args)
+    def test_handle_workflow_safe_delete(self):
+        args = SimpleNamespace(
+            project_root=str(self.project_root),
+            asset_type="script",
+            asset_name="scr_origin",
+            force=False,
+            apply=True,
+        )
+        with patch("gms_helpers.commands.workflow_commands.should_compile_verify_after_mutation", return_value=False):
+            result = handle_workflow_safe_delete(args)
 
         self.assertTrue(result.success)
-
-    @patch("gms_helpers.commands.workflow_commands.transaction_is_active", return_value=True)
-    @patch("gms_helpers.commands.workflow_commands.safe_delete_asset")
-    def test_handle_workflow_safe_delete(self, mock_safe_delete, _transaction_active):
-        """Test dependency-aware safe delete command handler."""
-        mock_safe_delete.return_value = {
-            "ok": True,
-            "blocked": False,
-            "deleted": True,
-        }
-        self.test_args.project_root = "."
-        self.test_args.asset_type = "script"
-        self.test_args.asset_name = "scr_test"
-        self.test_args.force = True
-        self.test_args.apply = True
-
-        result = handle_workflow_safe_delete(self.test_args)
-        self.assertTrue(result)
-        mock_safe_delete.assert_called_once()
+        self.assertFalse((self.project_root / "scripts" / "scr_origin").exists())
+        project = load_json_loose(self.project_root / "TestProject.yyp")
+        assert project is not None
+        self.assertEqual(project["resources"], [])
 
 
-class TestRoomCommands(unittest.TestCase):
-    """Test room command functions."""
+class TestRoomCommands(_ProjectTestCase):
+    """Test room command handlers against a real room asset."""
 
     def setUp(self):
-        """Set up test fixtures."""
-        self.test_args = Mock()
+        super().setUp()
+        rel = RoomAsset().create_files(self.project_root, "r_test", "folders/Rooms.yy")
+        self._register_resource("r_test", rel)
 
-    @patch("gms_helpers.commands.room_commands.add_layer")
-    def test_handle_room_layer_add(self, mock_add):
-        """Test adding a room layer."""
-        mock_add.return_value = True
-        self.test_args.room_name = "r_test"
-        self.test_args.layer_name = "Instances_New"
-        self.test_args.layer_type = "instance"
-        self.test_args.depth = 100
-        self.test_args.tileset = None
+    def test_handle_room_layer_add_and_instance_list(self):
+        add_result = handle_room_layer_add(
+            SimpleNamespace(
+                room_name="r_test",
+                layer_name="Instances_New",
+                layer_type="instance",
+                depth=100,
+                tileset=None,
+            )
+        )
+        self.assertTrue(add_result.success)
+        room_data = load_json_loose(self.project_root / "rooms" / "r_test" / "r_test.yy")
+        assert room_data is not None
+        layer_names = [layer["name"] for layer in room_data["layers"]]
+        self.assertIn("Instances_New", layer_names)
 
-        result = handle_room_layer_add(self.test_args)
+        list_result = handle_room_instance_list(SimpleNamespace(room_name="r_test", layer=None))
+        self.assertTrue(list_result.success)
+        self.assertEqual(list_result.data["room_name"], "r_test")
+        self.assertEqual(list_result.data["instances"], [])
 
-        self.assertTrue(result)
-        mock_add.assert_called_once_with("r_test", "Instances_New", "instance", 100, tileset_name=None)
 
-    @patch("gms_helpers.commands.room_commands.list_instances")
-    def test_handle_room_instance_list_returns_structured_result(self, mock_list):
-        """Instance list commands wrap raw helper lists in a result envelope."""
-        mock_list.return_value = [{"name": "inst_1"}]
-        self.test_args.room_name = "r_test"
-        self.test_args.layer = None
+class TestMaintenanceCommands(_ProjectTestCase):
+    """Test maintenance command handlers against a real project."""
 
-        result = handle_room_instance_list(self.test_args)
+    def test_handle_maintenance_normalize_names(self):
+        rel = RoomAsset().create_files(self.project_root, "bad_room", "folders/Rooms.yy")
+        self._register_resource("bad_room", rel)
+
+        result = handle_maintenance_normalize_names(
+            SimpleNamespace(project_root=str(self.project_root), fix=False, asset_type="room")
+        )
 
         self.assertTrue(result.success)
-        self.assertEqual(result.data["instances"], [{"name": "inst_1"}])
-        self.assertEqual(result.data["room_name"], "r_test")
+        self.assertTrue(result.data["dry_run"])
+        planned = result.data["planned"]
+        self.assertEqual(len(planned), 1)
+        self.assertEqual(planned[0]["asset_name"], "bad_room")
+        self.assertEqual(planned[0]["target_name"], "r_bad_room")
+        self.assertTrue((self.project_root / "rooms" / "bad_room" / "bad_room.yy").is_file())
 
+    def test_handle_maintenance_validate_json_reports_invalid_files(self):
+        (self.project_root / "broken.yy").write_text("{not valid json", encoding="utf-8")
 
-class TestMaintenanceCommands(unittest.TestCase):
-    """Test maintenance command functions."""
-
-    def setUp(self):
-        self.test_args = Mock()
-
-    @patch("gms_helpers.commands.maintenance_commands.normalize_asset_names")
-    def test_handle_maintenance_normalize_names(self, mock_normalize):
-        """Test naming normalization handler."""
-        mock_normalize.return_value = {
-            "ok": True,
-            "dry_run": True,
-            "planned": [],
-            "skipped": [],
-        }
-        self.test_args.project_root = "."
-        self.test_args.fix = False
-        self.test_args.asset_type = "room"
-
-        result = handle_maintenance_normalize_names(self.test_args)
-
-        self.assertTrue(result)
-        mock_normalize.assert_called_once_with(project_root=".", fix=False, asset_type="room")
-
-    @patch("gms_helpers.commands.maintenance_commands.maint_validate_json_command")
-    def test_handle_maintenance_validate_json_normalizes_bool_failure(self, mock_validate):
-        """Maintenance commands expose structured failures instead of bare booleans."""
-        mock_validate.return_value = False
-
-        result = handle_maintenance_validate_json(self.test_args)
+        result = handle_maintenance_validate_json(SimpleNamespace())
 
         self.assertFalse(result.success)
-        self.assertEqual(result.error.type, "legacy_boolean_result")
+        self.assertGreaterEqual(result.issues_found, 1)
 
 
 if __name__ == "__main__":

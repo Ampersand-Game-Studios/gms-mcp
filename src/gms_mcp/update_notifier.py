@@ -31,7 +31,19 @@ PYPI_RELEASE_URL = "https://pypi.org/project/gms-mcp/"
 GITHUB_RELEASE_URL = "https://github.com/Ampersand-Game-Studios/gms-mcp/releases/latest"
 PYPI_JSON_URL = "https://pypi.org/pypi/gms-mcp/json"
 GITHUB_JSON_URL = "https://api.github.com/repos/Ampersand-Game-Studios/gms-mcp/releases/latest"
-_VERSION_TOKEN_RE = re.compile(r"\d+|[A-Za-z]+")
+# PEP 440 public version (local labels after "+" are ignored for update notices).
+_PEP440_RE = re.compile(
+    r"""^\s*v?
+    (?:(?P<epoch>\d+)!)?
+    (?P<release>\d+(?:\.\d+)*)
+    (?:[-_.]?(?P<pre_l>alpha|beta|preview|pre|rc|a|b|c)[-_.]?(?P<pre_n>\d+)?)?
+    (?:-(?P<post_n1>\d+)|[-_.]?(?P<post_l>post|rev|r)[-_.]?(?P<post_n2>\d+)?)?
+    (?:[-_.]?(?P<dev_l>dev)[-_.]?(?P<dev_n>\d+)?)?
+    (?:\+[a-z0-9]+(?:[-_.][a-z0-9]+)*)?
+    \s*$""",
+    re.VERBOSE | re.IGNORECASE,
+)
+_PRE_RANK = {"a": 0, "alpha": 0, "b": 1, "beta": 1, "c": 2, "rc": 2, "pre": 2, "preview": 2}
 
 
 class _CachedUpdateState(TypedDict):
@@ -79,33 +91,36 @@ def _iso_to_ts(value: Any) -> float | None:
         return None
 
 
-def _version_key(raw_version: str) -> tuple[tuple[int, int | str], ...]:
-    precedence = {
-        "dev": -3,
-        "a": -2,
-        "alpha": -2,
-        "b": -1,
-        "beta": -1,
-        "rc": 0,
-        "post": 1,
-    }
-    pieces: list[tuple[int, int | str]] = []
-    for token in _VERSION_TOKEN_RE.findall(raw_version.replace("-", ".")):
-        if token.isdigit():
-            pieces.append((1, int(token)))
-        else:
-            pieces.append((0, precedence.get(token.lower(), 0)))
-            pieces.append((2, token.lower()))
-    return tuple(pieces)
+def _version_key(raw_version: str) -> tuple[Any, ...] | None:
+    """Sort key that orders versions as PEP 440 does, or None when the text is not a version."""
+    match = _PEP440_RE.match(raw_version)
+    if match is None:
+        return None
+    release = [int(part) for part in match.group("release").split(".")]
+    while len(release) > 1 and release[-1] == 0:
+        release.pop()
+    is_post = match.group("post_n1") is not None or match.group("post_l") is not None
+    has_dev = match.group("dev_l") is not None
+    if match.group("pre_l"):
+        pre = (_PRE_RANK[match.group("pre_l").lower()], int(match.group("pre_n") or 0))
+    elif has_dev and not is_post:
+        pre = (-1, 0)  # 1.0.dev5 sorts before 1.0a1
+    else:
+        pre = (3, 0)  # a final release sorts after its pre-releases
+    post_number = match.group("post_n1") or match.group("post_n2")
+    post = (1, int(post_number or 0)) if is_post else (0, 0)
+    dev = (0, int(match.group("dev_n") or 0)) if has_dev else (1, 0)
+    return (int(match.group("epoch") or 0), tuple(release), pre, post, dev)
 
 
 def _is_newer(candidate: str | None, current: str) -> bool:
-    if not candidate or candidate == current:
+    if not candidate:
         return False
-    try:
-        return _version_key(candidate) > _version_key(current)
-    except Exception:
-        return candidate != current
+    candidate_key = _version_key(candidate)
+    current_key = _version_key(current)
+    if candidate_key is None or current_key is None:
+        return False
+    return candidate_key > current_key
 
 
 def get_current_version() -> str:

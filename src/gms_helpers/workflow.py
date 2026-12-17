@@ -31,6 +31,7 @@ from typing import Dict, Any, List, Tuple, Optional
 
 # Direct imports - no complex fallbacks needed
 from .path_safety import project_child_path, validate_resource_name
+from .reference_scanner import NON_CODE_ASSET_TYPES, is_gml_identifier
 from .utils import (
     load_json_loose,
     save_pretty_json_gm,
@@ -139,11 +140,15 @@ def _asset_from_path(project_root: Path, asset_path: str):
     return asset_type, folder_path, asset_name
 
 
-def _validate_asset_name(name: str) -> str:
+def _validate_asset_name(name: str, asset_type: str) -> str:
     candidate = str(name).strip()
     path = Path(candidate)
     if not candidate or path.is_absolute() or len(path.parts) != 1 or candidate in {".", ".."}:
         raise InvalidAssetTypeError(f"Invalid asset name '{name}'. Path separators are not allowed.")
+    if asset_type not in NON_CODE_ASSET_TYPES and not is_gml_identifier(candidate):
+        raise InvalidAssetTypeError(
+            f"Invalid asset name '{name}'. Use letters, digits and underscores, not starting with a digit."
+        )
     return candidate
 
 
@@ -510,7 +515,7 @@ def _remove_resource_order_entries(
 def duplicate_asset(project_root: Path, asset_path: str, new_name: str, *, yes: bool = False) -> AssetResult:
     project_root = Path(project_root).resolve()
     asset_type, src_folder, old_name = _asset_from_path(project_root, asset_path)
-    new_name = _validate_asset_name(new_name)
+    new_name = _validate_asset_name(new_name, asset_type)
     if asset_type == "folder":
         raise InvalidAssetTypeError("Folder resources cannot be duplicated with the asset workflow.")
     asset_dir = _asset_directory(asset_type)
@@ -631,7 +636,7 @@ def duplicate_asset(project_root: Path, asset_path: str, new_name: str, *, yes: 
 def rename_asset(project_root: Path, asset_path: str, new_name: str) -> AssetResult:
     project_root = Path(project_root).resolve()
     asset_type, src_folder, old_name = _asset_from_path(project_root, asset_path)
-    new_name = _validate_asset_name(new_name)
+    new_name = _validate_asset_name(new_name, asset_type)
     if asset_type == "folder":
         raise InvalidAssetTypeError("Folder resources cannot be renamed with the asset workflow.")
     asset_dir = _asset_directory(asset_type)

@@ -11,12 +11,64 @@ from .results import mcp_tool_result, public_mcp_result
 
 _DASHBOARD_URI = "ui://gms-mcp/project-dashboard.html"
 
+# Singular and plural card labels for the asset type keys get_project_stats counts.
+_TYPE_LABELS = {
+    "animcurve": ("Animation curve", "Animation curves"),
+    "extension": ("Extension", "Extensions"),
+    "folder": ("Folder", "Folders"),
+    "font": ("Font", "Fonts"),
+    "includedfile": ("Included file", "Included files"),
+    "note": ("Note", "Notes"),
+    "object": ("Object", "Objects"),
+    "particlesystem": ("Particle system", "Particle systems"),
+    "path": ("Path", "Paths"),
+    "room": ("Room", "Rooms"),
+    "script": ("Script", "Scripts"),
+    "sequence": ("Sequence", "Sequences"),
+    "shader": ("Shader", "Shaders"),
+    "sound": ("Sound", "Sounds"),
+    "sprite": ("Sprite", "Sprites"),
+    "tileset": ("Tile set", "Tile sets"),
+    "timeline": ("Timeline", "Timelines"),
+}
+
+
+def _plural(count: int, singular: str, plural: str) -> str:
+    return singular if count == 1 else plural
+
+
+def _type_label(type_key: str, count: int) -> str:
+    singular, plural = _TYPE_LABELS.get(type_key, (type_key.capitalize(), type_key.capitalize()))
+    return _plural(count, singular, plural)
+
+
+def _dashboard_cards(payload: dict) -> list[dict]:
+    """Labelled count cards: assets and folders first, then each asset type by label."""
+    cards = [
+        {"label": _plural(count, singular, plural), "count": count}
+        for key, singular, plural in (
+            ("total_resources", "Asset", "Assets"),
+            ("total_folders", "Folder", "Folders"),
+        )
+        if isinstance(count := payload.get(key), int)
+    ]
+    by_type = payload.get("counts_by_type")
+    if isinstance(by_type, dict):
+        type_cards = [
+            {"label": _type_label(key, count), "count": count}
+            for key, count in by_type.items()
+            if isinstance(count, int)
+        ]
+        cards.extend(sorted(type_cards, key=lambda card: card["label"]))
+    return cards
+
+
 _DASHBOARD_HTML = r"""<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>GameMaker Project Dashboard</title>
+  <title>GameMaker project dashboard</title>
   <style>
     :root { color-scheme: light dark; font-family: ui-sans-serif, system-ui, sans-serif; }
     body { margin: 0; padding: 16px; background: var(--color-background-primary, Canvas); color: var(--color-text-primary, CanvasText); }
@@ -31,7 +83,7 @@ _DASHBOARD_HTML = r"""<!doctype html>
   </style>
 </head>
 <body>
-  <header><h1 id="title">GameMaker Project</h1><span id="status">Connecting…</span></header>
+  <header><h1 id="title">GameMaker project</h1><span id="status"></span></header>
   <p id="summary">Waiting for project data.</p>
   <section id="counts" aria-live="polite"></section>
   <script>
@@ -77,24 +129,23 @@ _DASHBOARD_HTML = r"""<!doctype html>
       }
       function render(result) {
         const payload = toolPayload(result);
-        if (!payload) { status.textContent = "No data"; summary.textContent = "Project data was unavailable."; return; }
-        title.textContent = payload.project_name || "GameMaker Project";
-        summary.textContent = payload.summary || "Project overview";
+        if (!payload) { status.textContent = "Unavailable"; summary.textContent = "Project data was unavailable."; return; }
+        title.textContent = payload.project_name || "GameMaker project";
+        summary.textContent = payload.summary || "";
         counts.replaceChildren();
-        const values = { "Assets": payload.total_resources, "Folders": payload.total_folders, ...payload.counts_by_type };
-        Object.entries(values).filter(([, value]) => Number.isFinite(value)).sort(([a], [b]) => a.localeCompare(b)).forEach(([label, value]) => {
+        (Array.isArray(payload.cards) ? payload.cards : []).forEach(({ label, count }) => {
           const card = document.createElement("div");
           card.className = "card";
           const number = document.createElement("span");
           number.className = "value";
-          number.textContent = String(value);
+          number.textContent = String(count);
           const name = document.createElement("span");
           name.className = "label";
           name.textContent = label;
           card.append(number, name);
           counts.append(card);
         });
-        status.textContent = payload.ok === false ? "Unavailable" : "Current";
+        status.textContent = payload.ok === false ? "Unavailable" : "";
       }
 
       window.addEventListener("message", (event) => {
@@ -103,7 +154,6 @@ _DASHBOARD_HTML = r"""<!doctype html>
         if (message.id === initializeId && message.result) {
           applyHostContext(message.result.hostContext);
           send({ jsonrpc: "2.0", method: "ui/notifications/initialized", params: {} });
-          status.textContent = "Waiting for data…";
           watchSize();
         } else if (message.method === "ui/notifications/tool-result") {
           render(message.params);
@@ -142,7 +192,7 @@ def create_project_dashboard_app(
         resource_uri=_DASHBOARD_URI,
         visibility=["model", "app"],
         name="gm_project_dashboard",
-        title="GameMaker Project Dashboard",
+        title="GameMaker project dashboard",
         description="Show a read-only dashboard summarizing the active GameMaker project.",
         annotations=ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True),
     )
@@ -153,7 +203,7 @@ def create_project_dashboard_app(
 
             stats = get_project_stats(project_directory)
             project_files = sorted(project_directory.glob("*.yyp"))
-            project_name = project_files[0].stem if project_files else "GameMaker Project"
+            project_name = project_files[0].stem if project_files else "GameMaker project"
             payload = public_mcp_result(
                 {
                     "ok": "error" not in stats,
@@ -187,12 +237,13 @@ def create_project_dashboard_app(
             )
         total = int(payload.get("total_resources", 0)) if isinstance(payload, dict) else 0
         summary = (
-            f"{project_name} contains {total} project assets."
+            f"{project_name} contains {total} project {_plural(total, 'asset', 'assets')}."
             if isinstance(payload, dict) and payload.get("ok")
             else f"Project statistics are unavailable for {project_name}."
         )
         if isinstance(payload, dict):
             payload["summary"] = summary
+            payload["cards"] = _dashboard_cards(payload)
         return CallToolResult(
             content=[TextContent(type="text", text=summary + "\n" + json.dumps(payload, sort_keys=True))],
             structured_content=payload,
@@ -203,7 +254,7 @@ def create_project_dashboard_app(
         _DASHBOARD_URI,
         _DASHBOARD_HTML,
         name="gm_project_dashboard_ui",
-        title="GameMaker Project Dashboard",
+        title="GameMaker project dashboard",
         description="Self-contained read-only GameMaker project summary dashboard.",
         csp=ResourceCsp(),
         prefers_border=True,

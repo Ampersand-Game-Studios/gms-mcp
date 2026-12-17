@@ -11,7 +11,7 @@ When creating a new script file for functions or constructors.
 
 1. **Create the script**:
    ```bash
-   gms asset create script scr_player_utils --parent-path "folders/Scripts.yy"
+   gms asset create script scr_player_utils
    ```
 
 2. **Edit the .gml file** to add your function with JSDoc:

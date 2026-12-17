@@ -52,7 +52,9 @@ class TestRunnerGapCoverage(unittest.TestCase):
     def _make_runner(self) -> GameMakerRunner:
         return GameMakerRunner(self.project_root)
 
-    def test_platform_helpers_and_state_helpers(self):
+    def test_platform_helpers_and_compile_state(self):
+        from gms_helpers.snapshot_build import BuildResult
+
         with patch("gms_helpers.runner_support.targets.platform.system", return_value="Linux"):
             self.assertEqual(detect_default_target_platform(), "Linux")
         with patch("gms_helpers.runner_support.targets.platform.system", return_value="Darwin"):
@@ -61,27 +63,27 @@ class TestRunnerGapCoverage(unittest.TestCase):
         self.assertEqual(normalize_platform_target("android"), "Android")
         self.assertEqual(normalize_platform_target(" custom "), " custom ")
         self.assertEqual(_to_igor_platform("macOS"), "Mac")
-
-        runner = self._make_runner()
-        with patch("gms_helpers.runner_process.platform.system", return_value="Windows"):
-            self.assertEqual(runner._normalize_path_for_popen(), {})
-        with patch("gms_helpers.runner_process.platform.system", return_value="Linux"):
-            self.assertEqual(runner._normalize_path_for_popen(), {"start_new_session": True})
-
-        cmd = ["igor"]
-        runner._append_runtime_type_arg(cmd, "YYC")
-        self.assertIn("/runtime=YYC", cmd)
-        cmd = ["igor"]
-        runner._append_runtime_type_arg(cmd, "GMS2 YYC")
-        self.assertIn("/runtime=YYC", cmd)
         self.assertEqual(normalize_runtime_type("GMS2 VM"), "VM")
         self.assertEqual(normalize_runtime_type("gmrt-vm"), "GMRT VM")
         with self.assertRaises(RuntimeNotFoundError):
             ensure_igor_supported_runtime_type("GMRT")
-        runner._clear_last_result("compile")
-        runner._remember_failure("failed")
-        self.assertEqual(runner.last_action_label, "compile")
-        self.assertEqual(runner.last_failure_message, "failed")
+
+        runner = self._make_runner()
+        with patch(
+            "gms_helpers.snapshot_build.snapshot_compile",
+            return_value=({"ok": False, "message": "compile failed"}, BuildResult(False, "BUILD_FAILED"), None, None),
+        ):
+            self.assertFalse(runner.compile_project(platform_target="macOS"))
+        self.assertEqual(runner.last_action_label, "snapshot compile")
+        self.assertEqual(runner.last_failure_message, "compile failed")
+
+        with patch(
+            "gms_helpers.snapshot_build.snapshot_compile",
+            return_value=({"ok": True}, BuildResult(True, "COMPILE_OK"), None, None),
+        ):
+            self.assertTrue(runner.compile_project(platform_target="macOS"))
+        self.assertEqual(runner.last_action_label, "snapshot compile")
+        self.assertIsNone(runner.last_failure_message)
 
     def test_find_project_file_and_runtime_selection(self):
         runner = self._make_runner()

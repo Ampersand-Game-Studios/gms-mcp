@@ -1,6 +1,14 @@
 from __future__ import annotations
 
 import sys
+from importlib.metadata import PackageNotFoundError, version as package_version
+
+
+def _package_version() -> str:
+    try:
+        return package_version("gms-mcp")
+    except PackageNotFoundError:
+        return "unknown"
 
 
 def _server_main(argv: list[str] | None = None) -> int:
@@ -30,6 +38,9 @@ def main(argv: list[str] | None = None) -> int:
     if args[0] in {"-h", "--help"}:
         print("usage: gms-mcp [server|doctor|init] ...")
         print("Run bare `gms-mcp` with no arguments to start the MCP server.")
+        return 0
+    if args[0] in {"-V", "--version"}:
+        print(f"gms-mcp {_package_version()}")
         return 0
 
     command, rest = args[0], args[1:]
