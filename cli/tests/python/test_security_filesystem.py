@@ -512,7 +512,9 @@ def test_c6_doc_regex_limits_and_timeout(monkeypatch):
 
     entry = lambda name: SimpleNamespace(name=name, category="math", subcategory="numbers")
     monkeypatch.setattr(
-        search, "fetch_function_index", lambda cache: {name: entry(name) for name in ["aaa", "aab", "xyz"]}
+        search,
+        "fetch_function_index",
+        lambda cache, progress=None: {name: entry(name) for name in ["aaa", "aab", "xyz"]},
     )
     assert [e["name"] for e in search.list_functions(pattern="aa", limit=1)["results"]] == ["aaa"]
 

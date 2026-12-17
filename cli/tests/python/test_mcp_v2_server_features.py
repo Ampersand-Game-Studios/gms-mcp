@@ -97,6 +97,44 @@ class GMSMCPV2FeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("TestGame contains", _text_content(result.content[0]))
         self.assertEqual(_structured_content(result)["project_name"], "TestGame")
 
+    async def test_dashboard_cards_are_labelled_in_words(self):
+        (self.project_root / "TestGame.yyp").write_text(
+            json.dumps(
+                {
+                    "name": "TestGame",
+                    "resources": [
+                        {"id": {"name": "obj_player", "path": "objects/obj_player/obj_player.yy"}},
+                        {"id": {"name": "obj_enemy", "path": "objects/obj_enemy/obj_enemy.yy"}},
+                        {"id": {"name": "ac_jump", "path": "animcurves/ac_jump/ac_jump.yy"}},
+                    ],
+                    "IncludedFiles": [{"name": "levels.json", "filePath": "datafiles"}],
+                    "Folders": [{"name": "Objects", "folderPath": "folders/Objects.yy"}],
+                }
+            ),
+            encoding="utf-8",
+        )
+        async with Client(build_server(), mode="2026-07-28") as client:
+            result = await client.call_tool("gm_project_dashboard", {})
+
+        cards = _structured_content(result)["cards"]
+        self.assertEqual(
+            cards,
+            [
+                {"label": "Assets", "count": 3},
+                {"label": "Folder", "count": 1},
+                {"label": "Animation curve", "count": 1},
+                {"label": "Included file", "count": 1},
+                {"label": "Objects", "count": 2},
+            ],
+        )
+        self.assertIn("TestGame contains 3 project assets.", _text_content(result.content[0]))
+
+    def test_every_asset_type_has_a_card_label(self):
+        from gms_helpers.introspection import ASSET_TYPE_MAP
+        from gms_mcp.server.mcp_apps import _TYPE_LABELS
+
+        self.assertEqual(set(ASSET_TYPE_MAP.values()), set(_TYPE_LABELS))
+
     async def test_dashboard_failure_is_structured_and_does_not_leak_host_details(self):
         with patch(
             "gms_helpers.introspection.get_project_stats",

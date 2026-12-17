@@ -28,6 +28,7 @@ from gms_helpers.event_helper import (
 from gms_helpers.exceptions import AssetNotFoundError, GMSError, ValidationError
 from gms_helpers.gml_docs.cache import CachedDoc, FunctionIndexEntry
 from gms_helpers.gml_docs.fetcher import (
+    CATEGORY_PAGES,
     GMLDocParser,
     IndexParser,
     SimpleHTMLTextExtractor,
@@ -170,7 +171,7 @@ class TestFetcherCoverage(unittest.TestCase):
         self.assertEqual(result["draw_sprite"].name, "draw_sprite")
         cache.save_index.assert_not_called()
 
-    def test_fetch_function_index_does_not_persist_partial_fetch(self):
+    def test_fetch_function_index_persists_partial_fetch_with_failed_pages(self):
         cache = MagicMock()
         cache.get_index.return_value = None
 
@@ -184,9 +185,12 @@ class TestFetcherCoverage(unittest.TestCase):
 
         self.assertIn("draw_sprite", result)
         self.assertEqual(result["draw_sprite"].category, "Drawing")
-        self.assertEqual(result["draw_sprite"].subcategory, "Sprites_And_Tiles")
-        # Category pages failed, so the partial index is returned but never cached.
-        cache.save_index.assert_not_called()
+        self.assertEqual(result["draw_sprite"].subcategory, "Sprites And Tiles")
+        # The partial index is cached, with every failed page recorded for a later retry.
+        cache.save_index.assert_called_once()
+        failed = cache.save_index.call_args.kwargs["failed_pages"]
+        self.assertNotIn("Drawing/Sprites_And_Tiles/Sprites_And_Tiles.htm", failed)
+        self.assertEqual(len(failed), len(CATEGORY_PAGES) - 1)
 
     def test_fetch_function_index_saves_complete_fetch_and_rejects_big_drops(self):
         def complete_fetch(url: str, timeout: float = 30.0) -> str:
