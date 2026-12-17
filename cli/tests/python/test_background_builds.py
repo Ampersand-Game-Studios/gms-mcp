@@ -218,7 +218,7 @@ def test_a_waited_run_returns_its_result_or_hands_over(tmp_path: Path):
         assert release.wait(20)
         return {"ok": True, "status": "COMPILED"}
 
-    handed_over = asyncio.run(background_runs.run(directory, "compile", "gm_snapshot_compile", slow, wait_seconds=0.3))
+    handed_over = asyncio.run(background_runs.run(directory, "compile", "gm_snapshot_compile", slow, wait_seconds=0.1))
     assert (handed_over["ok"], handed_over["finished"], handed_over["status"]) == (True, False, "STILL_RUNNING")
     assert handed_over["stage"] == "compiling" and 'gm_build_status(label="compile")' in handed_over["next"]
     release.set()
@@ -423,10 +423,16 @@ def test_status_can_return_when_the_stage_changes(tmp_path: Path):
         work.mkdir()
         return {"ok": True, "status": "COMPILED", "label": label}, None, work, None
 
-    with _server(tmp_path) as (server, _project), patch.object(snapshot_build, "snapshot_compile", fake_compile):
+    from gms_mcp.server.tools import snapshot as snapshot_tools
+
+    with (
+        _server(tmp_path) as (server, _project),
+        patch.object(snapshot_build, "snapshot_compile", fake_compile),
+        patch.object(snapshot_tools, "_STATUS_POLL_SECONDS", 0.02),
+    ):
         _call(server, "gm_snapshot_compile", background=True)
         _wait_until(lambda: _call(server, "gm_build_status", wait_seconds=0).get("stage") == "waiting for a build slot")
-        threading.Timer(0.5, step.set).start()
+        threading.Timer(0.05, step.set).start()
         started = time.monotonic()
         changed = _call(server, "gm_build_status", wait_seconds=30, until="change")
         assert time.monotonic() - started < 15
@@ -454,23 +460,25 @@ def test_a_blocking_build_hands_over_instead_of_staying_silent(tmp_path: Path):
         return {"ok": True, "status": "COMPILED", "label": label}, None, work, None
 
     with (
-        _server(tmp_path) as (server, _project),
+        _server(tmp_path) as (server, project),
         patch.object(snapshot_build, "snapshot_compile", fake_compile),
         patch.dict(os.environ, {"GMS_MCP_BUILD_CALL_WAIT_SECONDS": "1"}),
     ):
-        started = time.monotonic()
-        raw = asyncio.run(server.call_tool("gm_snapshot_compile", {"label": "slow"}))
-        assert time.monotonic() - started < 10
-        assert raw.is_error is False
-        handed_over = unwrap_call_tool_result(raw)
-        assert (handed_over["status"], handed_over["finished"], handed_over["stage"]) == (
-            "STILL_RUNNING",
-            False,
-            "compiling",
-        )
-        assert 'gm_build_status(label="slow")' in handed_over["next"]
-        release.set()
-        assert _call(server, "gm_build_status", label="slow", wait_seconds=20)["status"] == "COMPILED"
+        assert background_runs.call_wait_seconds(project, False) == 1.0
+        with patch.object(background_runs, "call_wait_seconds", lambda _root, bg: 0.0 if bg else 0.1):
+            started = time.monotonic()
+            raw = asyncio.run(server.call_tool("gm_snapshot_compile", {"label": "slow"}))
+            assert time.monotonic() - started < 10
+            assert raw.is_error is False
+            handed_over = unwrap_call_tool_result(raw)
+            assert (handed_over["status"], handed_over["finished"], handed_over["stage"]) == (
+                "STILL_RUNNING",
+                False,
+                "compiling",
+            )
+            assert 'gm_build_status(label="slow")' in handed_over["next"]
+            release.set()
+            assert _call(server, "gm_build_status", label="slow", wait_seconds=20)["status"] == "COMPILED"
 
 
 def test_a_failed_build_is_a_result_not_a_tool_error(tmp_path: Path):
@@ -588,7 +596,10 @@ def test_a_working_tree_compile_hands_over_and_still_holds_up_changes(tmp_path: 
                 "elapsed_seconds": 41.2345,
             }
 
-        with patch("gms_mcp.server.tools.runner._run_with_fallback", fake_compile):
+        with (
+            patch("gms_mcp.server.tools.runner._run_with_fallback", fake_compile),
+            patch("gms_mcp.server.tools.runner._LIVE_LOG_HINT_POLL_SECONDS", 0.02),
+        ):
             async with Client(server, mode="2026-07-28") as client:
 
                 async def call(tool: str, **arguments):
@@ -603,10 +614,10 @@ def test_a_working_tree_compile_hands_over_and_still_holds_up_changes(tmp_path: 
 
                 # The request is over, the compiler is not: a change to the project must still wait.
                 change = asyncio.create_task(call("gm_safe_delete", asset_type="script", asset_name="scr_none"))
-                done, _pending = await asyncio.wait({change}, timeout=1.0)
+                done, _pending = await asyncio.wait({change}, timeout=0.15)
                 assert not done, "a change ran while the compiler was reading the project"
 
-                running = unwrap_call_tool_result(await call("gm_build_status", label="working_tree", wait_seconds=2))
+                running = unwrap_call_tool_result(await call("gm_build_status", label="working_tree", wait_seconds=0.1))
                 assert running["log_tail"] == ["Compile Scripts..."], "the compiler's own lines are shown"
 
                 gate.set()
@@ -623,7 +634,10 @@ def test_a_working_tree_compile_hands_over_and_still_holds_up_changes(tmp_path: 
                 assert "run_seconds" in result
                 await asyncio.wait_for(change, timeout=20)
 
-    with _server(tmp_path) as (server, _project), patch.dict(os.environ, {"GMS_MCP_BUILD_CALL_WAIT_SECONDS": "1"}):
+    with (
+        _server(tmp_path) as (server, _project),
+        patch.object(background_runs, "call_wait_seconds", lambda _root, bg: 0.0 if bg else 0.1),
+    ):
         asyncio.run(scenario(server))
 
 
@@ -640,7 +654,10 @@ def test_a_working_tree_compile_can_be_stopped_and_frees_the_project(tmp_path: P
                 cancelled.append(True)
                 raise
 
-        with patch("gms_mcp.server.tools.runner._run_with_fallback", fake_compile):
+        with (
+            patch("gms_mcp.server.tools.runner._run_with_fallback", fake_compile),
+            patch("gms_mcp.server.tools.runner._LIVE_LOG_HINT_POLL_SECONDS", 0.02),
+        ):
             async with Client(server, mode="2026-07-28") as client:
                 started = unwrap_call_tool_result(await client.call_tool("gm_compile", {"background": True}))
                 assert (started["status"], started["label"]) == ("STARTED", "working_tree")
@@ -876,8 +893,20 @@ def test_a_command_line_build_that_times_out_ends_the_tools_its_compiler_started
         "time.sleep(300)\n"
     )
 
-    # Long enough for the stand-in to have started its tool on a slow machine.
-    assert snapshot_build._default_run_igor([sys.executable, "-c", stand_in], tmp_path / "build.log", 5.0) == -9
+    real_monotonic = time.monotonic
+    start = real_monotonic()
+
+    def clock() -> float:
+        elapsed = real_monotonic() - start
+        if tool_pid_file.is_file() and tool_pid_file.read_text().isdigit():
+            return start + 5.0 + elapsed
+        return start + min(elapsed, 0.25) if elapsed < 10.0 else start + elapsed
+
+    with (
+        patch.object(snapshot_build, "_IGOR_POLL_SECONDS", 0.02),
+        patch.object(snapshot_build.time, "monotonic", side_effect=clock),
+    ):
+        assert snapshot_build._default_run_igor([sys.executable, "-c", stand_in], tmp_path / "build.log", 0.5) == -9
 
     tool_pid = int(tool_pid_file.read_text())
     _wait_until(lambda: not _process_alive(tool_pid), seconds=10)
@@ -905,7 +934,7 @@ def test_a_stop_is_not_over_while_a_tool_that_ignores_it_is_still_running(tmp_pa
         _wait_until(lambda: ready.is_file() and ready.read_text().isdigit(), seconds=20)
         tool_pid = int(ready.read_text())
 
-        snapshot_build._end_process_tree(compiler, grace_seconds=1.0)
+        snapshot_build._end_process_tree(compiler, grace_seconds=0.1)
 
         assert compiler.poll() is not None
         assert not _process_alive(tool_pid), "the build slot would be released with the tool still writing"
@@ -942,7 +971,7 @@ def test_an_exiting_server_waits_for_its_runs_to_end_what_they_started(tmp_path:
                 time.sleep(0.01)
             raise run_status.RunStopped("stopped")
         finally:
-            time.sleep(0.4)  # ending the game, giving back the lease, removing the project copy
+            time.sleep(0.08)  # ending the game, giving back the lease, removing the project copy
             cleaned_up.append(True)
 
     directory = _run_dir(tmp_path, "test")
@@ -1006,7 +1035,7 @@ def test_a_stop_that_came_too_late_does_not_claim_to_have_stopped_anything(tmp_p
     directory = _run_dir(tmp_path, "live")
     asyncio.run(background_runs.run(directory, "live", "gm_game_start", game_start, wait_seconds=0))
     _wait_until(lambda: background_runs.status(directory).get("stage") == "connecting to the game")
-    threading.Timer(0.2, release.set).start()
+    threading.Timer(0.05, release.set).start()
 
     report = background_runs.stop(directory)
 

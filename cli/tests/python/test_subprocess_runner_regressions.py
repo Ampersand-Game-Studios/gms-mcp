@@ -38,7 +38,7 @@ class TestSubprocessRunnerRegressions(unittest.TestCase):
                 os.kill(pid, 0)
             except ProcessLookupError:
                 return
-            time.sleep(0.05)
+            time.sleep(0.01)
         self.fail(f"descendant process {pid} was still alive after tree termination")
 
     def test_subprocess_is_created_in_an_isolated_process_group(self):
@@ -88,7 +88,7 @@ class TestSubprocessRunnerRegressions(unittest.TestCase):
                     _run_subprocess_async(
                         cmd,
                         cwd=cwd,
-                        timeout_seconds=1,
+                        timeout_seconds=0.15,
                         heartbeat_seconds=0.1,
                         tool_name="pytest-timeout",
                         execution_mode="test",
@@ -131,16 +131,20 @@ class TestSubprocessRunnerRegressions(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             cwd = Path(td)
+            import shutil
+
+            sleep_bin = shutil.which("sleep")
+            grandchild_cmd = [sleep_bin, "60"] if sleep_bin else [sys.executable, "-c", "import time; time.sleep(60)"]
             child_code = (
                 "import subprocess,sys,time; "
-                "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(60)']); "
+                f"child=subprocess.Popen({grandchild_cmd!r}); "
                 "print(child.pid,flush=True); time.sleep(60)"
             )
             result = asyncio.run(
                 _run_subprocess_async(
                     [sys.executable, "-u", "-c", child_code],
                     cwd=cwd,
-                    timeout_seconds=1,
+                    timeout_seconds=0.35,
                     heartbeat_seconds=0.1,
                     tool_name="pytest-descendant-timeout",
                     execution_mode="test",
@@ -172,7 +176,17 @@ class TestSubprocessRunnerRegressions(unittest.TestCase):
                     execution_mode="test",
                 )
             )
-            await asyncio.sleep(0.5)
+            log_dir = _ensure_log_dir(tmp)
+            deadline = time.monotonic() + 5
+            started = False
+            while not started and time.monotonic() < deadline:
+                for log_path in log_dir.glob(f"{tool_name}-*.log"):
+                    if "[stdout] start" in log_path.read_text(encoding="utf-8", errors="replace"):
+                        started = True
+                        break
+                if not started:
+                    await asyncio.sleep(0.01)
+            self.assertTrue(started)
             task.cancel()
             # Ensure cancellation propagates quickly (i.e., we actually terminate).
             await asyncio.wait_for(task, timeout=8)
@@ -225,7 +239,7 @@ class TestSubprocessRunnerRegressions(unittest.TestCase):
                         if line.startswith("[stdout] "):
                             descendant_pid = int(line.removeprefix("[stdout] "))
                             break
-                await asyncio.sleep(0.05)
+                await asyncio.sleep(0.01)
             self.assertIsNotNone(descendant_pid)
             task.cancel()
             with self.assertRaises(asyncio.CancelledError):

@@ -283,7 +283,7 @@ def query_tilemap(
         total_cells += layer_w * layer_h
         if total_cells > MAX_TILE_CELLS:
             raise ValidationError(f"Tilemap query exceeds the {MAX_TILE_CELLS} cell limit; select a layer")
-    budget = _QueryBudget(cells=max_cells, clusters=max_cells)
+    budget = _QueryBudget(cells=max_cells, clusters=max_cells, histogram_bins=MAX_QUERY_HISTOGRAM_BINS)
     payload = [
         _query_layer(
             root,

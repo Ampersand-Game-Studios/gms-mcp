@@ -27,7 +27,7 @@ class TestUpdateNotifier(unittest.TestCase):
             raise OSError("released")
 
         with (
-            patch.object(update_notifier, "REQUEST_TIMEOUT_SECONDS", 0.2),
+            patch.object(update_notifier, "REQUEST_TIMEOUT_SECONDS", 0.05),
             patch("gms_mcp.update_notifier.urllib.request.urlopen", side_effect=stalled_urlopen),
         ):
             started = time.monotonic()

@@ -34,13 +34,37 @@ def test_diagnostic_fields_redact_credentials_and_never_dump_payload():
         "error": {"message": "Access denied", "details": {"api_key": "key-secret", "password": "pw-secret"}},
         "authorization": "auth-secret",
         "credentials": {"message": "nested-secret"},
-        "stderr": "Authorization: Bearer bearer-secret\ntoken=token-secret password=pw-secret",
-        "stdout": "command --api-key key-secret https://user:pw-secret@example.test/path",
+        "stderr": (
+            "Authorization: Bearer bearer-secret\n"
+            "token=token-secret password=pw-secret passwd:passwd-secret secret=bare-secret\n"
+            '{"api_key": "json-key-secret", "private_key": \'priv-key-secret\'}\n'
+            'my_custom_access_key_v2: custom-access-secret, CREDENTIAL = "quoted cred secret"'
+        ),
+        "stdout": (
+            "command --api-key key-secret --password=inline-pw-secret --access-key   spaced-access-secret "
+            "prefix/token=slash-secret https://user:pw-secret@example.test/path"
+        ),
     }
     summary = _error_text(result)
     assert "Access denied" in summary
     assert "[REDACTED]" in summary
-    for secret in ["key-secret", "pw-secret", "auth-secret", "nested-secret", "bearer-secret", "token-secret"]:
+    for secret in [
+        "key-secret",
+        "pw-secret",
+        "passwd-secret",
+        "bare-secret",
+        "json-key-secret",
+        "priv-key-secret",
+        "custom-access-secret",
+        "quoted cred secret",
+        "inline-pw-secret",
+        "spaced-access-secret",
+        "slash-secret",
+        "auth-secret",
+        "nested-secret",
+        "bearer-secret",
+        "token-secret",
+    ]:
         assert secret not in summary
 
 

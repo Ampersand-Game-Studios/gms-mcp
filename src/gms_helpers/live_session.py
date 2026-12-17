@@ -316,7 +316,7 @@ def _start(
             and process.poll() is None
         ):
             run_status.raise_if_stopped()
-            time.sleep(0.2)
+            time.sleep(min(0.2, max(0.0, deadline - time.monotonic())))
         # Give the endpoint a moment to send its handshake.
         handshake_deadline = time.monotonic() + 2.0
         while owns_bridge and bridge.is_connected and bridge.hello is None and time.monotonic() < handshake_deadline:

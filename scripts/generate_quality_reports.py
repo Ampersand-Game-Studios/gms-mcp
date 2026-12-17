@@ -503,9 +503,8 @@ def categorize_tool(name: str) -> str:
 
 
 def scan_tool_references(tests_dir: Path, tools: List[str]) -> List[str]:
-    referenced: List[str] = []
-    if not tests_dir.exists():
-        return referenced
+    if not tests_dir.exists() or not tools:
+        return []
 
     tests_text = []
     for path in sorted(tests_dir.glob("test_*.py")):
@@ -515,8 +514,10 @@ def scan_tool_references(tests_dir: Path, tools: List[str]) -> List[str]:
             continue
 
     full_text = "\n".join(tests_text)
+    tokens = set(re.findall(r"\w+", full_text))
+    referenced: List[str] = []
     for tool in tools:
-        if re.search(rf"\b{re.escape(tool)}\b", full_text):
+        if tool in tokens or (not tool.isidentifier() and re.search(rf"\b{re.escape(tool)}\b", full_text)):
             referenced.append(tool)
     return referenced
 

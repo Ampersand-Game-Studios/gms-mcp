@@ -163,12 +163,18 @@ class GMSMCPV2FeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(str(self.project_root.parent), _text_content(result.content[0]))
 
     async def test_external_project_edit_reaches_a_modern_client_subscription(self):
-        async with Client(build_server(), mode="2026-07-28") as client:
-            async with client.listen(resource_subscriptions=["gms://project/index"]) as subscription:
-                (self.project_root / "external_edit.gml").write_text(
-                    "show_debug_message('external');", encoding="utf-8"
-                )
-                event = await asyncio.wait_for(anext(subscription), timeout=3)
+        from gms_mcp.server import mcp_v2
+
+        with (
+            patch.object(mcp_v2, "_DEFAULT_POLL_SECONDS", 0.02),
+            patch.object(mcp_v2, "_DEFAULT_DEBOUNCE_SECONDS", 0.02),
+        ):
+            async with Client(build_server(), mode="2026-07-28") as client:
+                async with client.listen(resource_subscriptions=["gms://project/index"]) as subscription:
+                    (self.project_root / "external_edit.gml").write_text(
+                        "show_debug_message('external');", encoding="utf-8"
+                    )
+                    event = await asyncio.wait_for(anext(subscription), timeout=3)
 
         if not isinstance(event, ResourceUpdated):
             raise AssertionError(f"Expected resource update, got {event!r}")
