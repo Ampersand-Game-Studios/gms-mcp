@@ -4,10 +4,21 @@ Command handlers for GML documentation operations.
 
 from __future__ import annotations
 
-import json
+import sys
 from typing import Any, Dict
 
 from ..results import OperationResult
+
+
+def _index_progress(done: int, total: int) -> None:
+    """Show index-fetch progress on stderr (stdout stays the command's result)."""
+    stream = sys.stderr
+    if stream.isatty():
+        end = "\n" if done == total else ""
+        stream.write(f"\r[INFO] Fetching the GML manual index: {done}/{total} pages{end}")
+    elif done == 0:
+        stream.write(f"[INFO] Fetching the GML manual index ({total} pages)...\n")
+    stream.flush()
 
 
 def _doc_success(message: str, data: Dict[str, Any]) -> OperationResult:
@@ -29,7 +40,7 @@ def handle_doc_lookup(args) -> OperationResult:
     """Handle the doc lookup command."""
     from gms_helpers.gml_docs import lookup
 
-    result = lookup(args.function_name, force_refresh=getattr(args, "refresh", False))
+    result = lookup(args.function_name, force_refresh=getattr(args, "refresh", False), progress=_index_progress)
 
     if result.get("ok"):
         print(f"\n{result['name']}")
@@ -89,6 +100,7 @@ def handle_doc_search(args) -> OperationResult:
         args.query,
         category=getattr(args, "doc_category", None),
         limit=getattr(args, "limit", 20),
+        progress=_index_progress,
     )
 
     if result.get("ok"):
@@ -123,6 +135,7 @@ def handle_doc_list(args) -> OperationResult:
         category=getattr(args, "doc_category", None),
         pattern=getattr(args, "pattern", None),
         limit=getattr(args, "limit", 100),
+        progress=_index_progress,
     )
 
     if result.get("ok"):
@@ -168,7 +181,7 @@ def handle_doc_categories(args) -> OperationResult:
     """Handle the doc categories command."""
     from gms_helpers.gml_docs import list_categories
 
-    result = list_categories()
+    result = list_categories(progress=_index_progress)
 
     if result.get("ok"):
         print(f"\nGML Documentation Categories ({result['count']} total)\n")
@@ -205,6 +218,8 @@ def handle_doc_cache_stats(args) -> OperationResult:
         print(f"Index age: {age_str}")
 
     print(f"Functions in index: {stats['index_function_count']}")
+    if stats["index_failed_pages"]:
+        print(f"Manual pages to retry: {len(stats['index_failed_pages'])}")
     print(f"Cached function docs: {stats['cached_function_count']}")
     print(f"Cache size: {stats['cache_size_kb']:.1f} KB")
 

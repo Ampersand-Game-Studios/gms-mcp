@@ -115,8 +115,8 @@ Comprehensive command documentation for when you need syntax details.
 
 ```bash
 # Create
-gms asset create object o_name --parent-path "folders/Objects.yy"
-gms asset create script scr_name --parent-path "folders/Scripts.yy"
+gms asset create object o_name
+gms asset create script scr_name
 gms event add o_name create
 
 # Run

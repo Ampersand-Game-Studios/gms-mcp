@@ -117,9 +117,18 @@ def handle_event_validate(args):
     """Handle event validation."""
     object_name, yy_path, failure = _registered_object_yy(args)
     if failure is not None:
+        print(f"[ERROR] {failure.message}")
         return failure
     results = sync_object_events(str(yy_path), dry_run=True)
-    success = results["orphaned_found"] == 0 and results["missing_found"] == 0
+    orphaned, missing = results["orphaned_found"], results["missing_found"]
+    success = orphaned == 0 and missing == 0
+    if success:
+        print(f"[OK] Events of {object_name} are valid.")
+    else:
+        print(
+            f"[ERROR] {object_name}: {orphaned} orphaned event file(s), {missing} missing event file(s). "
+            f"Run `gms event fix {object_name}` to repair."
+        )
     return _event_result(success, "Event validation", object=object_name, results=results)
 
 
@@ -132,6 +141,7 @@ def handle_event_fix(args):
     """
     object_name, yy_path, failure = _registered_object_yy(args)
     if failure is not None:
+        print(f"[ERROR] {failure.message}")
         return failure
     safe_mode = getattr(args, "safe_mode", True) is not False
     orphaned_found, orphaned_fixed = fix_orphaned_gml_files(str(yy_path), dry_run=safe_mode)
@@ -148,6 +158,10 @@ def handle_event_fix(args):
         warnings.append(
             f"{orphaned_found} orphaned event file(s) left unregistered in safe mode; use --no-safe-mode to add them."
         )
+    fixed = orphaned_fixed + missing_created
+    print(f"[OK] Fixed {fixed} event issue(s) in {object_name}.")
+    for warning in warnings:
+        print(f"[WARN] {warning}")
     return OperationResult.ok(
         "Event fix completed", warnings=warnings, data={"object": object_name, "results": results}
     )

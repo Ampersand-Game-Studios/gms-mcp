@@ -16,6 +16,9 @@ from ..project import _resolve_project_directory
 from ..tool_types import RunnerPlatform
 
 
+_STATUS_POLL_SECONDS = 0.25
+
+
 def _failure(tool: str, exc: Exception) -> Dict[str, Any]:
     return {"ok": False, "tool": tool, "error": str(exc), "error_type": type(exc).__name__}
 
@@ -338,7 +341,7 @@ def register(mcp: Any, ContextType: Any, *, read_only: bool = False) -> None:
             elif until == "change" and at != first:
                 return report
             # Short enough that a brief stage is seen, cheap because a run of this server is read from memory.
-            await asyncio.sleep(min(0.25, max(0.05, deadline - time.monotonic())))
+            await asyncio.sleep(min(_STATUS_POLL_SECONDS, max(0.0, deadline - time.monotonic())))
 
     @mutating_tool
     async def gm_build_stop(label: str = "", project_root: str = ".", ctx: Context | None = None) -> Dict[str, Any]:

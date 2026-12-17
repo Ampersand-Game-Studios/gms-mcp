@@ -316,7 +316,7 @@ def _start(
             and process.poll() is None
         ):
             run_status.raise_if_stopped()
-            time.sleep(0.2)
+            time.sleep(min(0.2, max(0.0, deadline - time.monotonic())))
         # Give the endpoint a moment to send its handshake.
         handshake_deadline = time.monotonic() + 2.0
         while owns_bridge and bridge.is_connected and bridge.hello is None and time.monotonic() < handshake_deadline:
@@ -621,7 +621,9 @@ def stop_persisted(project_root: str | Path, persisted: Any) -> dict[str, Any]:
     manager = RunSessionManager(Path(project_root))
     current_session = manager.get_current_session()
     if current_session is None or current_session.run_id != persisted.run_id:
-        return {"ok": True, "stopped": bool(owned), "message": "Original session has already been replaced or cleaned."}
+        # The process that started the game cleans up its own session as soon as the game exits.
+        message = "Owned game stopped." if owned else "Original session has already been replaced or cleaned."
+        return {"ok": True, "stopped": bool(owned), "pid": persisted.pid, "message": message}
     # Acquire in the same label->project order as start. An original live server
     # finishes its watcher first. A dead server's leases are reclaimed normally.
     label = persisted.runtime_label or "run"

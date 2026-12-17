@@ -200,13 +200,21 @@ class TestTilemapOps(unittest.TestCase):
             query_tilemap("r_map", project_root=self.temp)
 
     def test_query_bounds_histogram_and_layer_counts(self):
-        save_json_loose(self.room_path(), _room(65537, 1, [65537, *range(65537)]))
-        with self.assertRaisesRegex(ValidationError, "histogram"):
+        from gms_helpers import tilemap_ops as ops
+
+        save_json_loose(self.room_path(), _room(9, 1, [9, *range(9)]))
+        with (
+            patch.object(ops, "MAX_QUERY_HISTOGRAM_BINS", 8),
+            self.assertRaisesRegex(ValidationError, "histogram"),
+        ):
             query_tilemap("r_map", include_cells=False, include_clusters=False, project_root=self.temp)
         room = _room(0, 0, [])
-        room["layers"] *= 257
+        room["layers"] *= 5
         save_json_loose(self.room_path(), room)
-        with self.assertRaisesRegex(ValidationError, "layer limit"):
+        with (
+            patch.object(ops, "MAX_QUERY_LAYERS", 4),
+            self.assertRaisesRegex(ValidationError, "layer limit"),
+        ):
             query_tilemap("r_map", project_root=self.temp)
 
     def test_mcp_rejects_malformed_dimensions_and_accepts_a_normal_empty_layer(self):

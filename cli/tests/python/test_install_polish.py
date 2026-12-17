@@ -9,29 +9,30 @@ import sys
 from contextlib import redirect_stdout, contextmanager
 from pathlib import Path
 from unittest.mock import patch
-from gms_mcp.install import (
-    _make_server_config,
-    _make_antigravity_server_config,
-    _resolve_antigravity_config_path,
-    _workspace_folder_var,
-    _resolve_python_command,
-    _make_claude_code_plugin_manifest,
-    _make_claude_code_mcp_config,
-    _make_codex_toml_value,
+from gms_mcp.install import main
+from gms_mcp.install_support.client_configs import (
     _build_codex_env,
-    _build_codex_env_args,
-    _make_codex_mcp_config,
-    _parse_toml_or_raise,
-    _render_codex_privacy_safe_preview,
-    _validate_codex_sections,
-    _collect_codex_check_state,
     _collect_antigravity_check_state,
-    _toml_parser,
-    _upsert_codex_server_config,
-    _generate_codex_config,
+    _collect_codex_check_state,
     _generate_antigravity_config,
     _generate_claude_code_plugin,
-    main,
+    _generate_codex_config,
+    _make_antigravity_server_config,
+    _make_claude_code_mcp_config,
+    _make_claude_code_plugin_manifest,
+    _make_codex_mcp_config,
+    _make_codex_toml_value,
+    _parse_toml_or_raise,
+    _render_codex_privacy_safe_preview,
+    _toml_parser,
+    _upsert_codex_server_config,
+    _validate_codex_sections,
+)
+from gms_mcp.install_support.common import (
+    _make_server_config,
+    _resolve_antigravity_config_path,
+    _resolve_python_command,
+    _workspace_folder_var,
 )
 
 
@@ -236,29 +237,19 @@ class TestClaudeCodeSupport(unittest.TestCase):
         if _toml_parser is None:
             self.skipTest("TOML parser unavailable in this runtime.")
 
-    def test_workspace_folder_var_cursor(self):
-        """Cursor should use ${workspaceFolder}."""
-        self.assertEqual(_workspace_folder_var("cursor"), "${workspaceFolder}")
-
-    def test_workspace_folder_var_vscode(self):
-        """VS Code should use ${workspaceFolder}."""
-        self.assertEqual(_workspace_folder_var("vscode"), "${workspaceFolder}")
-
-    def test_workspace_folder_var_openclaw(self):
-        """OpenClaw should use ${workspaceFolder} in JSON example configs."""
-        self.assertEqual(_workspace_folder_var("openclaw"), "${workspaceFolder}")
-
-    def test_workspace_folder_var_antigravity_examples(self):
-        """Antigravity example generation does not use template workspace vars directly."""
-        self.assertEqual(_workspace_folder_var("antigravity"), "${workspaceFolder}")
-
-    def test_workspace_folder_var_claude_code(self):
-        """Claude Code should use the project directory with a safe fallback."""
-        self.assertEqual(_workspace_folder_var("claude-code"), "${CLAUDE_PROJECT_DIR:-.}")
-
-    def test_workspace_folder_var_claude_code_global(self):
-        """Claude Code global should use the project directory with a safe fallback."""
-        self.assertEqual(_workspace_folder_var("claude-code-global"), "${CLAUDE_PROJECT_DIR:-.}")
+    def test_workspace_folder_var_by_client(self):
+        """Each client maps to its expected workspace folder variable."""
+        expected_by_client = [
+            ("cursor", "${workspaceFolder}"),
+            ("vscode", "${workspaceFolder}"),
+            ("openclaw", "${workspaceFolder}"),
+            ("antigravity", "${workspaceFolder}"),
+            ("claude-code", "${CLAUDE_PROJECT_DIR:-.}"),
+            ("claude-code-global", "${CLAUDE_PROJECT_DIR:-.}"),
+        ]
+        for client, expected in expected_by_client:
+            with self.subTest(client=client):
+                self.assertEqual(_workspace_folder_var(client), expected)
 
     def test_make_claude_code_plugin_manifest_structure(self):
         """Plugin manifest should have required fields."""
@@ -384,8 +375,8 @@ class TestClaudeCodeSupport(unittest.TestCase):
         self.assertEqual(_make_codex_toml_value("value"), '"value"')
         self.assertEqual(_make_codex_toml_value(["a", "b"]), '["a", "b"]')
 
-    def test_build_codex_env_and_args(self):
-        """Codex env helpers should include defaults plus overrides and render CLI args."""
+    def test_build_codex_env(self):
+        """Codex env helper should include defaults plus overrides."""
         with tempfile.TemporaryDirectory() as tmpdir:
             workspace = Path(tmpdir)
             gm_project = workspace / "game"
@@ -393,17 +384,9 @@ class TestClaudeCodeSupport(unittest.TestCase):
             os.environ["GMS_MCP_DEFAULT_TIMEOUT_SECONDS"] = "45"
             try:
                 env = _build_codex_env(gm_project_root=gm_project, workspace_root=workspace)
-                self.assertEqual(
-                    env["GM_PROJECT_ROOT"],
-                    "game",
-                )
+                self.assertEqual(env["GM_PROJECT_ROOT"], "game")
                 self.assertEqual(env["PYTHONUNBUFFERED"], "1")
                 self.assertEqual(env["GMS_MCP_DEFAULT_TIMEOUT_SECONDS"], "45")
-
-                env_args = _build_codex_env_args(env)
-                self.assertIn("GM_PROJECT_ROOT=", env_args)
-                self.assertIn("PYTHONUNBUFFERED=1", env_args)
-                self.assertIn("GMS_MCP_DEFAULT_TIMEOUT_SECONDS=45", env_args)
             finally:
                 del os.environ["GMS_MCP_DEFAULT_TIMEOUT_SECONDS"]
 
@@ -1329,9 +1312,6 @@ class TestClaudeCodeSupport(unittest.TestCase):
                     self.assertIn("gm_run|gm_compile", groups[0]["matcher"])
                     self.assertRegex("mcp__plugin_gms-mcp_gms__gm_compile", groups[0]["matcher"])
                     self.assertRegex("mcp__gms__gm_run", groups[0]["matcher"])
-                    self.assertRegex("mcp__gms__gm_snapshot_compile", groups[0]["matcher"])
-                    self.assertRegex("mcp__gms__gm_test_run", groups[0]["matcher"])
-                    self.assertRegex("mcp__gms__gm_build_status", groups[0]["matcher"])
                     self.assertNotRegex("mcp__other__gm_run", groups[0]["matcher"])
                     self.assertNotRegex("mcp__gms__gm_run_status", groups[0]["matcher"])
 

@@ -362,11 +362,11 @@ def test_long_calls_report_progress_and_short_calls_report_nothing(tmp_path: Pat
         return ctx.reports
 
     with (
-        patch.object(progress, "FIRST_REPORT_SECONDS", 0.05),
-        patch.object(progress, "REPORT_INTERVAL_SECONDS", 0.05),
+        patch.object(progress, "FIRST_REPORT_SECONDS", 0.02),
+        patch.object(progress, "REPORT_INTERVAL_SECONDS", 0.02),
         patch("gms_helpers.gamemaker_machine_lock.machine_lock_holder", return_value=None),
     ):
-        long_reports = asyncio.run(run(0.4))
+        long_reports = asyncio.run(run(0.15))
         short_reports = asyncio.run(run(0.0))
 
     assert len(long_reports) >= 2
@@ -378,12 +378,12 @@ def test_a_client_that_stops_reading_progress_cannot_stall_the_call(tmp_path: Pa
     async def run() -> float:
         started = time.monotonic()
         async with progress.long_call_progress(_Progress(hang=True), "gm_compile", tmp_path):
-            await asyncio.sleep(0.2)
+            await asyncio.sleep(0.08)
         return time.monotonic() - started
 
     with (
         patch.object(progress, "FIRST_REPORT_SECONDS", 0.01),
-        patch.object(progress, "SEND_TIMEOUT_SECONDS", 0.05),
+        patch.object(progress, "SEND_TIMEOUT_SECONDS", 0.02),
         patch("gms_helpers.gamemaker_machine_lock.machine_lock_holder", return_value=None),
     ):
         elapsed = asyncio.run(run())
@@ -408,15 +408,15 @@ from gms_mcp import gamemaker_mcp_server as server
 if sys.argv[1] == "changing":
     change = server._mutation_in_flight()
     change.__enter__()
-    threading.Timer(2.5, lambda: change.__exit__(None, None, None)).start()
-server._watch_for_departed_client()
+    threading.Timer(0.3, lambda: change.__exit__(None, None, None)).start()
+server._watch_for_departed_client(poll_seconds=0.02)
 print("ready", flush=True)
 time.sleep(60)
 """
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the watcher uses poll(), which Windows does not have")
-@pytest.mark.parametrize(("mode", "at_least", "at_most"), [("idle", 0.0, 6.0), ("changing", 2.0, 9.0)])
+@pytest.mark.parametrize(("mode", "at_least", "at_most"), [("idle", 0.0, 2.0), ("changing", 0.25, 3.0)])
 def test_server_leaves_when_nobody_can_read_it_but_finishes_a_change_first(mode, at_least, at_most):
     import subprocess
     import sys

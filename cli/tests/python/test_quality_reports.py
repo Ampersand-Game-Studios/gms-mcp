@@ -219,10 +219,10 @@ class TestQualityReportParsing(unittest.TestCase):
                 "gamemaker_dir": root / "gamemaker",
             }
 
-            exit_code = quality_reports.run_quality_suite(paths, skip_final_verification=False)
+            exit_code = quality_reports.run_quality_suite(paths)
 
         self.assertEqual(exit_code, 0)
-        self.assertEqual(mock_run_command.call_count, 2)
+        self.assertEqual(mock_run_command.call_count, 1)
 
         pytest_cmd = mock_run_command.call_args_list[0].args[0]
         self.assertIn("--cov-config", pytest_cmd)
