@@ -371,7 +371,7 @@ gms-mcp server \
 
 Streamable HTTP is stateless, bearer-authenticated, and local-only. Before startup, set `GMS_MCP_HTTP_BEARER_TOKEN` to a secret containing 32–4096 ASCII bearer-token characters; `openssl rand -hex 32` produces a suitable value. The server fails before binding when the token is absent or invalid. Configure the client to send the same value as `Authorization: Bearer <token>`. Keep the token out of command-line arguments, logs, and committed configuration. The server removes the variable from its own environment at startup, so no child process (CLI helpers, Igor, the game) inherits it.
 
-The server must not be exposed through `0.0.0.0`, a LAN address, a public interface, or a reverse proxy. It enables DNS-rebinding protection, accepts only the configured loopback Host and Origin values, validates `Mcp-Param-*` routing headers through the MCP SDK, and returns HTTP `413` before JSON parsing when a request body exceeds 1 MiB.
+The server must not be exposed through `0.0.0.0`, a LAN address, a public interface, or a reverse proxy. It enables DNS-rebinding protection, accepts only the configured loopback Host and Origin values, validates `Mcp-Param-*` routing headers through the MCP SDK, and returns HTTP `413` before JSON parsing when a request body exceeds 1 MiB. Each refused request (`401`, `403`, `413` or `421`) is reported as one line on the server's stderr, naming the status and the rule it broke but never the token or the request; repeats of the same status within 10 seconds are counted into the next line.
 
 The HTTP endpoint for the example above is `http://127.0.0.1:8000/mcp`. Starting the server does not update client configuration automatically; configure that URL only in clients that support Streamable HTTP.
 
