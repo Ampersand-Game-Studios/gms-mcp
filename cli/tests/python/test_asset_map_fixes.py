@@ -8,6 +8,8 @@ import json
 import os
 import re
 import shlex
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -24,6 +26,7 @@ from gms_helpers import gms
 from gms_helpers.assets import NoteAsset, ObjectAsset, ScriptAsset
 from gms_helpers.commands.workflow_commands import handle_workflow_duplicate, handle_workflow_rename
 from gms_helpers.exceptions import GMSError, InvalidAssetTypeError, ValidationError
+from gms_helpers.path_safety import assert_project_tree_contained, find_project_tree_violation, project_child_path
 from gms_helpers.reference_scanner import preflight_asset_rename
 from gms_helpers.utils import load_json_loose, validate_parent_path_for_project
 
@@ -184,6 +187,73 @@ class TestRenameRefusesNonIdentifiers(unittest.TestCase):
                 old_path="objects/o_enemy/o_enemy.yy",
                 new_path="objects/o-enemy/o-enemy.yy",
             )
+
+
+class TestHardLinksInVcsMetadata(unittest.TestCase):
+    """code SHARF-02: a project at the root of a plain local git clone passes path safety."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self._tmp.name).resolve()
+        self.outside = self.base / "outside.txt"
+        self.outside.write_text("outside", encoding="utf-8")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    @unittest.skipUnless(shutil.which("git"), "git is required")
+    def test_local_clone_with_hard_linked_objects_is_contained_and_mutable(self):
+        source = _write_project(self.base / "source")
+        (source / "rooms" / ".keep").write_text("", encoding="utf-8")
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "init.defaultBranch=main"]
+        subprocess.run([*git, "init", "-q"], cwd=source, check=True)
+        subprocess.run([*git, "add", "-A"], cwd=source, check=True)
+        subprocess.run([*git, "commit", "-qm", "init"], cwd=source, check=True)
+        subprocess.run(["git", "clone", "-q", str(source), str(self.base / "clone")], check=True)
+        clone = self.base / "clone"
+        linked = [p for p in (clone / ".git" / "objects").rglob("*") if p.is_file() and p.stat().st_nlink > 1]
+        if not linked:
+            self.skipTest("this filesystem did not hard-link the clone's objects")
+
+        self.assertIsNone(find_project_tree_violation(clone))
+        ok, payload = _run_gms_json(["--project-root", str(clone), "asset", "create", "script", "scr_cloned"])
+        self.assertTrue(ok, payload)
+        self.assertTrue((clone / "scripts" / "scr_cloned" / "scr_cloned.yy").is_file())
+
+    def test_hard_link_outside_root_vcs_metadata_is_still_refused(self):
+        project = _write_project(self.base / "game")
+        for relative in ("rooms/linked.txt", "objects/.git/linked.txt"):
+            with self.subTest(relative=relative):
+                target = project / relative
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.link(self.outside, target)
+                found = find_project_tree_violation(project)
+                self.assertIsNotNone(found)
+                self.assertEqual((found.kind, found.relative_path), ("multiply_linked", relative))
+                target.unlink()
+
+    def test_hard_link_in_root_vcs_metadata_is_allowed(self):
+        project = _write_project(self.base / "game")
+        for name in (".git", ".hg", ".svn"):
+            (project / name / "objects").mkdir(parents=True)
+            os.link(self.outside, project / name / "objects" / "pack")
+        self.assertEqual(assert_project_tree_contained(project), project.resolve())
+
+    def test_escaping_symlink_in_vcs_metadata_is_still_refused(self):
+        project = _write_project(self.base / "game")
+        (project / ".git").mkdir()
+        (project / ".git" / "hooks").symlink_to(self.base)
+        found = find_project_tree_violation(project)
+        self.assertIsNotNone(found)
+        self.assertEqual((found.kind, found.relative_path), ("escaping_link", ".git/hooks"))
+
+    def test_tool_paths_cannot_reach_vcs_metadata(self):
+        project = _write_project(self.base / "game")
+        for parts in ((".git", "objects", "pack"), (".GIT/config",), ("scripts", "..", ".hg", "store")):
+            with self.subTest(parts=parts):
+                with self.assertRaises(ValidationError):
+                    project_child_path(*parts, project_root=project)
+        self.assertEqual(project_child_path("objects", ".git", project_root=project), project / "objects" / ".git")
 
 
 if __name__ == "__main__":
