@@ -401,10 +401,12 @@ class RuntimeManager:
         if not runtime.is_valid:
             issues.append(f"Igor executable missing in runtime {runtime.version}")
 
-        # Check license
+        # The licence lives with the install that owns the chosen runtime (e.g. an LTS install),
+        # so look it up only after the runtime is known, as the compile path does.
         from .runner import GameMakerRunner
 
-        runner = GameMakerRunner(self.project_root)
+        runner = GameMakerRunner(self.project_root, runtime_version=runtime.version)
+        runner.runtime_path = Path(runtime.path)
         license_file = runner.find_license_file()
         if not license_file:
             issues.append("GameMaker license file not found. Please log into the IDE.")
