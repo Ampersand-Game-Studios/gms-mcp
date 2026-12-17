@@ -169,6 +169,16 @@ def handle_texture_groups_scan(args) -> OperationResult:
     return _texture_ok("Scanned texture groups", result)
 
 
+def _print_outcome(result: dict, dry_run: bool) -> None:
+    """One line for what happened; a dry run says what would change and lists the files."""
+    if not dry_run:
+        print(f"[OK] {result.get('message')}")
+        return
+    print(f"[DRY-RUN] {result.get('message')}; nothing was changed")
+    for path in result.get("changed_files") or []:
+        print(f"  {path}")
+
+
 def handle_texture_groups_create(args) -> OperationResult:
     project_root = Path(getattr(args, "project_root", ".")).resolve()
     name = getattr(args, "name", "")
@@ -186,9 +196,7 @@ def handle_texture_groups_create(args) -> OperationResult:
         return _texture_fail(message, result, code="texture_group_create_failed")
     for w in result.get("warnings", []) or []:
         print(f"[WARN]  {w}")
-    print(f"[OK] {result.get('message')}")
-    if dry_run:
-        print(f"[DRY] Would change: {result.get('changed_files')}")
+    _print_outcome(result, dry_run)
     return _texture_ok(result.get("message", "Created"), result)
 
 
@@ -217,9 +225,7 @@ def handle_texture_groups_update(args) -> OperationResult:
         return _texture_fail(message, result, code="texture_group_update_failed")
     for w in result.get("warnings", []) or []:
         print(f"[WARN]  {w}")
-    print(f"[OK] {result.get('message')}")
-    if dry_run:
-        print(f"[DRY] Would change: {result.get('changed_files')}")
+    _print_outcome(result, dry_run)
     return _texture_ok(result.get("message", "Updated"), result)
 
 
@@ -242,9 +248,7 @@ def handle_texture_groups_rename(args) -> OperationResult:
         return _texture_fail(message, result, code="texture_group_rename_failed")
     for w in result.get("warnings", []) or []:
         print(f"[WARN]  {w}")
-    print(f"[OK] {result.get('message')}")
-    if dry_run:
-        print(f"[DRY] Would change: {result.get('changed_files')}")
+    _print_outcome(result, dry_run)
     return _texture_ok(result.get("message", "Renamed"), result)
 
 
@@ -264,9 +268,7 @@ def handle_texture_groups_delete(args) -> OperationResult:
         return _texture_fail(message, result, code="texture_group_delete_failed")
     for w in result.get("warnings", []) or []:
         print(f"[WARN]  {w}")
-    print(f"[OK] {result.get('message')}")
-    if dry_run:
-        print(f"[DRY] Would change: {result.get('changed_files')}")
+    _print_outcome(result, dry_run)
     return _texture_ok(result.get("message", "Deleted"), result)
 
 
@@ -302,7 +304,5 @@ def handle_texture_groups_assign(args) -> OperationResult:
         return _texture_fail(message, result, code="texture_group_assign_failed")
     for w in result.get("warnings", []) or []:
         print(f"[WARN]  {w}")
-    print(f"[OK] {result.get('message')}")
-    if dry_run:
-        print(f"[DRY] Would change: {result.get('changed_files')}")
+    _print_outcome(result, dry_run)
     return _texture_ok(result.get("message", "Assigned"), result)

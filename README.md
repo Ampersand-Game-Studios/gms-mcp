@@ -172,11 +172,11 @@ gms maintenance normalize-names
 The normalization command previews naming changes. Add `--fix` only when you intend to apply them. To create an asset or compile:
 
 ```bash
-gms --project-root . asset create script my_function --parent-path "folders/Scripts.yy"
+gms --project-root . asset create script my_function
 gms --project-root . run compile
 ```
 
-Use an existing logical folder from your game in place of `folders/Scripts.yy`. Asset creation writes project files, and compilation requires the GameMaker toolchain. See the [CLI documentation](https://github.com/Ampersand-Game-Studios/gms-mcp/blob/main/cli/docs/README.md) and `gms <command> --help` for available arguments.
+The script goes into its default folder. To pick a folder, add `--parent-path` with one that already exists in your game, such as `--parent-path "folders/Scripts.yy"`. Asset creation writes project files, and compilation requires the GameMaker toolchain. See the [CLI documentation](https://github.com/Ampersand-Game-Studios/gms-mcp/blob/main/cli/docs/README.md) and `gms <command> --help` for available arguments.
 
 ## Safety and privacy
 
@@ -224,7 +224,7 @@ These are configuration values, not a shell script. Do not enable them in the re
 | Symptom | Check |
 | --- | --- |
 | The client cannot launch `gms-mcp` | Confirm the package is installed and its executables are on the client's PATH. Restart the client after installation. |
-| The client reports the server closed its connection at startup | Upgrade first: current servers start even when the client passes `GM_PROJECT_ROOT` unexpanded (for example `${CLAUDE_PROJECT_DIR}/gamemaker` where the client does not define the variable) and report it in `gm_project_info`. Then run `gms-mcp doctor` from the workspace. The server refuses a project folder containing a link that leaves it (for example a virtual environment or `node_modules/.bin`); doctor names the entry. Point `GM_PROJECT_ROOT` at the folder that holds only the GameMaker project, or move the tooling out. |
+| The client reports the server closed its connection at startup | Upgrade first: current servers start even when the client passes `GM_PROJECT_ROOT` unexpanded (for example `${CLAUDE_PROJECT_DIR}/gamemaker` where the client does not define the variable) and report it in `gm_project_info`. Then run `gms-mcp doctor` from the workspace. The server refuses a project folder containing a link that leaves it (for example a virtual environment or `node_modules/.bin`) or a hard-linked file outside the root `.git`, `.hg` or `.svn` folder (the tools never write there, so a local `git clone` is fine); doctor names the entry. Point `GM_PROJECT_ROOT` at the folder that holds only the GameMaker project, or move the tooling out. |
 | Config exists, but no tools appear | Complete the client's registration/import step, restart its MCP connection, and call `gm_capabilities`. Installer readiness is a config check, not proof of a live connection. |
 | Editing or build tools are missing | Check the active profile. `safe` intentionally omits them; select `standard`/`full` and restart. |
 | The wrong project is detected | Run setup from the game workspace and specify `--gm-project-root path/to/game` when needed. Restart the server after changing the target. |

@@ -364,7 +364,8 @@ class TestTextureGroupCommandBehavior(unittest.TestCase):
                 ),
             )
         self.assertTrue(create_result.success)
-        self.assertIn("[DRY] Would change", create_output)
+        self.assertIn("[DRY-RUN] Updated; nothing was changed\n  TestGame.yyp", create_output)
+        self.assertNotIn("[OK]", create_output)
 
         with patch("gms_helpers.commands.texture_group_commands.texture_group_update", return_value=success_payload):
             update_result, update_output = _capture_output(
@@ -418,7 +419,8 @@ class TestTextureGroupCommandBehavior(unittest.TestCase):
                 ),
             )
         self.assertTrue(assign_result.success)
-        self.assertIn("[DRY] Would change", assign_output)
+        self.assertIn("[DRY-RUN] Updated; nothing was changed\n  TestGame.yyp", assign_output)
+        self.assertNotIn("[OK]", assign_output)
 
 
 class TestPruneMaintenanceBehavior(unittest.TestCase):
