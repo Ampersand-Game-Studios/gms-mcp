@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": "^26.13.1"
+    "node": "^26.15.0"
   },
   "scripts": {
     "test": "node --test test/*.test.js",
@@ -12,10 +12,7 @@
     "deploy": "wrangler deploy --config wrangler.jsonc"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.5.15",
-    "wrangler": "4.157.0"
-  },
-  "overrides": {
-    "ws": "8.23.1"
+    "@biomejs/biome": "2.6.11",
+    "wrangler": "4.175.0"
   }
 }
