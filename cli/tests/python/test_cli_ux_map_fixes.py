@@ -296,3 +296,47 @@ def test_stop_reports_stopped_when_starter_already_cleaned(tmp_path):
         result = live_session.stop_persisted(tmp_path, persisted)
     assert result["stopped"] is True
     assert result["message"] == "Owned game stopped."
+
+
+# code FROND-01: repo-local launchers run Python with -P and never import a shadow module from cwd.
+
+
+def test_repo_launchers_use_safe_path_flag_and_ignore_cwd_shadow_module(tmp_path):
+    import subprocess
+
+    repo_root = Path(__file__).resolve().parents[3]
+    sh_launcher = repo_root / "cli" / "gms"
+    bat_launcher = repo_root / "cli" / "gms.bat"
+
+    sh_text = sh_launcher.read_text(encoding="utf-8")
+    bat_text = bat_launcher.read_text(encoding="utf-8")
+    assert "python3 -P -m gms_helpers.gms" in sh_text
+    assert "${PYTHONPATH:+:$PYTHONPATH}" in sh_text
+    assert "python -P -m gms_helpers.gms" in bat_text
+
+    if sys.platform == "win32":
+        return
+
+    marker = tmp_path / "shadow_ran.txt"
+    (tmp_path / "colorama.py").write_text(
+        f"from pathlib import Path\nPath({str(marker)!r}).write_text('pwned', encoding='utf-8')\n"
+        "raise RuntimeError('cwd shadow module should not be imported')\n",
+        encoding="utf-8",
+    )
+    env = dict(os.environ)
+    env.pop("PYTHONPATH", None)
+    env["GMS_MCP_TELEMETRY"] = "off"
+    env["GMS_MCP_DISABLE_UPDATE_CHECK"] = "1"
+    env["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{env.get('PATH', '')}"
+
+    proc = subprocess.run(
+        ["sh", str(sh_launcher), "--version"],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert not marker.exists()
+    assert proc.stdout.strip() == f"gms {package_version('gms-mcp')}"

@@ -8,7 +8,7 @@ const MAX_ARCHIVE_DAYS = 31;
 const MAX_ARCHIVE_OBJECTS = 10000;
 const PRIMARY_HOSTNAME = "gms-mcp-telemetry.ampersandgamestudios.com";
 const DEV_HOSTS = new Set(["localhost", "127.0.0.1"]);
-const SERVICE_REVISION = "ingest-security-v9";
+const SERVICE_REVISION = "ingest-security-v10";
 const EVENT_SURFACES = EVENT_SCHEMA.event_surfaces;
 const SURFACES = new Set(Object.values(EVENT_SURFACES));
 const RESULTS = new Set(EVENT_SCHEMA.results);
@@ -37,14 +37,48 @@ function jsonResponse(status, payload, headers = {}) {
   });
 }
 
-function hostAllowed(request) {
+function logEvent(level, event, env, fields = {}) {
+  const entry = {
+    event,
+    environment: String(env?.ENVIRONMENT || "production"),
+    timestamp: new Date().toISOString(),
+    ...fields,
+  };
+  const line = JSON.stringify(entry);
+  if (level === "error") {
+    console.error(line);
+  } else if (level === "warn") {
+    console.warn(line);
+  } else {
+    console.log(line);
+  }
+  return entry;
+}
+
+function dispatchSecurityAlert(env, ctx, entry) {
+  const webhook = String(env?.SECURITY_ALERT_WEBHOOK_URL || "").trim();
+  if (!webhook?.startsWith("https://")) return;
+  const delivery = fetch(webhook, {
+    method: "POST",
+    headers: { "content-type": "application/json; charset=utf-8" },
+    body: JSON.stringify(entry),
+  }).catch(() => {});
+  if (ctx && typeof ctx.waitUntil === "function") {
+    ctx.waitUntil(delivery);
+  }
+}
+
+function hostAllowed(request, env) {
   let hostname = "";
   try {
     hostname = new URL(request.url).hostname.toLowerCase();
   } catch (_error) {
     return false;
   }
-  return hostname === PRIMARY_HOSTNAME || DEV_HOSTS.has(hostname);
+  const configured = String(env?.ALLOWED_HOST || PRIMARY_HOSTNAME)
+    .trim()
+    .toLowerCase();
+  return hostname === configured || DEV_HOSTS.has(hostname);
 }
 
 function parseBearerToken(request) {
@@ -55,9 +89,16 @@ function parseBearerToken(request) {
   return header.slice(7).trim();
 }
 
-function requireArchiveAuth(request, env) {
+function requireArchiveAuth(request, env, ctx, route) {
   const expected = String(env.TELEMETRY_ARCHIVE_TOKEN || "").trim();
   if (!expected) {
+    const entry = logEvent("warn", "security_auth_failed", env, {
+      route,
+      method: request.method,
+      status: 503,
+      reason: "unconfigured",
+    });
+    dispatchSecurityAlert(env, ctx, entry);
     return jsonResponse(503, {
       ok: false,
       error: "Archive export is not configured.",
@@ -65,6 +106,13 @@ function requireArchiveAuth(request, env) {
   }
   const provided = parseBearerToken(request);
   if (!provided || provided !== expected) {
+    const entry = logEvent("warn", "security_auth_failed", env, {
+      route,
+      method: request.method,
+      status: 401,
+      reason: provided ? "invalid_token" : "missing_bearer",
+    });
+    dispatchSecurityAlert(env, ctx, entry);
     return jsonResponse(401, { ok: false, error: "Unauthorized." });
   }
   return null;
@@ -413,8 +461,9 @@ function isAllowedArchiveKey(key) {
   );
 }
 
-async function handleArchiveManifest(request, env) {
-  const authFailure = requireArchiveAuth(request, env);
+async function handleArchiveManifest(request, env, ctx) {
+  const route = "/v1/archive/manifest";
+  const authFailure = requireArchiveAuth(request, env, ctx, route);
   if (authFailure) {
     return authFailure;
   }
@@ -425,6 +474,13 @@ async function handleArchiveManifest(request, env) {
     range = normalizeArchiveRange(url.searchParams);
   } catch (error) {
     const reason = String(error.message);
+    logEvent("info", "admin_archive_manifest", env, {
+      route,
+      method: request.method,
+      status: 400,
+      outcome: "bad_request",
+      reason,
+    });
     if (reason === "missing_dates") {
       return jsonResponse(400, {
         ok: false,
@@ -445,6 +501,13 @@ async function handleArchiveManifest(request, env) {
 
   const cursor = url.searchParams.get("cursor") || "";
   if (cursor && !isAllowedArchiveKey(cursor)) {
+    logEvent("info", "admin_archive_manifest", env, {
+      route,
+      method: request.method,
+      status: 400,
+      outcome: "bad_request",
+      reason: "invalid_cursor",
+    });
     return jsonResponse(400, { ok: false, error: "Invalid archive cursor." });
   }
   const limitRaw = url.searchParams.get("limit");
@@ -454,6 +517,13 @@ async function handleArchiveManifest(request, env) {
     pageLimit < 1 ||
     pageLimit > MAX_ARCHIVE_OBJECTS
   ) {
+    logEvent("info", "admin_archive_manifest", env, {
+      route,
+      method: request.method,
+      status: 400,
+      outcome: "bad_request",
+      reason: "invalid_limit",
+    });
     return jsonResponse(400, { ok: false, error: "Invalid archive limit." });
   }
 
@@ -501,13 +571,26 @@ async function handleArchiveManifest(request, env) {
     }
   }
 
+  const startDate = range.startDate.toISOString().slice(0, 10);
+  const endDate = range.endDate.toISOString().slice(0, 10);
+  logEvent("info", "admin_archive_manifest", env, {
+    route,
+    method: request.method,
+    status: 200,
+    outcome: "ok",
+    start_date: startDate,
+    end_date: endDate,
+    object_count: objects.length,
+    has_next_cursor: Boolean(nextCursor),
+  });
+
   return jsonResponse(200, {
     ok: true,
     schema_version: SCHEMA_VERSION,
     generated_at: new Date().toISOString(),
     range: {
-      start_date: range.startDate.toISOString().slice(0, 10),
-      end_date: range.endDate.toISOString().slice(0, 10),
+      start_date: startDate,
+      end_date: endDate,
     },
     object_count: objects.length,
     objects,
@@ -515,8 +598,9 @@ async function handleArchiveManifest(request, env) {
   });
 }
 
-async function handleArchiveObject(request, env) {
-  const authFailure = requireArchiveAuth(request, env);
+async function handleArchiveObject(request, env, ctx) {
+  const route = "/v1/archive/object";
+  const authFailure = requireArchiveAuth(request, env, ctx, route);
   if (authFailure) {
     return authFailure;
   }
@@ -524,16 +608,38 @@ async function handleArchiveObject(request, env) {
   const url = new URL(request.url);
   const key = url.searchParams.get("key") || "";
   if (!isAllowedArchiveKey(key)) {
+    logEvent("info", "admin_archive_object", env, {
+      route,
+      method: request.method,
+      status: 400,
+      outcome: "bad_request",
+      reason: "invalid_key",
+    });
     return jsonResponse(400, { ok: false, error: "Invalid object key." });
   }
 
   const object = await env.TELEMETRY_BUCKET.get(key);
   if (!object) {
+    logEvent("info", "admin_archive_object", env, {
+      route,
+      method: request.method,
+      status: 404,
+      outcome: "not_found",
+      object_key: key,
+    });
     return jsonResponse(404, {
       ok: false,
       error: "Telemetry object not found.",
     });
   }
+
+  logEvent("info", "admin_archive_object", env, {
+    route,
+    method: request.method,
+    status: 200,
+    outcome: "ok",
+    object_key: key,
+  });
 
   const headers = new Headers({
     "cache-control": "private, no-store",
@@ -552,28 +658,53 @@ async function handleArchiveObject(request, env) {
   });
 }
 
-async function handleIngest(request, env) {
+async function handleIngest(request, env, ctx) {
   // Only Cloudflare's connection address controls the limit. Forwarded headers
   // and client-provided session/install identities cannot select a fresh quota.
   const ip = request.headers.get("cf-connecting-ip");
-  if (!ip)
+  if (!ip) {
+    logEvent("warn", "security_forbidden_request", env, {
+      route: "/v1/events",
+      method: request.method,
+      status: 403,
+      reason: "missing_client_address",
+    });
     return jsonResponse(403, { ok: false, error: "Missing client address." });
+  }
   try {
     const local = await env.INGEST_IP_LIMITER.limit({ key: ip });
-    if (!local.success)
+    if (!local.success) {
+      logEvent("warn", "security_rate_limited", env, {
+        route: "/v1/events",
+        scope: "ip",
+        status: 429,
+      });
       return jsonResponse(
         429,
         { ok: false, error: "Rate limited." },
         { "retry-after": "60" },
       );
+    }
     const overall = await env.INGEST_EDGE_LIMITER.limit({ key: "ingest" });
-    if (!overall.success)
+    if (!overall.success) {
+      logEvent("warn", "security_rate_limited", env, {
+        route: "/v1/events",
+        scope: "edge",
+        status: 429,
+      });
       return jsonResponse(
         429,
         { ok: false, error: "Rate limited." },
         { "retry-after": "60" },
       );
+    }
   } catch {
+    const entry = logEvent("error", "security_protection_unavailable", env, {
+      route: "/v1/events",
+      component: "rate_limiter",
+      status: 503,
+    });
+    dispatchSecurityAlert(env, ctx, entry);
     return jsonResponse(
       503,
       { ok: false, error: "Ingestion protection unavailable." },
@@ -645,19 +776,36 @@ async function handleIngest(request, env) {
 
   try {
     // The client share goes first, so a rejected network spends no global budget.
-    for (const [name, path] of [
-      [await clientBudgetName(ip), "/reserve-client"],
-      ["global", "/reserve"],
+    for (const [name, path, scope] of [
+      [await clientBudgetName(ip), "/reserve-client", "client_budget"],
+      ["global", "/reserve", "global_budget"],
     ]) {
       const budget = env.INGEST_BUDGET.get(env.INGEST_BUDGET.idFromName(name));
       const decision = await budget.fetch(`https://budget.internal${path}`, {
         method: "POST",
         body: JSON.stringify({ events: sanitized.length }),
       });
-      if (decision.status === 429) return decision;
+      if (decision.status === 429) {
+        const entry = logEvent("warn", "security_budget_exhausted", env, {
+          route: "/v1/events",
+          scope,
+          status: 429,
+          events_requested: sanitized.length,
+        });
+        if (scope === "global_budget") {
+          dispatchSecurityAlert(env, ctx, entry);
+        }
+        return decision;
+      }
       if (!decision.ok) throw new Error("budget_unavailable");
     }
   } catch {
+    const entry = logEvent("error", "security_protection_unavailable", env, {
+      route: "/v1/events",
+      component: "budget",
+      status: 503,
+    });
+    dispatchSecurityAlert(env, ctx, entry);
     return jsonResponse(
       503,
       { ok: false, error: "Ingestion protection unavailable." },
@@ -672,6 +820,12 @@ async function handleIngest(request, env) {
       events: sanitized,
     });
   } catch {
+    const entry = logEvent("error", "security_protection_unavailable", env, {
+      route: "/v1/events",
+      component: "queue",
+      status: 503,
+    });
+    dispatchSecurityAlert(env, ctx, entry);
     return jsonResponse(
       503,
       { ok: false, error: "Ingestion queue unavailable." },
@@ -899,7 +1053,7 @@ async function rebuildAggregates(env, now) {
   }
 }
 
-async function handleScheduled(env) {
+async function handleScheduled(env, ctx) {
   const now = new Date();
   // Aggregation and retention are independent: either failing must not stop
   // the other, and both failures are reported.
@@ -909,37 +1063,42 @@ async function handleScheduled(env) {
   ]);
   const failures = results.filter((result) => result.status === "rejected");
   for (const [index, result] of results.entries()) {
-    if (result.status === "rejected")
-      console.error(
-        JSON.stringify({
-          event: "scheduled_task_failed",
-          task: index === 0 ? "aggregate" : "retention",
-          error: String(result.reason?.message || result.reason),
-        }),
-      );
+    if (result.status === "rejected") {
+      const entry = logEvent("error", "scheduled_task_failed", env, {
+        task: index === 0 ? "aggregate" : "retention",
+        error: String(result.reason?.message || result.reason),
+      });
+      dispatchSecurityAlert(env, ctx, entry);
+    }
   }
   if (failures.length) throw failures[0].reason;
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (!hostAllowed(request)) {
+    if (!hostAllowed(request, env)) {
+      logEvent("warn", "security_forbidden_host", env, {
+        route: url.pathname,
+        method: request.method,
+        status: 403,
+      });
       return jsonResponse(403, { ok: false, error: "Forbidden host." });
     }
     if (request.method === "POST" && url.pathname === "/v1/events") {
-      return handleIngest(request, env);
+      return handleIngest(request, env, ctx);
     }
     if (request.method === "GET" && url.pathname === "/v1/archive/manifest") {
-      return handleArchiveManifest(request, env);
+      return handleArchiveManifest(request, env, ctx);
     }
     if (request.method === "GET" && url.pathname === "/v1/archive/object") {
-      return handleArchiveObject(request, env);
+      return handleArchiveObject(request, env, ctx);
     }
     if (request.method === "GET" && url.pathname === "/health") {
       return jsonResponse(200, {
         ok: true,
         service: "gms-mcp-telemetry-ingest",
+        environment: String(env?.ENVIRONMENT || "production"),
         revision: SERVICE_REVISION,
       });
     }
@@ -948,17 +1107,42 @@ export default {
       (request.method === "GET" || request.method === "POST")
     ) {
       const temporaryToken = String(env.TELEMETRY_RETENTION_TOKEN || "").trim();
+      const provided = parseBearerToken(request);
       const expiry = temporaryToken.match(/^(\d{13})\.[a-f0-9]{64}$/);
-      const temporaryAuth =
-        expiry &&
-        Number(expiry[1]) > Date.now() &&
-        temporaryToken === parseBearerToken(request);
-      if (!temporaryAuth)
-        return jsonResponse(401, { ok: false, error: "Unauthorized." });
-      return jsonResponse(
-        200,
-        await runRetention(env, { dryRun: request.method === "GET" }),
+      const notExpired = Boolean(expiry && Number(expiry[1]) > Date.now());
+      const temporaryAuth = Boolean(
+        notExpired && provided && temporaryToken === provided,
       );
+      if (!temporaryAuth) {
+        const reason = !temporaryToken
+          ? "unconfigured"
+          : !provided
+            ? "missing_bearer"
+            : !notExpired
+              ? "expired_token"
+              : "invalid_token";
+        const entry = logEvent("warn", "security_auth_failed", env, {
+          route: "/v1/admin/retention",
+          method: request.method,
+          status: 401,
+          reason,
+        });
+        dispatchSecurityAlert(env, ctx, entry);
+        return jsonResponse(401, { ok: false, error: "Unauthorized." });
+      }
+      const dryRun = request.method === "GET";
+      const result = await runRetention(env, { dryRun });
+      logEvent("info", "admin_retention", env, {
+        route: "/v1/admin/retention",
+        method: request.method,
+        mode: dryRun ? "preview" : "execute",
+        status: 200,
+        outcome: "ok",
+        cutoffs: result.cutoffs,
+        raw_count: result.objects.raw,
+        aggregates_count: result.objects.aggregates,
+      });
+      return jsonResponse(200, result);
     }
     return jsonResponse(404, { ok: false, error: "Not found." });
   },
@@ -967,8 +1151,8 @@ export default {
     await handleQueue(batch, env);
   },
 
-  async scheduled(_controller, env) {
-    await handleScheduled(env);
+  async scheduled(_controller, env, ctx) {
+    await handleScheduled(env, ctx);
   },
 };
 
