@@ -242,7 +242,7 @@ def _setup_client(
         if dry_run:
             print(
                 f"[DRY-RUN] OpenClaw server '{server_name}' would be saved with `openclaw mcp set` into: "
-                f"{_privacy_safe_path_label(target)}"
+                f"{_privacy_safe_path_label(target, workspace_root=workspace_root)}"
             )
             print(json.dumps(_redact_private_paths(_redact_config_value(entry)), indent=2, sort_keys=True))
             return 0
@@ -276,7 +276,7 @@ def _setup_client(
             toolsets=toolsets,
         )
         print(
-            f"[{'DRY-RUN' if dry_run else 'INFO'}] Cursor config {'would be written to' if dry_run else 'written to'}: {_privacy_safe_path_label(target)}"
+            f"[{'DRY-RUN' if dry_run else 'INFO'}] Cursor config {'would be written to' if dry_run else 'written to'}: {_privacy_safe_path_label(target, workspace_root=workspace_root)}"
         )
         if dry_run:
             print(json.dumps(_redact_private_paths(_redact_config_value(payload)), indent=2, sort_keys=True))
@@ -303,7 +303,7 @@ def _setup_client(
         if dry_run:
             print(
                 f"[DRY-RUN] Codex config would be {'merged into' if scope == 'global' else 'written to'}: "
-                f"{_privacy_safe_path_label(target)}"
+                f"{_privacy_safe_path_label(target, workspace_root=workspace_root)}"
             )
             print(
                 _render_codex_privacy_safe_preview(
@@ -343,7 +343,9 @@ def _setup_client(
                 print(f"[ERROR] Could not generate Antigravity config: {exc}")
                 return 2
             if dry_run:
-                print(f"[DRY-RUN] Antigravity config would be merged into: {_privacy_safe_path_label(target)}")
+                print(
+                    f"[DRY-RUN] Antigravity config would be merged into: {_privacy_safe_path_label(target, workspace_root=workspace_root)}"
+                )
                 print(json.dumps(_redact_private_paths(_redact_config_value(payload)), indent=2, sort_keys=True))
 
             else:
@@ -362,7 +364,7 @@ def _setup_client(
         )
         _write_json(target, payload, dry_run=dry_run, workspace_root=workspace_root if scope == "workspace" else None)
         print(
-            f"[{'DRY-RUN' if dry_run else 'INFO'}] Antigravity workspace config {'would be written to' if dry_run else 'written to'}: {_privacy_safe_path_label(target)}"
+            f"[{'DRY-RUN' if dry_run else 'INFO'}] Antigravity workspace config {'would be written to' if dry_run else 'written to'}: {_privacy_safe_path_label(target, workspace_root=workspace_root)}"
         )
         return 0
 
@@ -391,7 +393,7 @@ def _setup_client(
         )
         print(
             f"[{'DRY-RUN' if dry_run else 'INFO'}] Claude Code config {'would be written to' if dry_run else 'written to'}: "
-            f"{_privacy_safe_path_label(plugin_dir / '.mcp.json')}"
+            f"{_privacy_safe_path_label(plugin_dir / '.mcp.json', workspace_root=workspace_root)}"
         )
         if dry_run:
             print(json.dumps(_redact_private_paths(manifest_payload), indent=2, sort_keys=True))
@@ -421,7 +423,7 @@ def _setup_client(
             force=force,
         )
         print(
-            f"[{'DRY-RUN' if dry_run else 'INFO'}] Claude Desktop plugin {'would be synced to' if dry_run else 'synced to'}: {_privacy_safe_path_label(target)}"
+            f"[{'DRY-RUN' if dry_run else 'INFO'}] Claude Desktop plugin {'would be synced to' if dry_run else 'synced to'}: {_privacy_safe_path_label(target, workspace_root=workspace_root)}"
         )
         if dry_run:
             print(json.dumps(_redact_private_paths(manifest_payload), indent=2, sort_keys=True))
@@ -442,7 +444,7 @@ def _setup_client(
     )
     _write_json(target, payload, dry_run=dry_run, workspace_root=workspace_root if scope == "workspace" else None)
     print(
-        f"[{'DRY-RUN' if dry_run else 'INFO'}] {spec.key} config {'would be written to' if dry_run else 'written to'}: {_privacy_safe_path_label(target)}"
+        f"[{'DRY-RUN' if dry_run else 'INFO'}] {spec.key} config {'would be written to' if dry_run else 'written to'}: {_privacy_safe_path_label(target, workspace_root=workspace_root)}"
     )
     if dry_run:
         print(json.dumps(_redact_private_paths(_redact_config_value(payload)), indent=2, sort_keys=True))
@@ -585,7 +587,11 @@ def _run_canonical_flow(
         config_path_override=config_path_override,
     )
     _print_standard_check(state)
-    return _print_standard_app_setup_summary(state)
+    summary_code = _print_standard_app_setup_summary(state)
+    if summary_code == 0 and not dry_run and not state.readiness.ready:
+        # The config was written but its own check rejects it; scripts must not see success.
+        return 1
+    return summary_code
 
 
 def _install_action_label(args: argparse.Namespace, *, only_checks: bool = False) -> tuple[str, str]:

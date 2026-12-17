@@ -58,6 +58,7 @@ from .install_support.common import (
     _apply_safe_profile_env,
     _as_posix_path,
     _collect_standard_check_state,
+    _privacy_safe_path_label,
     _default_antigravity_config_path,
     _default_python_command,
     _detect_gm_project_roots,
@@ -110,19 +111,6 @@ from .telemetry import (
     queue_event,
     resolve_state,
 )
-
-
-def _privacy_safe_path_label(path: Path, *, workspace_root: Path) -> str:
-    """Display a useful config target without exposing an absolute host path."""
-    resolved = path.expanduser().resolve(strict=False)
-    for base, prefix in ((workspace_root, "."), (Path.home(), "~")):
-        try:
-            relative = resolved.relative_to(base.expanduser().resolve(strict=False))
-        except ValueError:
-            continue
-        relative_label = relative.as_posix()
-        return prefix if not relative_label else f"{prefix}/{relative_label}"
-    return "<host-path>"
 
 
 def _legacy_checks_only(args: argparse.Namespace) -> bool:

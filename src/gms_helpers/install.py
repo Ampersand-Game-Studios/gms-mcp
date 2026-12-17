@@ -57,6 +57,7 @@ def install_gms_command(auto: bool = False):
     quoted_root = str(cli_dir).replace("'", "''")
 
     is_windows = platform.system() == "Windows"
+    installed = False
 
     if is_windows:
         print("[INFO] Windows detected")
@@ -80,6 +81,7 @@ def install_gms_command(auto: bool = False):
                 )
                 _write_launcher(windows_apps / "gms.cmd", shim_content)
                 shim = windows_apps / "gms.cmd"
+                installed = True
                 print(f"\n[OK] Shim created at {shim}")
                 print("   You can usually run: gms --help  (may require opening a new terminal)")
             else:
@@ -164,7 +166,8 @@ def install_gms_command(auto: bool = False):
     print("   gms event add o_player create")
     print("   gms maintenance auto --fix")
 
-    return True
+    # Success means a launcher now exists; printed manual options are not an install.
+    return installed
 
 
 def _parse_args_and_run():

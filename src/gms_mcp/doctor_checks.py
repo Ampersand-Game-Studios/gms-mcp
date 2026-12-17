@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import io
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -236,7 +238,10 @@ def _build_updates_check() -> DoctorCheck:
 def _build_health_checks(project_root: str) -> list[DoctorCheck]:
     from gms_helpers.health import gm_mcp_health
 
-    result = gm_mcp_health(project_root)
+    # Runtime discovery also prints its warnings to stderr; the runtime check below carries them,
+    # so the report shows each one once.
+    with contextlib.redirect_stderr(io.StringIO()):
+        result = gm_mcp_health(project_root)
     payload = result.data if isinstance(result.data, dict) else {}
     checks: list[DoctorCheck] = []
     for raw_check in payload.get("checks", []):
@@ -289,9 +294,12 @@ def _build_runtime_selection_check(project_directory: Path) -> DoctorCheck:
     details = [f"Installed runtimes: {len(installed)}", *manager.discovery_diagnostics]
     if pinned:
         details.append(f"Pinned runtime: {pinned}")
-    issues = verify.get("issues")
-    if isinstance(issues, list):
-        details.extend(str(issue) for issue in issues)
+    raw_issues = verify.get("issues")
+    issues = [str(issue) for issue in raw_issues] if isinstance(raw_issues, list) else []
+    details.extend(issues)
+    message = f"Active runtime: {active.version}"
+    if status == "error":
+        message = f"Active runtime {active.version} is not ready: {issues[0] if issues else 'verification failed.'}"
 
     return DoctorCheck(
         id="runtime_selection",
@@ -299,7 +307,7 @@ def _build_runtime_selection_check(project_directory: Path) -> DoctorCheck:
         scope="runtime",
         status=status,
         severity=_severity_for_status(status, fatal=status == "error"),
-        message=f"Active runtime: {active.version}",
+        message=message,
         details=details,
         metadata={
             "count": len(installed),
@@ -354,12 +362,15 @@ def _build_bridge_check(project_root: str) -> DoctorCheck:
         status = "info"
         message = "Bridge is not installed for this project."
 
-    details = [
-        f"installed: {'yes' if installed else 'no'}",
-        f"server_running: {'yes' if running else 'no'}",
-        f"game_connected: {'yes' if connected else 'no'}",
-        f"log_count: {log_count}",
-    ]
+    details = (
+        [
+            f"Bridge server: {'running' if running else 'not running'}",
+            f"Game: {'connected' if connected else 'not connected'}",
+            f"Log lines received: {log_count}",
+        ]
+        if installed
+        else []
+    )
     return DoctorCheck(
         id="bridge",
         name="bridge",

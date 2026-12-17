@@ -93,7 +93,7 @@ class TestInstallWrapperCoverage(unittest.TestCase):
             ):
                 result, output = _capture_output(install_module.install_gms_command, auto=False)
 
-            self.assertTrue(result)
+            self.assertFalse(result)
             self.assertIn("Could not auto-install. Manual options", output)
 
     def test_windows_install_creates_shim_and_handles_auto_path_update(self):
@@ -139,7 +139,7 @@ class TestInstallWrapperCoverage(unittest.TestCase):
             ):
                 result, output = _capture_output(install_module.install_gms_command, auto=False)
 
-            self.assertTrue(result)
+            self.assertFalse(result)
             self.assertIn("WindowsApps not found", output)
             self.assertIn("no folder to add to PATH", output)
             self.assertNotIn("gms.bat", output)
@@ -179,6 +179,24 @@ class TestInstallWrapperCoverage(unittest.TestCase):
             ):
                 _capture_output(install_module.install_gms_command, auto=False)
             self.assertIn(sys.executable, target.read_text(encoding="utf-8"))
+
+    def test_auto_install_exits_non_zero_when_no_launcher_was_written(self):
+        """code SETUU-04: install --auto must not exit 0 after printing [ERROR] Could not auto-install."""
+        argv_backup = sys.argv[:]
+        try:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                sys.argv = ["install", "--auto"]
+                with (
+                    patch("gms_helpers.install.platform.system", return_value="Linux"),
+                    patch("gms_helpers.install.Path.home", return_value=Path(temp_dir)),
+                    redirect_stdout(io.StringIO()) as out,
+                    self.assertRaises(SystemExit) as exc,
+                ):
+                    install_module._parse_args_and_run()
+            self.assertEqual(exc.exception.code, 1)
+            self.assertIn("[ERROR] Could not auto-install", out.getvalue())
+        finally:
+            sys.argv = argv_backup
 
     def test_parse_args_and_run_exits_with_install_result(self):
         argv_backup = sys.argv[:]

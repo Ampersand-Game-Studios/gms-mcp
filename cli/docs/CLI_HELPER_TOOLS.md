@@ -330,14 +330,14 @@ If you are **inside** the project folder you can run the wrappers in `cli/`:
 To make the `gms` command available everywhere, run the auto-installer once:
 
 ```bash
-python cli/agent_setup.py   # detects shell & installs itself
+python cli/agent_setup.py   # detects shell & installs a gms launcher
 ```
 
 What this does:
-1. Adds `cli` to your **user PATH** (Windows & *nix)
-2. On Windows creates a tiny `gms.cmd` shim in `%LOCALAPPDATA%\Microsoft\WindowsApps` so the command works **immediately** in the current PowerShell session.
+1. On macOS and Linux writes a `gms` launcher to `~/.local/bin` (if that folder exists).
+2. On Windows writes a `gms.cmd` shim to `%LOCALAPPDATA%\Microsoft\WindowsApps` and adds that folder to your user PATH.
 
-No manual copy/paste, profile edits, or shell restarts required.
+It exits 0 only when `gms --version` then works. If no launcher could be written, it prints a shell alias (or PowerShell function) for you to run and exits 1; run it, then check with `gms --version`.
 
 ## Quick Reference
 

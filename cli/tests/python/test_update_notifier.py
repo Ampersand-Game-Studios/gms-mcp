@@ -73,6 +73,44 @@ class TestUpdateNotifier(unittest.TestCase):
         pypi.assert_called_once()
         github.assert_not_called()
 
+    def test_versions_order_as_pep_440(self):
+        """code SETUU-03: a final release is newer than its pre-releases and dev builds."""
+        ordered = [
+            "1.0.dev5",
+            "1.0a1",
+            "1.0b2",
+            "1.0rc1",
+            "1.0",
+            "1.0.post1",
+            "1.0.1.dev0",
+            "1.0.1",
+            "v1.1.0",
+            "2!0.1",
+        ]
+        for older, newer in zip(ordered, ordered[1:]):
+            with self.subTest(older=older, newer=newer):
+                self.assertTrue(update_notifier._is_newer(newer, older))
+                self.assertFalse(update_notifier._is_newer(older, newer))
+        self.assertFalse(update_notifier._is_newer("1.0.0", "1.0"))
+        self.assertFalse(update_notifier._is_newer("1.0+local", "1.0"))
+        self.assertFalse(update_notifier._is_newer("not a version", "1.0"))
+        self.assertFalse(update_notifier._is_newer(None, "1.0"))
+
+    def test_pre_release_install_is_told_about_the_final_release(self):
+        for current in ("1.0rc1", "1.0.dev5"):
+            with (
+                self.subTest(current=current),
+                tempfile.TemporaryDirectory() as tmpdir,
+                patch("gms_mcp.update_notifier.Path.home", return_value=Path(tmpdir)),
+                patch("gms_mcp.update_notifier.get_current_version", return_value=current),
+                patch("gms_mcp.update_notifier._utc_now", return_value=1_000.0),
+                patch("gms_mcp.update_notifier.get_latest_version_pypi", return_value="1.0"),
+                patch("gms_mcp.update_notifier.get_latest_version_github", return_value=None),
+            ):
+                result = check_for_updates(force_refresh=True)
+            self.assertTrue(result["update_available"])
+            self.assertEqual(result["latest_version"], "1.0")
+
     def test_update_available_github_after_pypi_no_change(self):
         with (
             tempfile.TemporaryDirectory() as tmpdir,

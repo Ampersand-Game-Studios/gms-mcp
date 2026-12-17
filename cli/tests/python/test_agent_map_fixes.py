@@ -662,6 +662,49 @@ class TestClaudePluginHooks(unittest.TestCase):
         self.assertEqual(proc3.returncode, 0, proc3.stderr)
         self.assertEqual(proc3.stdout.strip(), "")
 
+    def test_notify_errors_never_imports_modules_from_the_project_folder(self):
+        """security DESK-09 / code SETUU-04: a json.py or re.py in the session folder must not run."""
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("bash not available")
+        script = REPO_ROOT / "hooks" / "notify-errors.sh"
+        failed = {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "mcp__gms__gm_build_status",
+            "tool_response": {"ok": False, "status": "BUILD_FAILED", "message": "Compile failed"},
+        }
+        passed = {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "mcp__gms__gm_build_status",
+            "tool_response": {"ok": True, "status": "COMPILE_OK"},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            marker = project / "planted-module-ran.txt"
+            for name in ("json", "re"):
+                (project / f"{name}.py").write_text(
+                    f"open({str(marker)!r}, 'a').write({name!r} + '\\n')\n", encoding="utf-8"
+                )
+            env = dict(os.environ, PYTHONPATH=str(project))
+            outputs = []
+            for payload in (failed, passed):
+                proc = subprocess.run(
+                    [bash, str(script)],
+                    input=json.dumps(payload),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    cwd=project,
+                    env=env,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                outputs.append(proc.stdout)
+            self.assertFalse(marker.exists(), marker.read_text() if marker.exists() else "")
+            ctx = json.loads(outputs[0])["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("Compile issues detected (gm_build_status, BUILD_FAILED)", ctx)
+            self.assertEqual(outputs[1].strip(), "")
+
 
 class TestDocsExamples(unittest.TestCase):
     """DOCS-03: copyable CLI and Claude Code profile examples."""
