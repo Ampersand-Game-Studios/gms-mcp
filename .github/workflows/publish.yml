@@ -13,12 +13,16 @@ permissions:
   actions: read
   contents: read
 
+# One run per branch at a time, from choosing the version to uploading it: a final
+# version is derived from the latest final on PyPI, so two main runs must not both
+# compute it before either publishes. A newer push waits here, and its CI has
+# already cancelled the older run's CI, so the older run ends without publishing.
+concurrency:
+  group: pypi-publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   wait_for_ci:
-    # A newer push to the same branch cancels this wait, as CI cancels its own older run.
-    concurrency:
-      group: publish-wait-${{ github.ref }}
-      cancel-in-progress: true
     if: vars.GMS_MCP_REAL_SMOKE_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -139,9 +143,6 @@ jobs:
   publish:
     needs: [compute, build]
     if: needs.compute.outputs.should_publish == 'true'
-    concurrency:
-      group: pypi-publish
-      cancel-in-progress: false
     runs-on: ubuntu-latest
     environment:
       name: pypi

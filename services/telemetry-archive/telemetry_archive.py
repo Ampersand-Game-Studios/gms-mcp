@@ -2,8 +2,9 @@
 """Copy each week of telemetry from the service's archive endpoints to the Shared Drive.
 
 Runs daily from launchd (see install.sh). Every complete Monday-Sunday UTC week still inside
-raw retention that has no manifest on the Drive is archived, so a missed or failed week is
-retried on the next run. Failures email TELEMETRY_ALERT_ACCOUNT through gws-account.
+raw retention is archived unless its manifest on the Drive was uploaded after the week settled,
+so a missed or failed week is retried on the next run and a recent week is refreshed until late
+events can no longer reach it. Failures email TELEMETRY_ALERT_ACCOUNT through gws-account.
 """
 
 from __future__ import annotations
@@ -35,6 +36,10 @@ DEFAULT_RCLONE_BIN = "rclone"
 DEFAULT_GWS_ACCOUNT_BIN = "gws-account"
 # Must match the telemetry service's RAW_RETENTION_DAYS: weeks older than this have lost raw events.
 DEFAULT_RAW_RETENTION_DAYS = 90
+# The service accepts events up to seven days old under their own date and, at 02:15 UTC each
+# day, rebuilds the aggregates of the eight days before. A week can change until then, so an
+# archive counts as final only when it was uploaded this many days after the week's Sunday.
+SETTLE_DAYS = 9
 TIMEOUT_SECONDS = 60
 ARCHIVE_USER_AGENT = "curl/8.7.1"
 
@@ -181,9 +186,31 @@ def ensure_drive_folder(rclone_bin: str, drive_remote: str, drive_path: str) -> 
     run_rclone(rclone_bin, "mkdir", f"{drive_remote}:{drive_path}")
 
 
-def list_drive_files(rclone_bin: str, drive_remote: str, drive_path: str) -> set[str]:
-    output = run_rclone(rclone_bin, "lsf", "--files-only", f"{drive_remote}:{drive_path}")
-    return {line.strip() for line in output.splitlines() if line.strip()}
+def list_drive_files(rclone_bin: str, drive_remote: str, drive_path: str) -> dict[str, date]:
+    """Every file in the Drive folder, with the UTC date it was last uploaded."""
+    output = run_rclone(
+        rclone_bin,
+        "lsf",
+        "--files-only",
+        "--format",
+        "tp",
+        "--separator",
+        ";",
+        "--time-format",
+        "unix",
+        f"{drive_remote}:{drive_path}",
+    )
+    files: dict[str, date] = {}
+    for line in output.splitlines():
+        stamp, _, name = line.strip().partition(";")
+        if name:
+            files[name] = datetime.fromtimestamp(int(stamp), timezone.utc).date()
+    return files
+
+
+def is_settled(week: ArchiveRange, archived_on: date | None) -> bool:
+    """Whether a week was archived after late events could no longer change it."""
+    return archived_on is not None and archived_on >= week.end_date + timedelta(days=SETTLE_DAYS)
 
 
 def upload_to_drive(rclone_bin: str, drive_remote: str, drive_path: str, local_path: Path) -> None:
@@ -336,7 +363,7 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
     parser.add_argument(
         "--start-date",
         help="Start date in YYYY-MM-DD. With either date, only that range is archived "
-        "(default: every unarchived week still inside raw retention).",
+        "(default: every week inside raw retention not yet archived after it settled).",
     )
     parser.add_argument("--end-date", help="End date in YYYY-MM-DD (default: previous Sunday).")
     parser.add_argument("--archive-prefix", default=DEFAULT_ARCHIVE_PREFIX, help="Prefix for uploaded bundle names.")
@@ -395,10 +422,10 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
         ranges = [
             week
             for week in weeks_to_catch_up(today, retention_days)
-            if manifest_name(args.archive_prefix, week) not in archived
+            if not is_settled(week, archived.get(manifest_name(args.archive_prefix, week)))
         ]
         if not ranges:
-            print("Every week inside raw retention is already archived.")
+            print("Every week inside raw retention is archived and settled.")
             return 0
 
     if args.dry_run:
@@ -422,7 +449,7 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
                 prefix=args.archive_prefix,
             )
         except (RuntimeError, subprocess.CalledProcessError, ValueError) as error:
-            # Keep going: an unarchived week has no manifest on the Drive, so the next run retries it.
+            # Keep going: a failed week keeps its old manifest (or none), so the next run retries it.
             print(f"Archive of {archive_range.label} failed: {error}", file=sys.stderr)
             failed.append(f"{archive_range.label}: {error}")
 

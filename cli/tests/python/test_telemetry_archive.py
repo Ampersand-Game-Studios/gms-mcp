@@ -10,7 +10,7 @@ import os
 import subprocess
 import sys
 import tarfile
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlparse
@@ -75,15 +75,25 @@ class FakeService:
 
 
 class FakeDrive:
+    """The Drive folder. Files given up front were uploaded long ago; uploads are stamped with `today`."""
+
     def __init__(self, files=()):
         self.files: dict[str, bytes] = {name: b"" for name in files}
+        self.uploaded_on: dict[str, date] = {name: date(2030, 1, 1) for name in files}
         self.uploads: list[str] = []
+        self.today = TODAY
 
     def __call__(self, rclone_bin, *args):
         if args[0] == "mkdir":
             return ""
         if args[0] == "lsf":
-            return "".join(f"{name}\n" for name in sorted(self.files))
+            assert args[1:8] == ("--files-only", "--format", "tp", "--separator", ";", "--time-format", "unix")
+            days = {name: self.uploaded_on.get(name, date(2030, 1, 1)) for name in self.files}
+            stamps = {
+                name: int(datetime(day.year, day.month, day.day, 3, 30, tzinfo=timezone.utc).timestamp())
+                for name, day in days.items()
+            }
+            return "".join(f"{stamps[name]};{name}\n" for name in sorted(self.files))
         if args[0] == "copyto" and args[1].startswith("remote:"):
             Path(args[2]).write_bytes(self.files[args[1].rsplit("/", 1)[-1]])
             return ""
@@ -91,6 +101,7 @@ class FakeDrive:
             local, destination = Path(args[1]), args[2]
             name = destination.rsplit("/", 1)[-1]
             self.files[name] = local.read_bytes()
+            self.uploaded_on[name] = self.today
             self.uploads.append(name)
             return ""
         raise AssertionError(args)
@@ -194,9 +205,36 @@ def test_missed_weeks_inside_retention_are_caught_up(monkeypatch, env):
     # Bundle first, manifest last, so a manifest on the Drive means the week is complete.
     assert drive.uploads[0].endswith(".tar.gz") and drive.uploads[1].endswith("-manifest.json")
 
+    # The next day only the weeks late events can still reach are refreshed.
     drive.uploads.clear()
-    assert ta.main([], today=TODAY) == 0
-    assert drive.uploads == []
+    drive.today = TODAY + timedelta(days=1)
+    assert ta.main([], today=drive.today) == 0
+    refreshed = [name for name in drive.uploads if name.endswith("-manifest.json")]
+    assert refreshed == [ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, week) for week in weeks[-2:]]
+
+
+def test_a_recent_week_is_refreshed_until_late_events_can_no_longer_reach_it(monkeypatch, env):
+    week = ta.previous_week_range(TODAY)  # 7-13 Dec
+    keys = ["raw/2026/12/13/a.gz"]
+    service = FakeService({week_key(week): keys})
+    drive = FakeDrive()
+    install(monkeypatch, service, drive)
+
+    def run(on: date) -> None:
+        drive.today = on
+        drive.uploads.clear()
+        assert ta.main(["--start-date", week.start_date.isoformat()] if on == TODAY else [], today=on) == 0
+
+    monkeypatch.setenv("TELEMETRY_RAW_RETENTION_DAYS", "10")
+    run(TODAY)
+    # An offline client sends a Sunday event on Thursday; it lands under 13 Dec.
+    keys.append("raw/2026/12/13/late.gz")
+    run(date(2026, 12, 18))
+    assert bundle_members(drive, week) == keys
+    run(date(2026, 12, 22))  # 13 Dec + 9: the week has settled, and this is its final archive
+    assert ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, week) in drive.uploads
+    run(date(2026, 12, 23))
+    assert ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, week) not in drive.uploads
 
 
 def test_a_failed_week_does_not_stop_the_others_and_is_retried_next_run(monkeypatch, env):
@@ -213,7 +251,7 @@ def test_a_failed_week_does_not_stop_the_others_and_is_retried_next_run(monkeypa
 
     drive.uploads.clear()
     assert ta.main([], today=TODAY) == 0
-    assert drive.uploads == [
+    assert drive.uploads[:2] == [
         f"{ta.DEFAULT_ARCHIVE_PREFIX}-{weeks[0].label}.tar.gz",
         ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, weeks[0]),
     ]

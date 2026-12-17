@@ -5,10 +5,11 @@ service's archive endpoints to the Ampersand Shared Drive, the only copy outside
 Raw events stay in R2 for 90 days, so a week has to be archived before then.
 
 It runs daily at 03:30 from launchd on the Mac mini. Each run archives every complete
-Monday–Sunday UTC week inside raw retention that has no manifest on the Drive. A missed or
-failed week is retried the next day, and a week that is already archived is skipped. For each
-week the bundle is uploaded first and the manifest last, so a manifest on the Drive means the
-week is complete.
+Monday–Sunday UTC week inside raw retention unless its manifest on the Drive was uploaded at
+least 9 days after the week's Sunday. The service accepts events up to 7 days late and rebuilds
+the last 8 days' aggregates each night, so a recent week is refreshed daily until it settles;
+a missed or failed week is retried the next day. For each week the bundle is uploaded first and
+the manifest last, so a manifest on the Drive means the week's bundle is complete.
 
 ## Settings
 

@@ -193,6 +193,9 @@ class TestReleaseCertification(unittest.TestCase):
         self.assertIn("run-id: ${{ needs.wait_for_ci.outputs.ci_run_id }}", publish)
         self.assertIn('--expected-revision "${{ github.sha }}"', publish)
         self.assertEqual(publish.count("id-token: write"), 1)
+        # Version selection and upload stay in one serialized run per branch.
+        self.assertIn("concurrency:\n  group: pypi-publish-${{ github.ref }}\n  cancel-in-progress: false\n", publish)
+        self.assertEqual(publish.count("concurrency:"), 1)
         self.assertIn("pypa/gh-action-pypi-publish@", publish)
         self.assertNotIn("Verify PyPI project exists", publish)
         self.assertNotIn("first upload manually", publish)
