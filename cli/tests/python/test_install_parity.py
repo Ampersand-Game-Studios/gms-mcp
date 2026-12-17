@@ -85,6 +85,97 @@ class TestInstallParity(unittest.TestCase):
                         )
                     self.assertEqual(code, 0, msg=buf.getvalue())
 
+    def test_workspace_app_setup_writes_a_ready_config_and_names_its_path(self):
+        """ux SETUP-02 / agent DOCS-03 / content SET-01: every client's config passes its own check."""
+        clients = [spec.key for spec in CLIENT_SPECS if spec.workspace_supported]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            home_dir = Path(tmpdir) / "home"
+            home_dir.mkdir()
+            for client in clients:
+                with self.subTest(client=client), temporary_home(home_dir):
+                    workspace = Path(tmpdir) / f"ws-{client}"
+                    workspace.mkdir()
+                    (workspace / "project.yyp").touch()
+                    buf = io.StringIO()
+                    with redirect_stdout(buf):
+                        code = main(
+                            [
+                                "--workspace-root",
+                                str(workspace),
+                                "--non-interactive",
+                                "--client",
+                                client,
+                                "--scope",
+                                "workspace",
+                                "--action",
+                                "app-setup",
+                            ]
+                        )
+                    output = buf.getvalue()
+                    self.assertEqual(code, 0, msg=output)
+                    self.assertIn(f"Ready for {client}: yes", output)
+                    self.assertNotIn("<host-path>", output)
+                    self.assertNotIn("PYTHONUNBUFFERED", output.split("app readiness summary")[-1])
+        with tempfile.TemporaryDirectory() as tmpdir:
+            workspace = Path(tmpdir)
+            (workspace / "project.yyp").touch()
+            for client, written in (("cursor", "./.cursor/mcp.json"), ("claude-code", "./.mcp.json")):
+                buf = io.StringIO()
+                with redirect_stdout(buf), temporary_home(Path(tmpdir) / "home"):
+                    code = main(
+                        [
+                            "--workspace-root",
+                            str(workspace),
+                            "--non-interactive",
+                            "--client",
+                            client,
+                            "--scope",
+                            "workspace",
+                            "--action",
+                            "setup",
+                        ]
+                    )
+                self.assertEqual(code, 0, msg=buf.getvalue())
+                self.assertIn(f"config written to: {written}", buf.getvalue())
+            cursor_entry = json.loads((workspace / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+            self.assertEqual(cursor_entry["mcpServers"]["gms"]["env"]["PYTHONUNBUFFERED"], "1")
+
+    def test_app_setup_exits_non_zero_when_its_check_rejects_the_written_config(self):
+        from gms_mcp.install_support.common import ConfigState, ReadinessResult
+
+        rejected = ConfigState(
+            client="cursor",
+            scope="workspace",
+            server_name="gms",
+            path=".cursor/mcp.json",
+            exists=True,
+            entry={"command": "gms-mcp", "args": [], "env": {}},
+            readiness=ReadinessResult(ready=False, problems=["`env.GM_PROJECT_ROOT` must be a non-empty string."]),
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            workspace = Path(tmpdir)
+            (workspace / "project.yyp").touch()
+            buf = io.StringIO()
+            with (
+                patch("gms_mcp.install_support.flow._collect_client_check_state", return_value=rejected),
+                redirect_stdout(buf),
+            ):
+                code = main(
+                    [
+                        "--workspace-root",
+                        str(workspace),
+                        "--non-interactive",
+                        "--client",
+                        "cursor",
+                        "--scope",
+                        "workspace",
+                        "--action",
+                        "app-setup",
+                    ]
+                )
+        self.assertEqual(code, 1, msg=buf.getvalue())
+        self.assertIn("Ready for cursor: no", buf.getvalue())
+
     def test_canonical_safe_profile_is_default_and_toolsets_are_explicit(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             workspace = Path(tmpdir)
