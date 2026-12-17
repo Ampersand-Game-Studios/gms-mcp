@@ -766,3 +766,30 @@ def test_mcp_central_policy_denies_sync_and_async_destructive_tools(preview_proj
                 assert _tree_state(preview_project) == before
 
     asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("action, arguments", [("command", {"command": "ping"}), ("stop", {})])
+def test_live_game_destructive_policy_and_annotations(project, monkeypatch, action, arguments):
+    from gms_helpers import live_session
+    from gms_mcp.gamemaker_mcp_server import build_server
+    from gms_mcp.server.results import unwrap_call_tool_result
+
+    monkeypatch.setenv("GM_PROJECT_ROOT", str(project))
+    monkeypatch.setenv("GMS_MCP_TOOLSETS", "all")
+    monkeypatch.setenv("GMS_MCP_REQUIRE_DRY_RUN", "1")
+    monkeypatch.delenv("GMS_MCP_REQUIRE_DRY_RUN_ALLOWLIST", raising=False)
+    monkeypatch.delenv("GMS_MCP_READ_ONLY", raising=False)
+    server = build_server()
+    name = f"gm_game_{action}"
+    with patch.object(live_session, action, return_value={"ok": True}) as handler:
+        blocked = unwrap_call_tool_result(asyncio.run(server.call_tool(name, arguments)))
+        handler.assert_not_called()
+        assert blocked["policy"] == "require_dry_run"
+        monkeypatch.setenv("GMS_MCP_REQUIRE_DRY_RUN_ALLOWLIST", name)
+        allowed = unwrap_call_tool_result(asyncio.run(server.call_tool(name, arguments)))
+        assert allowed["ok"]
+        handler.assert_called_once()
+
+    annotations = {tool.name: tool.annotations for tool in asyncio.run(server.list_tools())}
+    assert annotations[name] == annotations[f"gm_run_{action}"]
+    assert annotations[name].destructive_hint and not annotations[name].read_only_hint

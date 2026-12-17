@@ -15,10 +15,14 @@ from html.parser import HTMLParser
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlparse
 
+from ..http_limits import BodylessRedirects, read_limited
 from .cache import CachedDoc, DocCache, FunctionIndexEntry
 
 BASE_URL = "https://manual.gamemaker.io/monthly/en/"
 GML_REFERENCE_URL = BASE_URL + "GameMaker_Language/GML_Reference/GML_Reference.htm"
+
+# Every page the manual serves is far smaller; a larger reply is refused instead of buffered.
+MAX_PAGE_BYTES = 8 * 1024 * 1024
 
 # Rate limiting: minimum seconds between requests
 MIN_REQUEST_INTERVAL = 0.5
@@ -260,6 +264,9 @@ class IndexParser(HTMLParser):
             # Filter to likely function names (contain letters, may have underscores)
             if name and re.match(r"^[a-z_][a-z0-9_]*$", name, re.IGNORECASE):
                 url = urljoin(self.base_url, self._current_href)
+                if not _is_manual_url(url):
+                    # A protocol-relative or otherwise foreign link is never followed.
+                    return
 
                 # Category from the resolved URL's folders, so "../" never becomes a name
                 parts = urlparse(url).path.split("/")
@@ -288,16 +295,40 @@ def _rate_limit() -> None:
     _last_request_time = time.time()
 
 
+def _is_manual_url(url: str) -> bool:
+    """True for an https URL on the manual's own host, the only place pages are fetched from."""
+    parsed, base = urlparse(url), urlparse(BASE_URL)
+    return parsed.scheme == base.scheme and parsed.netloc.lower() == base.netloc
+
+
+class _ManualOnlyRedirects(BodylessRedirects):
+    """Follow a redirect only to another https page of the manual."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        if not _is_manual_url(newurl):
+            raise urllib.error.URLError(f"refused redirect off the manual to {urlparse(newurl).netloc or newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_ManualOnlyRedirects)
+
+
 def _fetch_url(url: str, timeout: float = 30.0) -> str:
-    """Fetch a URL with rate limiting and error handling."""
+    """Fetch a manual page with rate limiting, a size limit and error handling."""
+    if not _is_manual_url(url):
+        raise RuntimeError(f"Refusing to fetch {url}: documentation is only read from {BASE_URL}")
     _rate_limit()
 
     headers = {"User-Agent": "gms-mcp/1.0 (GameMaker Documentation Tool)"}
     request = urllib.request.Request(url, headers=headers)
 
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read().decode("utf-8", errors="replace")
+        with _opener.open(request, timeout=timeout) as response:
+            try:
+                body = read_limited(response, MAX_PAGE_BYTES)
+            except ValueError:
+                raise RuntimeError(f"Refusing {url}: the page is larger than {MAX_PAGE_BYTES} bytes") from None
+            return body.decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"HTTP error {e.code} fetching {url}: {e.reason}")
     except urllib.error.URLError as e:

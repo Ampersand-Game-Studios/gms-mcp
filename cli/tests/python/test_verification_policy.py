@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from gms_helpers.trusted_commands import windows_system_executable
+
 from gms_mcp.server.verification_policy import (
     clear_pending_compile_verification,
     current_verification_mode,
@@ -273,7 +275,7 @@ class TestVerificationPolicy(unittest.TestCase):
 
         self.assertEqual(cleanup, {"process_group": 303, "terminated_pids": [303], "failed_pids": []})
         taskkill.assert_called_once_with(
-            ["taskkill", "/PID", "303", "/T", "/F"],
+            [windows_system_executable("taskkill.exe"), "/PID", "303", "/T", "/F"],
             capture_output=True,
             text=True,
             timeout=10,

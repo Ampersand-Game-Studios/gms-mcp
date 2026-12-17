@@ -19,7 +19,7 @@ from unittest import mock
 
 import pytest
 
-from gms_helpers import agent_setup, runtime_manager
+from gms_helpers import agent_setup, runtime_manager, trusted_commands
 from gms_helpers.runner_support.artifacts import RunnerArtifactMixin
 from gms_helpers.runner_support.security import private_directory
 from gms_mcp import telemetry
@@ -104,6 +104,22 @@ def test_telemetry_spawn_uses_safe_package_path(monkeypatch):
     assert "-P" in args[0]
     assert kwargs["env"]["PYTHONSAFEPATH"] == "1"
     assert kwargs["env"]["PYTHONPATH"] == str(Path(telemetry.__file__).resolve().parents[1])
+
+
+def test_telemetry_flush_child_never_receives_the_http_token(monkeypatch):
+    """Regression: the bootstrap could start a flush before the HTTP entry point removed the token."""
+    monkeypatch.setenv("GMS_MCP_HTTP_BEARER_TOKEN", "not-for-children")
+    with (
+        mock.patch.object(
+            telemetry,
+            "resolve_state",
+            return_value=SimpleNamespace(ci=False, test_env=False, enabled=True, source="config"),
+        ),
+        mock.patch.object(telemetry, "count_spool_events", return_value=1),
+        mock.patch.object(telemetry.subprocess, "Popen") as popen,
+    ):
+        assert telemetry.maybe_start_background_flush(force=True)
+    assert "GMS_MCP_HTTP_BEARER_TOKEN" not in popen.call_args.kwargs["env"]
 
 
 def _runtime(tmp_path, name="2024.14.4.268"):
@@ -360,7 +376,7 @@ def test_windows_system_helpers_are_absolute(tmp_path, monkeypatch):
     ) as run:
         subprocess_runner._resolve_gms_candidates_windows()
     assert run.call_args.args[0] == [ntpath.join("C:/Windows", "System32", "where.exe"), "$PATH:gms"]
-    assert ntpath.isabs(subprocess_runner._windows_system_executable("taskkill.exe"))
+    assert ntpath.isabs(trusted_commands.windows_system_executable("taskkill.exe"))
 
 
 def test_trusted_command_lookup_applies_windows_pathext(tmp_path, monkeypatch):
@@ -372,12 +388,12 @@ def test_trusted_command_lookup_applies_windows_pathext(tmp_path, monkeypatch):
         tried.append(name)
         return name if name == executable else None
 
-    monkeypatch.setattr(common.shutil, "which", which)
+    monkeypatch.setattr(trusted_commands.shutil, "which", which)
     monkeypatch.setenv("PATHEXT", os.pathsep.join([".COM", ".EXE"]))
     # Patch the platform only around the lookup: pathlib picks its flavour from os.name.
-    monkeypatch.setattr(common.os, "name", "nt")
+    monkeypatch.setattr(trusted_commands.os, "name", "nt")
     try:
-        found = common._which_path(candidate)
+        found = trusted_commands.which_path(candidate)
     finally:
         monkeypatch.undo()
     assert found == executable
@@ -1063,7 +1079,7 @@ def test_command_launcher_uses_the_console_script_beside_the_interpreter(tmp_pat
     script = tmp_path / ("gms-mcp.exe" if os.name == "nt" else "gms-mcp")
     script.write_text("#!/bin/sh\n", encoding="utf-8")
     script.chmod(0o755)
-    monkeypatch.setattr(common, "_which_without_cwd", lambda _name: None)
+    monkeypatch.setattr(common, "which_without_cwd", lambda _name: None)
     monkeypatch.setattr(common.sysconfig, "get_path", lambda _key: str(tmp_path))
     assert common._resolve_launcher(mode="command", python_command=sys.executable) == (str(script), [])
 

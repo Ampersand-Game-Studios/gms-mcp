@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, TypeVar
 
 from ..telemetry import SUPPRESS_CLI_TELEMETRY_ENV_VAR
+from .child_environment import child_environment
 from .project import _resolve_project_directory
 from .results import ToolRunResult
 
@@ -134,10 +135,9 @@ def _request_value(value: Any) -> Any:
 def _worker_environment(module_root: Path | None) -> dict[str, str]:
     from gms_helpers.transactions import transaction_subprocess_environment
 
-    environment = os.environ.copy()
+    environment = child_environment(transaction_subprocess_environment())
     environment[SUPPRESS_CLI_TELEMETRY_ENV_VAR] = "1"
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
-    environment.update(transaction_subprocess_environment())
     environment["PYTHONSAFEPATH"] = "1"
     environment["PYTHONPATH"] = os.pathsep.join(
         dict.fromkeys([str(Path(__file__).resolve().parents[2]), *([str(module_root)] if module_root else [])])

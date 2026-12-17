@@ -1,0 +1,69 @@
+# GMS MCP security map
+
+The security map scores each control on each attack surface of GMS MCP: the agent tool surface, the local server and CLI (installer, hooks, game bridge, update checks, telemetry client), the optional loopback HTTP transport, the Cloudflare telemetry service, its R2 storage and the Cloudflare account, and the shared repository and CI controls. `security-map.csv` is the record; `security-map.html` is a view of it. The brief is `security-map.brief.json` (provisional until the owner confirms it).
+
+## Brief in words
+
+Judge whether a prompt-injected agent, a hostile project checkout, another local process or web page, a network attacker on update checks, an internet sender to the telemetry endpoint, or a compromised dependency or workflow can make GMS MCP read, write, run or leak anything outside what the user asked for. The measures are Prevention, Blast radius, Exposure, Data care, Patching, Detection and Response (Secrets and Abuse rows use their own subsets).
+
+## What was checked
+
+- Code: four independent reviewers covered MCP transports and tools, filesystem and destructive operations, processes, the bridge and network clients, and the installer, hooks, telemetry, packaging and CI; every confirmed finding was reproduced with a focused script or real-process check.
+- Secrets: the secret scan read every tracked file and every commit of every ref; one icon over 512 KB (and its one past version) was not scanned.
+- Live, read-only: GitHub security settings, alerts, branch protection, environments and Actions permissions; the telemetry `/health` endpoint, its headers and plain-HTTP behaviour; with the maintainer's Cloudflare login, the R2 bucket's public access and domains and the Worker's deployment history.
+- Audits: `pip-audit --strict` on the full uv lock and `npm audit` on the Worker lock.
+
+## Not checked
+
+- MFA and recovery settings on the GitHub and Cloudflare owner accounts (not readable with the available scopes).
+- Dependabot and code-scanning alert lists: Dependabot alerts are disabled and code scanning has no analysis, so there is nothing to read; this is reported as a setting that is off, not a clean result.
+- Account-level Cloudflare notifications.
+
+## Re-running
+
+```bash
+SKILLS="$HOME/.claude/skills"; SECMAP="$SKILLS/security-map"
+secmap() { python3 "$SKILLS/ux-map/scripts/ux_map.py" --rubric "$SECMAP/rubric.json" "$@"; }
+sechelp() { python3 "$SECMAP/scripts/security_map.py" "$@"; }
+sechelp secrets --root . --brief docs/design/security-map.brief.json --out "$WORK/secrets.json"
+sechelp live --root . --brief docs/design/security-map.brief.json --out "$WORK/live.json"
+secmap summary --csv docs/design/security-map.csv
+sechelp rating --csv docs/design/security-map.csv --against <last scored commit> --record docs/design/security-map.md
+```
+
+The page is `docs/design/security-map.html`, built with `secmap view`.
+
+## History
+
+### 2026-12-17 · baseline, code at 16a4f66 (origin/main before PR #193) · Rating 3.0/5
+
+- Prior: none: this round sets the baseline
+- Brief average 3.19/5 across 43 controls (capped at 3 by 2 open high-severity gaps)
+- Open: 8 broken, 2 missing (2 high severity)
+
+### 2026-12-17 · commit 1981be6 · Rating 3.3/5
+
+- Prior: 3.0/5 on 2026-12-17
+- Brief average 3.34/5 across 43 controls
+- Open: 0 broken, 2 missing (0 high severity)
+- Against 8771653: 12 rows moved, 0 added, 0 removed
+  - AI-02: Prevention 2→4, Exposure 3→4, Data care 4→-, Detection 2→3. PR #193 (3980a3a, 6a7427e) drops the HTTP bearer token from child environments and makes dry-run mandatory for gm_game_command and gm_game_stop
+  - AI-03: Prevention 2→3, Blast radius -→4, Exposure 3→4, Patching -→3, Detection 2→3. PR #193 (3980a3a, 6a7427e) caps background runs at 8 active and 16 kept
+  - AI-05: Prevention 2→4, Blast radius 3→4, Exposure 3→4. PR #193 (3980a3a, 6a7427e) makes the forced safe-delete preview list every detached reference and deleted code file
+  - AI-07: Prevention 2→4, Blast radius 3→4, Exposure 3→4, Data care 3→-, Detection 3→2. PR #193 (3980a3a, 6a7427e) stops runs only by their own process group and puts background Igor in its own group
+  - API-01: Data care 3→4, Response 4→3. PR #193 (3980a3a, 6a7427e) removes the bearer token from the process environment at start
+  - DESK-01: Prevention 3→4, Data care 4→-. PR #193 (3980a3a, 6a7427e) bounds release metadata reads and limits manual fetches and redirects to the manual host
+  - DESK-02: Prevention 3→4, Exposure 3→4, Data care 3→4. PR #193 (3980a3a, 6a7427e) git-ignores .gms_mcp, refuses links there and redacts host paths in saved results
+  - DESK-04: Prevention 2→4, Blast radius 2→3, Exposure 3→4, Data care 3→4, Detection 2→3. PR #193 (3980a3a, 6a7427e) refuses links and .. in config paths, writes atomically and drops unsafe env overrides
+  - DESK-05: Prevention 2→4, Exposure 3→4, Detection 2→3. PR #193 (3980a3a, 6a7427e) refuses to write skills and plugins through links and resolves OpenClaw from trusted paths without running it in previews
+  - DESK-06: Prevention 2→4, Exposure 3→4, Data care 3→4, Detection 2→3. PR #193 (3980a3a, 6a7427e) skips discovery candidates that link outside the workspace
+  - DESK-08: Prevention 2→4, Exposure 3→4, Data care 3→4, Detection 2→3. PR #193 (3980a3a, 6a7427e) fixes the telemetry endpoint, honours the opt-out on enable and flush, and respects read-only in bootstrap
+  - SHARE-05: Prevention 3→4, Blast radius 4→3, Exposure 3→4, Data care 2→3, Detection 2→3. PR #193 (3980a3a, 6a7427e) redacts camelCase credential keys and host paths in saved results
+- The downward moves (AI-07 Detection, API-01 Response, SHARE-05 Blast radius) and the measures now left blank are the fresh scorer's reading of the same evidence, not effects of PR #193.
+- AI-06 awaits re-score: PR #193 also git-ignores the `.gms_mcp/` folder its snapshots live in.
+
+### 2026-12-17 · delta review of dev after PRs #191 and #192 · Rating 3.3/5 (unchanged)
+
+- Read the new `services/telemetry-archive` job and the switch of `publish.yml` from `workflow_run` to `push` (same `pypi` environment, `id-token: write` only on the publish job, actions still pinned by SHA, the push CI run for the same commit still required).
+- Two hardening faults in the archive job, reproduced with a local HTTP server and fixed in PR #193: it followed redirects with its bearer token attached, and it wrote manifest object keys such as `../x` outside its temporary folder. Both need a hostile or misrouted archive service, so no row moved; they belong to DATA-02 and SHARE-05.
+- Repository settings still off: Dependabot alerts, code scanning (no analysis), secret scanning for non-provider patterns and validity checks. Secret scanning and push protection are on; no open secret alerts.

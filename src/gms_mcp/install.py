@@ -44,7 +44,7 @@ from .install_support.common import (
     _resolve_antigravity_config_path,
     _resolve_launcher,
     _select_gm_project_root,
-    _which_without_cwd,
+    which_without_cwd,
     validate_server_name,
 )
 from .install_support.flow import (
@@ -434,12 +434,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         # Checks only read existing configs, so they never need a launcher.
         command, args_prefix = (
-            ("", []) if checks_only else _resolve_launcher(mode=args.mode, python_command=args.python)
+            ("", []) if checks_only else _resolve_launcher(mode=args.mode, python_command=args.python, dry_run=dry_run)
         )
     except ValueError as exc:
         print(f"[ERROR] {exc}")
         return _finish(2, error_family=classify_error_family(exc))
-    if not checks_only and args.mode == "python-module" and _which_without_cwd(args.python) != command:
+    if not checks_only and args.mode == "python-module" and which_without_cwd(args.python) != command:
         print(f"[WARN] Python command '{args.python}' not found; using '{command}' instead.")
 
     if args.client:
