@@ -198,19 +198,34 @@ class TestRunOutputAndRunLog(unittest.TestCase):
             self.assertEqual(by_id["run_id"], "20261209_120000_999999")
             self.assertEqual(by_id["lines"], ["GAME_READY", "SCORE=42"])
 
-            # Adding a newer "test" run switches the default to "test".
-            time.sleep(0.02)
+    def test_read_run_artifact_prefers_newer_mtime_and_rejects_unknown_label(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            project = _create_minimal_project(Path(tmpdir) / "game")
+            run_dir = snapshot_build.runs_directory(project, "run")
+            run_dir.mkdir(parents=True, exist_ok=True)
+            older_log = run_dir / "run.log"
+            older_log.write_text("GAME_READY\n", encoding="utf-8")
+            os.utime(older_log, (1_700_000_000, 1_700_000_000))
+
             test_dir = snapshot_build.runs_directory(project, "test")
             test_dir.mkdir(parents=True, exist_ok=True)
-            (test_dir / "run.log").write_text("[TEST] PASS newer\n", encoding="utf-8")
+            newer_log = test_dir / "run.log"
+            newer_log.write_text("[TEST] PASS newer\n", encoding="utf-8")
+            os.utime(newer_log, (1_700_000_010, 1_700_000_010))
+
             newer_res = snapshot_build.read_run_artifact(project, "")
             self.assertEqual(newer_res["label"], "test")
             self.assertEqual(newer_res["lines"], ["[TEST] PASS newer"])
 
-            # Non-macOS RunSessionManager classic background run under ~/.gms-mcp/sessions/<id>/
-            # (new_log_path() and create_session() generate distinct IDs; must work active and after clear_session).
-            from gms_helpers.run_session import RunSessionManager
+            with self.assertRaises(snapshot_build.SnapshotError) as ctx:
+                snapshot_build.read_run_artifact(project, "nonexistent_label")
+            self.assertIn("run", str(ctx.exception))
 
+    def test_read_run_artifact_resolves_classic_session_active_and_cleared(self):
+        from gms_helpers.run_session import RunSessionManager
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            project = _create_minimal_project(Path(tmpdir) / "game")
             state_root = Path(tmpdir) / "state_sessions"
             with patch.object(RunSessionManager, "_state_root", staticmethod(lambda: state_root)):
                 manager = RunSessionManager(project)
@@ -230,13 +245,22 @@ class TestRunOutputAndRunLog(unittest.TestCase):
                 after_clear_res = snapshot_build.read_run_artifact(project, session.run_id)
                 self.assertTrue(after_clear_res["ok"])
                 self.assertEqual(after_clear_res["lines"], ["WIN_GAME_OK"])
-                # Default omitted-label lookup also finds the cleared persisted classic session log.
                 default_after_clear = snapshot_build.read_run_artifact(project, None)
                 self.assertTrue(default_after_clear["ok"])
                 self.assertEqual(default_after_clear["lines"], ["WIN_GAME_OK"])
                 self.assertEqual(default_after_clear["run_id"], session.run_id)
 
-                # Active second macOS run with reused label "run" resolves to live debug.txt, not stale run.log.
+    def test_read_run_artifact_prefers_live_macos_debug_log_over_stale_run_log(self):
+        from gms_helpers.run_session import RunSessionManager
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            project = _create_minimal_project(Path(tmpdir) / "game")
+            run_dir = snapshot_build.runs_directory(project, "run")
+            run_dir.mkdir(parents=True, exist_ok=True)
+            (run_dir / "run.log").write_text("STALE_RUN\n", encoding="utf-8")
+            state_root = Path(tmpdir) / "state_sessions"
+            with patch.object(RunSessionManager, "_state_root", staticmethod(lambda: state_root)):
+                manager = RunSessionManager(project)
                 live_debug = Path(tmpdir) / "live_debug.txt"
                 live_debug.write_text("SECOND_RUN_LIVE\n", encoding="utf-8")
                 mac_session = manager.create_session(
@@ -253,11 +277,6 @@ class TestRunOutputAndRunLog(unittest.TestCase):
                 self.assertEqual(by_reused_label["lines"], ["SECOND_RUN_LIVE"])
                 self.assertEqual(by_reused_label["run_id"], mac_session.run_id)
                 manager.clear_session(mac_session.run_id)
-
-            # Explicit unknown label still errors clearly.
-            with self.assertRaises(snapshot_build.SnapshotError) as ctx:
-                snapshot_build.read_run_artifact(project, "nonexistent_label")
-            self.assertIn("run", str(ctx.exception))
 
     def test_omitted_label_rejects_symlinked_runs_ancestor(self):
         if os.name == "nt":
