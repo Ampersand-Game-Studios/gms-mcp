@@ -199,7 +199,7 @@ def main():
         print("\n[OK] Setup complete. gms is ready.")
         print("\nExample usage:")
         print("  gms --help")
-        print("  gms asset create script my_function --parent-path 'folders/Scripts.yy'")
+        print("  gms asset create script my_function")
         print("  gms maintenance auto")
     elif outcome == "manual":
         snippet = "function" if detect_shell() == "powershell" else "alias"

@@ -63,7 +63,7 @@ def create_parser():
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  gms asset create script my_function --parent-path "folders/Scripts.yy"
+  gms asset create script my_function
   gms event add o_player create
   gms workflow duplicate scripts/old.yy new_script
   gms room layer add r_level background my_bg

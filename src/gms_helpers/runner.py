@@ -38,7 +38,7 @@ class GameMakerRunner(
         self.runtime_version = runtime_version
         self.yyp_file = None
         self.igor_path = None
-        self.runtime_path = None
+        self.runtime_path: Optional[Path] = None
         self.game_process = None
         self.last_action_label: Optional[str] = None
         self.last_failure_message: Optional[str] = None

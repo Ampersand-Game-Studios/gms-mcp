@@ -162,7 +162,7 @@ def install_gms_command(auto: bool = False):
 
     print("\n[INFO] Usage examples:")
     print("   gms --help")
-    print('   gms asset create script my_function --parent-path "folders/Scripts.yy"')
+    print("   gms asset create script my_function")
     print("   gms event add o_player create")
     print("   gms maintenance auto --fix")
 
