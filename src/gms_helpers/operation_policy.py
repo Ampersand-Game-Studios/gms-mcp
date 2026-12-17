@@ -87,7 +87,7 @@ _FIX_OPERATIONS = frozenset(
     {"maintenance-auto", "maintenance-lint", "maintenance-sync-events", "maintenance-normalize-names"}
 )
 _DELETE_OPERATIONS = frozenset({"maintenance-clean-old-files", "maintenance-clean-orphans"})
-_DESTRUCTIVE_STATE_OPERATIONS = frozenset({"doc-cache-clear", "run-stop", "run-command"})
+_DESTRUCTIVE_STATE_OPERATIONS = frozenset({"doc-cache-clear", "run-stop", "run-command", "game-stop", "game-command"})
 _ADDITIVE_OPERATIONS = frozenset(
     {
         *(f"create-{kind}" for kind in ASSET_TYPES),

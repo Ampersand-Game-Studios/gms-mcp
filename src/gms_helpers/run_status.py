@@ -12,12 +12,14 @@ import contextlib
 import contextvars
 import json
 import os
+import stat
 import threading
 import time
 from pathlib import Path
 from typing import Any, Iterator
 
 from .agent_locks import _retry_while_shared
+from .path_safety import is_link_or_junction
 
 STATUS_FILE = "status.json"
 RESULT_FILE = "result.json"
@@ -34,6 +36,61 @@ _VERSION = 1
 
 class RunStopped(Exception):
     """Raised inside a run to unwind it after a stop was requested."""
+
+
+def ensure_state_directory(directory: Path) -> None:
+    """Create a state or artifact directory, keeping project-local state out of Git.
+
+    Some callers also accept standalone log directories outside .gms_mcp.
+    """
+    state = next((path for path in (directory, *directory.parents) if path.name == ".gms_mcp"), None)
+    if state is None:
+        directory.mkdir(parents=True, exist_ok=True)
+        return
+
+    current = state
+    _ensure_plain_directory(current, parents=True)
+    _ensure_ignore_file(state)
+    for part in directory.relative_to(state).parts:
+        current /= part
+        _ensure_plain_directory(current)
+
+
+def _ensure_plain_directory(path: Path, *, parents: bool = False) -> None:
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        with contextlib.suppress(FileExistsError):
+            path.mkdir(parents=parents)
+        info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or is_link_or_junction(info):
+        raise OSError("Project state must be a plain directory.")
+
+
+def _ensure_ignore_file(state: Path) -> None:
+    ignore = state / ".gitignore"
+    try:
+        ignore.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        return
+
+    # Exclusive creation leaves existing files and even dangling links untouched.
+    # Pin the parent on systems supporting relative opens so it cannot be swapped for a link.
+    with contextlib.ExitStack() as stack:
+        parent_fd = None
+        if os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"):
+            parent_fd = os.open(state, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            stack.callback(os.close, parent_fd)
+            ignore = Path(".gitignore")
+        try:
+            descriptor = os.open(ignore, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=parent_fd)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(b"*\n")
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:
@@ -85,6 +142,11 @@ class RunTracker:
             "started_at": self.started_at,
         }
 
+    @property
+    def recorded(self) -> bool:
+        """Whether this run's own record is on disk, so it can be looked up there once forgotten."""
+        return self._owns_directory
+
     def stage(self, name: str, **details: Any) -> None:
         """Record what the run is doing now. Details replace those of the previous stage."""
         now = time.time()
@@ -95,6 +157,7 @@ class RunTracker:
                 self._owns_directory = True
                 # A result left by an earlier run with this label would otherwise read as this run's.
                 with contextlib.suppress(OSError):
+                    ensure_state_directory(self.directory)
                     _retry_while_shared((self.directory / RESULT_FILE).unlink)
             self._close_stage(now)
             kept = {key: self._state[key] for key in ("version", "state", "operation", "label", "pid", "started_at")}
@@ -122,8 +185,12 @@ class RunTracker:
                 self._owns_directory = False
             if self._owns_directory:
                 with contextlib.suppress(OSError, TypeError, ValueError):
-                    self.directory.mkdir(parents=True, exist_ok=True)
-                    _write_json(self.directory / RESULT_FILE, result)
+                    from gms_mcp.server.results import public_mcp_result
+
+                    ensure_state_directory(self.directory)
+                    # Always use public diagnostics on disk, even for a local debug session.
+                    public = public_mcp_result(result, project_root=self.directory.parent.parent.parent)
+                    _write_json(self.directory / RESULT_FILE, public)
             self._close_stage(now)
             self._state = {
                 **{key: self._state[key] for key in ("version", "operation", "label", "pid", "started_at")},
@@ -165,7 +232,7 @@ class RunTracker:
     def _save(self) -> None:
         # Losing a status update must never fail the build it describes.
         with contextlib.suppress(OSError):
-            self.directory.mkdir(parents=True, exist_ok=True)
+            ensure_state_directory(self.directory)
             _write_json(self.directory / STATUS_FILE, self._state)
 
 

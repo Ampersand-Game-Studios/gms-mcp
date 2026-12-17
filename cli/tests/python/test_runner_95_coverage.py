@@ -415,6 +415,18 @@ class TestRunnerSafetyFixes(unittest.TestCase):
             self.runner._run_igor_command(["/fake/Igor"])
         self.assertEqual(popen.call_args.kwargs["encoding"], "utf-8")
         self.assertEqual(popen.call_args.kwargs["errors"], "replace")
+        # A foreground call stays in the caller's group so outer timeouts can stop it.
+        self.assertNotIn("start_new_session", popen.call_args.kwargs)
+
+    def test_background_igor_leads_its_own_process_group(self):
+        log = self.project_root / "igor.log"
+        with (
+            patch("gms_helpers.runner_process.platform.system", return_value="Linux"),
+            patch("gms_helpers.runner_process.subprocess.Popen", return_value=SimpleNamespace(pid=1)) as popen,
+        ):
+            self.runner._run_igor_command(["/fake/Igor"], output_file=log)
+        # A later stop signals the run's group, so it must not be the launcher's.
+        self.assertTrue(popen.call_args.kwargs["start_new_session"])
 
     def test_licence_choice_across_accounts_is_the_newest_and_reported(self):
         base = self.project_root / "home" / ".config" / "GameMakerStudio2"

@@ -106,6 +106,24 @@ def _resolves_inside(path: str, root: Path) -> bool:
     return True
 
 
+_REDIRECTING_REPARSE_TAGS = frozenset(
+    {getattr(stat, "IO_REPARSE_TAG_SYMLINK", 0xA000000C), getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)}
+)
+
+
+def is_link_or_junction(info: os.stat_result) -> bool:
+    """True for a symlink or a Windows junction, from an ``lstat`` result.
+
+    Other Windows reparse points (OneDrive and other cloud placeholders, deduplicated
+    files) store data in place and do not redirect, so they are not links.
+    """
+    if stat.S_ISLNK(info.st_mode):
+        return True
+    if not getattr(info, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400):
+        return False
+    return getattr(info, "st_reparse_tag", 0) in _REDIRECTING_REPARSE_TAGS
+
+
 def find_project_tree_violation(project_root: Path) -> ProjectTreeViolation | None:
     """Return the first link that leaves ``project_root``, which must already be resolved.
 

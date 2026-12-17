@@ -1156,3 +1156,152 @@ def test_a_run_that_ends_after_another_took_its_label_leaves_that_runs_record_al
         assert first.snapshot()["state"] == "finished"
     assert json.loads((directory / run_status.STATUS_FILE).read_text(encoding="utf-8")) == newer
     assert not (directory / run_status.RESULT_FILE).exists()
+
+
+def test_saved_result_hides_host_paths_and_preserves_log_access(tmp_path: Path):
+    with _server(tmp_path) as (server, project):
+        directory = snapshot_build.runs_directory(project, "compile")
+
+        def work():
+            run_status.report_stage("compiling")
+            log = directory / "build.log"
+            log.write_text("Unexpected token near variable\n", encoding="utf-8")
+            return {
+                "ok": False,
+                "status": "BUILD_FAILED",
+                "build_log": str(log),
+                "cwd": str(project),
+                "log_file": str(tmp_path / "private.log"),
+                "errors": ["Unexpected token near variable", "Error in /Users/compiler-secret/project/file.gml"],
+            }
+
+        assert _start(directory, work)["ok"]
+        assert background_runs.find(directory).done.wait(5)
+        saved = run_status.read_result(directory)
+        assert saved == {
+            "ok": False,
+            "status": "BUILD_FAILED",
+            "build_log": ".gms_mcp/runs/compile/build.log",
+            "errors": ["Unexpected token near variable", "Error in <host-path>"],
+        }
+        background_runs._RUNS.clear()
+        report = _call(server, "gm_build_status", label="compile", wait_seconds=0)
+        assert report["finished"] and report["errors"] == saved["errors"]
+        log = _call(server, "gm_run_log", label="compile", which="build")
+        assert log["log"] == saved["build_log"]
+        assert log["lines"] == ["Unexpected token near variable"]
+
+
+@pytest.mark.parametrize("writer", ["lock", "verification", "tracker", "runner"])
+def test_project_state_writers_ignore_tool_files(tmp_path: Path, writer):
+    from gms_helpers.transactions import project_mutation_lock
+    from gms_mcp.server.verification_policy import _write_state
+
+    project = tmp_path / "game"
+    project.mkdir()
+    directory = _run_dir(tmp_path)
+    if writer == "lock":
+        with project_mutation_lock(project, "test"):
+            pass
+    elif writer == "verification":
+        _write_state(project, {"version": 1})
+    elif writer == "tracker":
+        with run_status.track_run(directory, "compile", "gm_compile"):
+            run_status.report_stage("compiling")
+    else:
+        with patch.object(snapshot_build.subprocess, "Popen"):
+            snapshot_build.launch_mac_runner(project / "runner", project, project / "game", directory)
+    assert (project / ".gms_mcp" / ".gitignore").read_bytes() == b"*\n"
+
+
+def test_state_ignore_preserves_existing_file_and_rejects_links(tmp_path: Path):
+    from gms_mcp.server.verification_policy import _write_state
+
+    state = tmp_path / ".gms_mcp"
+    state.mkdir()
+    ignore = state / ".gitignore"
+    ignore.write_bytes(b"custom")
+    _write_state(tmp_path, {})
+    assert ignore.read_bytes() == b"custom"
+    ignore.unlink()
+    outside = tmp_path / "outside"
+    try:
+        ignore.symlink_to(outside)
+    except OSError:
+        pytest.skip("symlinks unavailable")
+    _write_state(tmp_path, {})
+    assert ignore.is_symlink() and not outside.exists()
+    project = tmp_path / "other"
+    project.mkdir()
+    outside.mkdir()
+    (project / ".gms_mcp").symlink_to(outside, target_is_directory=True)
+    with pytest.raises(OSError):
+        _write_state(project, {})
+    assert not list(outside.iterdir())
+
+
+def test_background_capacity_precedes_thread_creation_and_releases_slots(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(background_runs, "MAX_ACTIVE_RUNS", 1, raising=False)
+    release = threading.Event()
+    directory = _run_dir(tmp_path)
+    other = _run_dir(tmp_path, "other")
+
+    def start_other():
+        return asyncio.run(background_runs.run(other, "other", "gm_snapshot_compile", work, wait_seconds=0))
+
+    def work():
+        assert release.wait(10)
+        return {"ok": True}
+
+    try:
+        assert _start(directory, work)["ok"]
+        assert _start(directory, work)["status"] == "ALREADY_RUNNING"
+        with patch.object(background_runs.threading, "Thread", wraps=threading.Thread) as thread:
+            refused = start_other()
+            thread.assert_not_called()
+        assert not refused["ok"] and refused["status"] == "AT_CAPACITY"
+        assert "limit" in refused["error"]
+    finally:
+        release.set()
+    assert background_runs.find(directory).done.wait(5)
+    assert start_other()["ok"]
+    assert background_runs.find(other).done.wait(5)
+
+
+def test_completed_run_retention_falls_back_to_disk(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(background_runs, "MAX_COMPLETED_RUNS", 2, raising=False)
+
+    def work():
+        run_status.report_stage("compiling")
+        return {"ok": True, "status": "COMPILED", "details": "saved"}
+
+    for label in ("first", "second", "third"):
+        directory = _run_dir(tmp_path, label)
+        run = background_runs._start(directory, label, "gm_compile", work)
+        assert run.done.wait(5)
+    first = _run_dir(tmp_path, "first")
+    assert len(background_runs._RUNS) == 2
+    assert background_runs.find(first) is None
+    assert background_runs.status(first)["details"] == "saved"
+
+
+def test_retention_keeps_a_failure_that_left_no_record_of_its_own(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(background_runs, "MAX_COMPLETED_RUNS", 2, raising=False)
+
+    def succeeds():
+        run_status.report_stage("compiling")
+        return {"ok": True, "status": "COMPILED"}
+
+    def refused_before_any_stage():
+        return {"ok": False, "error": "a session is already running"}
+
+    reused = _run_dir(tmp_path, "reused")
+    assert background_runs._start(reused, "reused", "gm_compile", succeeds).done.wait(5)
+    # The label's earlier success stays on disk; this failure never claims the directory.
+    assert background_runs._start(reused, "reused", "gm_game_start", refused_before_any_stage).done.wait(5)
+    for label in ("second", "third"):
+        assert background_runs._start(_run_dir(tmp_path, label), label, "gm_compile", succeeds).done.wait(5)
+
+    assert len(background_runs._RUNS) == 2
+    kept = background_runs.find(reused)
+    assert kept is not None and kept.result == {"ok": False, "error": "a session is already running"}

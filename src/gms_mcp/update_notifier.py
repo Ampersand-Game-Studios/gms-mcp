@@ -15,6 +15,8 @@ from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
 from typing import Any, TypedDict
 
+from gms_helpers.http_limits import BodylessRedirects, read_limited
+
 logger = logging.getLogger(__name__)
 
 PACKAGE_NAME = "gms-mcp"
@@ -24,6 +26,8 @@ UPDATE_STATUS_FILE = "update_status.json"
 CACHE_TTL_SECONDS = 24 * 60 * 60
 NOTIFY_TTL_SECONDS = 24 * 60 * 60
 REQUEST_TIMEOUT_SECONDS = 3
+# Release metadata is a few hundred KB; a larger reply is refused instead of buffered.
+MAX_RESPONSE_BYTES = 16 * 1024 * 1024
 FAILURE_BACKOFF_SECONDS = 60 * 60
 UPDATE_CHECK_DISABLE_ENV = "GMS_MCP_DISABLE_UPDATE_CHECK"
 _TRUE_VALUES = {"1", "true", "yes", "on"}
@@ -149,6 +153,9 @@ def get_upgrade_command() -> str:
     return f"{_default_python_command()} -m pip install -U gms-mcp"
 
 
+_opener = urllib.request.build_opener(BodylessRedirects)
+
+
 def _fetch_json(url: str) -> Any:
     """Fetch JSON from ``url``, giving up after REQUEST_TIMEOUT_SECONDS of wall-clock time.
 
@@ -161,8 +168,9 @@ def _fetch_json(url: str) -> Any:
     def fetch() -> None:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": "gms-mcp-update-checker"})
-            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-                outcome["data"] = json.loads(response.read().decode())
+            with _opener.open(req, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+                body = read_limited(response, MAX_RESPONSE_BYTES)
+                outcome["data"] = json.loads(body.decode())
         except Exception as exc:
             outcome["error"] = exc
 

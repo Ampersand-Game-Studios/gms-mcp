@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=84.1,<85", "setuptools-scm>=8,<9", "wheel>=0.45,<1"]
+requires = ["setuptools>=84.1,<85", "setuptools-scm>=10.3,<11", "wheel>=0.45,<1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -35,7 +35,7 @@ dev = [
   "pip>=26.2.2",
   "build>=1,<2",
   "setuptools>=84.1,<85",
-  "setuptools-scm>=8,<9",
+  "setuptools-scm>=10.3,<11",
   "wheel>=0.45,<1",
   "packaging>=25,<27",
   "pytest>=9,<10",

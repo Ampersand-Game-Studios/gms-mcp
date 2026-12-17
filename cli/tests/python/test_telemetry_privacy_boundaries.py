@@ -432,3 +432,38 @@ def test_shared_ci_detection(env, expected):
     from gms_mcp.ci_detection import is_ci_environment
 
     assert is_ci_environment(env) is expected
+
+
+def test_pending_events_cannot_be_redirected(telemetry_home, monkeypatch):
+    t.enable_telemetry(include_install_hash=True)
+    assert queue()
+    monkeypatch.setenv("GMS_MCP_TELEMETRY_ENDPOINT", "https://fixture.invalid/events")
+    with patch.object(t, "_post_batch") as upload:
+        assert t.flush_spool().ok
+    assert upload.call_args.args[0] == t.DEFAULT_ENDPOINT
+    assert "install_hash" in upload.call_args.args[1][0]
+
+
+def test_read_only_bootstrap_does_not_queue_or_launch(telemetry_home, monkeypatch):
+    from types import SimpleNamespace
+    from gms_mcp import bootstrap_server
+
+    monkeypatch.setenv("GMS_MCP_READ_ONLY", "1")
+    monkeypatch.setitem(sys.modules, "gms_mcp.gamemaker_mcp_server", SimpleNamespace(main=lambda: 0))
+    with patch.object(bootstrap_server, "maybe_start_background_flush") as launch:
+        assert bootstrap_server.main() == 0
+    assert t.count_spool_events() == 0
+    launch.assert_not_called()
+
+
+@pytest.mark.parametrize("action", ["enable", "flush"])
+def test_cli_off_blocks_upload_and_child(telemetry_home, monkeypatch, action):
+    from gms_helpers import gms
+
+    assert queue()
+    monkeypatch.setattr(sys, "argv", ["gms", "--telemetry", "off", "telemetry", action])
+    with patch.object(t, "_post_batch") as upload, patch.object(subprocess, "Popen") as launch:
+        result = gms.main()
+    assert upload.call_count == launch.call_count == 0
+    assert t.count_spool_events() == 1
+    assert result == (action == "enable")
