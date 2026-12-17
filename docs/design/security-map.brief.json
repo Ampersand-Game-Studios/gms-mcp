@@ -1,0 +1,105 @@
+{
+ "product": "GMS MCP",
+ "text": "A Python MCP server and CLI (PyPI package gms-mcp) that lets coding agents read, edit, build and run local GameMaker projects over stdio or an optional bearer-authenticated loopback HTTP transport, with an optional TCP bridge into a running game, client config installers and hooks, plus a Cloudflare Worker that receives opt-in usage telemetry. Judge whether a hostile agent, a hostile project checkout, another local process or web page, or a compromised dependency or workflow can make it read, write, run or leak anything outside what the user asked for.",
+ "surfaces": [
+  {
+   "type": "ai",
+   "label": "Agent tool surface"
+  },
+  {
+   "type": "desktop",
+   "label": "Local server and CLI"
+  },
+  {
+   "type": "api",
+   "label": "Loopback HTTP transport"
+  },
+  {
+   "type": "api",
+   "label": "Telemetry service"
+  },
+  "data",
+  "cloud"
+ ],
+ "measures": [
+  "Prevention",
+  "Blast radius",
+  "Exposure",
+  "Data care",
+  "Patching",
+  "Detection",
+  "Response"
+ ],
+ "by_mode": {
+  "Secrets": [
+   "Prevention",
+   "Blast radius",
+   "Exposure",
+   "Response"
+  ],
+  "Abuse": [
+   "Prevention",
+   "Exposure",
+   "Detection",
+   "Response"
+  ]
+ },
+ "audience": "GameMaker developers (adults) running coding agents on their own machines, on macOS, Windows and Linux",
+ "attackers": [
+  "A prompt-injected or careless agent calling tools with hostile arguments (paths, names, sizes, options)",
+  "A hostile GameMaker project, clone or pull request opened by an honest user (crafted .yyp/.yy, symlinks, hard links, .git contents)",
+  "Another local process or a web page in the user's browser reaching the loopback HTTP transport or the game bridge port",
+  "A network attacker or hostile mirror on update checks, doc fetches and telemetry uploads",
+  "Anyone on the internet sending junk or floods to the telemetry endpoint",
+  "A compromised dependency, GitHub Action or workflow input aiming at the PyPI release"
+ ],
+ "assets": [
+  "Files on the user's machine outside the project, and the project itself",
+  "The ability to run code on the user's machine",
+  "The user's agent client configs and the HTTP bearer token",
+  "The PyPI publishing right and the GameMaker CI licence",
+  "Telemetry events in R2 and the Cloudflare account"
+ ],
+ "not_applicable": {
+  "Telemetry service / Authorisation of each record": "Ingestion is anonymous and write-only; no endpoint returns another client's records, and admin endpoints are covered by Authentication on every endpoint",
+  "Telemetry service / File uploads": "The service takes only bounded JSON batches; no file upload endpoint",
+  "Telemetry service / Outbound requests and webhooks": "The Worker makes no outbound requests or webhooks; it writes only to its own queue, R2 bucket and Durable Object",
+  "Loopback HTTP transport / Authorisation of each record": "Single-user local server: one bearer token grants the whole tool surface of one user; there are no per-user records",
+  "Loopback HTTP transport / File uploads": "No upload endpoint; file content arrives only as tool arguments, covered by input validation",
+  "Loopback HTTP transport / Outbound requests and webhooks": "The transport makes no outbound requests; outbound calls (update check, docs) are rows on the local server surface",
+  "Stored data / Backup protection": "Telemetry is best-effort analytics with no backups by design; losing it loses only usage counts",
+  "Local server and CLI / Code signing and notarisation": "Distributed as a Python package through PyPI, not a signed desktop binary; integrity comes from PyPI Trusted Publishing, covered by Update channel integrity",
+  "Agent tool surface / Model provider keys": "gms-mcp calls no language model and holds no provider key; the agent client that calls it owns its own keys"
+ },
+ "ignore": [
+  ".venv/",
+  "node_modules/",
+  "build/",
+  "dist/",
+  ".gms_mcp/",
+  "docs/design/"
+ ],
+ "secret_ignore": [
+  "cli/tests/"
+ ],
+ "urls": [
+  "https://gms-mcp-telemetry.ampersandgamestudios.com/health"
+ ],
+ "live": [],
+ "focus": [
+  "Path containment, symlink and hard-link escape, including .git metadata",
+  "Command and subprocess execution from project or tool input",
+  "Loopback HTTP auth, Host and Origin checks, request limits, and the game bridge port",
+  "Destructive operations: dry-run accuracy, rollback and concurrency",
+  "Secrets and private paths in output, logs, telemetry and built packages",
+  "Installer, client config writers, hooks and the update checker",
+  "GitHub workflow permissions, pinning and PyPI publishing"
+ ],
+ "private": [
+  "Never read the GameMaker licence, the PyPI or Cloudflare credentials, the telemetry archive credential, or raw production telemetry events"
+ ],
+ "provisional": true,
+ "sources": [
+  "Drafted on 2026-12-17 by the weekly security review from the scan, README, AGENTS.md, documentation/RELEASING.md and services/telemetry/wrangler.jsonc"
+ ]
+}

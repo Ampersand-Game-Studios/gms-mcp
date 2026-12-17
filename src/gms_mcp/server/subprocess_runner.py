@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import datetime as _dt
 import os
-import ntpath
 import re
 import shlex
 import shutil
@@ -19,8 +18,10 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from gms_helpers import run_status
+from gms_helpers.trusted_commands import windows_system_executable
 
 from ..telemetry import SUPPRESS_CLI_TELEMETRY_ENV_VAR
+from .child_environment import child_environment
 from .debug import _dbg
 from .log_paths import diagnostic_log_dir, secure_private_file
 from .project import _resolve_project_directory
@@ -161,13 +162,6 @@ def _safe_lookup_path() -> str:
     )
 
 
-def _windows_system_executable(name: str) -> str:
-    root = os.environ.get("SystemRoot", "C:/Windows")
-    if not ntpath.isabs(root):
-        raise OSError("SystemRoot must be absolute")
-    return ntpath.join(root, "System32", name)
-
-
 def _redact_log_text(value: str) -> str:
     value = re.sub(r"(?i)\bbearer\s+[^\s,;]+", "Bearer [REDACTED]", value)
     return re.sub(
@@ -184,10 +178,10 @@ def _resolve_gms_candidates_windows() -> List[str]:
     """
     try:
         completed = subprocess.run(
-            [_windows_system_executable("where.exe"), "$PATH:gms"],
+            [windows_system_executable("where.exe"), "$PATH:gms"],
             capture_output=True,
             text=True,
-            env={**os.environ, "PATH": _safe_lookup_path()},
+            env=child_environment({"PATH": _safe_lookup_path()}),
         )
         if completed.returncode != 0:
             return []
@@ -385,7 +379,7 @@ def _terminate_process_tree(proc: subprocess.Popen) -> bool:
     try:
         if os.name == "nt":
             completed = subprocess.run(
-                [_windows_system_executable("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"],
+                [windows_system_executable("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"],
                 capture_output=True,
                 text=True,
             )
@@ -479,10 +473,9 @@ async def _run_cli_async(
             *cli_args,
         ]
         execution_mode = "subprocess:python-module"
-    nested_cli_env = os.environ.copy()
+    nested_cli_env = transaction_env.copy()
     nested_cli_env[SUPPRESS_CLI_TELEMETRY_ENV_VAR] = "1"
     nested_cli_env["PYTHONDONTWRITEBYTECODE"] = "1"
-    nested_cli_env.update(transaction_env)
     nested_cli_env["PYTHONSAFEPATH"] = "1"
     nested_cli_env["PYTHONPATH"] = str(Path(__file__).resolve().parents[2])
     nested_cli_env["GMS_MCP_APPROVED_PROJECT_ROOT"] = str(project_directory.resolve())
@@ -510,7 +503,7 @@ async def _run_cli_async(
         return await _run_subprocess_async(
             cmd,
             cwd=project_directory,
-            env=nested_cli_env,
+            env=child_environment(nested_cli_env),
             timeout_seconds=effective_timeout,
             heartbeat_seconds=heartbeat_seconds,
             tool_name=tool_name,

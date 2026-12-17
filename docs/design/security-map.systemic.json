@@ -1,0 +1,251 @@
+[
+ {
+  "key": "cause:Patching:no-scanning",
+  "title": "Patching: no-scanning on 27 rows in 5 surfaces",
+  "rows": [
+   "AI-01",
+   "AI-02",
+   "AI-03",
+   "AI-04",
+   "AI-05",
+   "AI-06",
+   "AI-07",
+   "AI-08",
+   "API-01",
+   "API-02",
+   "API-04",
+   "API-05",
+   "API2-01",
+   "API2-02",
+   "API2-04",
+   "API2-05",
+   "API2-06",
+   "DESK-01",
+   "DESK-02",
+   "DESK-03",
+   "DESK-04",
+   "DESK-05",
+   "DESK-06",
+   "DESK-07",
+   "DESK-08",
+   "SHARE-02",
+   "SHARE-05"
+  ],
+  "areas": [
+   "Agent tool surface",
+   "Local server and CLI",
+   "Loopback HTTP transport",
+   "Shared",
+   "Telemetry service"
+  ]
+ },
+ {
+  "key": "cause:Response:one-person",
+  "title": "Response: one-person on 26 rows in 6 surfaces",
+  "rows": [
+   "AI-01",
+   "AI-02",
+   "AI-03",
+   "AI-04",
+   "AI-05",
+   "AI-07",
+   "API-01",
+   "API2-01",
+   "API2-03",
+   "API2-06",
+   "CLOUD-01",
+   "CLOUD-02",
+   "CLOUD-05",
+   "DESK-01",
+   "DESK-02",
+   "DESK-04",
+   "DESK-05",
+   "DESK-06",
+   "DESK-07",
+   "DESK-08",
+   "DESK-09",
+   "SHARE-01",
+   "SHARE-02",
+   "SHARE-03",
+   "SHARE-04",
+   "SHARE-05"
+  ],
+  "areas": [
+   "Agent tool surface",
+   "Cloud and hosting",
+   "Local server and CLI",
+   "Loopback HTTP transport",
+   "Shared",
+   "Telemetry service"
+  ]
+ },
+ {
+  "key": "cause:Detection:nobody-alerted",
+  "title": "Detection: nobody-alerted on 23 rows in 7 surfaces",
+  "rows": [
+   "AI-03",
+   "AI-05",
+   "API-04",
+   "API2-02",
+   "API2-03",
+   "API2-04",
+   "CLOUD-01",
+   "CLOUD-02",
+   "CLOUD-03",
+   "CLOUD-04",
+   "CLOUD-05",
+   "CLOUD-06",
+   "DATA-01",
+   "DATA-02",
+   "DESK-04",
+   "DESK-05",
+   "DESK-06",
+   "DESK-07",
+   "DESK-08",
+   "SHARE-02",
+   "SHARE-03",
+   "SHARE-04",
+   "SHARE-05"
+  ],
+  "areas": [
+   "Agent tool surface",
+   "Cloud and hosting",
+   "Local server and CLI",
+   "Loopback HTTP transport",
+   "Shared",
+   "Stored data",
+   "Telemetry service"
+  ]
+ },
+ {
+  "key": "cause:Blast radius:no-isolation",
+  "title": "Blast radius: no-isolation on 11 rows in 3 surfaces",
+  "rows": [
+   "AI-01",
+   "AI-02",
+   "AI-04",
+   "AI-08",
+   "DESK-04",
+   "DESK-05",
+   "DESK-06",
+   "DESK-07",
+   "SHARE-02",
+   "SHARE-03",
+   "SHARE-05"
+  ],
+  "areas": [
+   "Agent tool surface",
+   "Local server and CLI",
+   "Shared"
+  ]
+ },
+ {
+  "key": "cause:Detection:no-logging",
+  "title": "Detection: no-logging on 10 rows in 4 surfaces",
+  "rows": [
+   "AI-04",
+   "AI-07",
+   "API-01",
+   "API-02",
+   "API-03",
+   "API-05",
+   "API2-01",
+   "DESK-01",
+   "DESK-02",
+   "DESK-03"
+  ],
+  "areas": [
+   "Agent tool surface",
+   "Local server and CLI",
+   "Loopback HTTP transport",
+   "Telemetry service"
+  ]
+ },
+ {
+  "key": "cause:Exposure:public-by-default",
+  "title": "Exposure: public-by-default on 4 rows in 3 surfaces",
+  "rows": [
+   "API2-01",
+   "API2-04",
+   "CLOUD-04",
+   "DATA-01"
+  ],
+  "areas": [
+   "Cloud and hosting",
+   "Stored data",
+   "Telemetry service"
+  ]
+ },
+ {
+  "key": "cause:Prevention:weak-default",
+  "title": "Prevention: weak-default on 4 rows in 4 surfaces",
+  "rows": [
+   "AI-08",
+   "CLOUD-02",
+   "DESK-07",
+   "SHARE-04"
+  ],
+  "areas": [
+   "Agent tool surface",
+   "Cloud and hosting",
+   "Local server and CLI",
+   "Shared"
+  ]
+ },
+ {
+  "key": "cause:Blast radius:broad-credential",
+  "title": "Blast radius: broad-credential on 3 rows in 3 surfaces",
+  "rows": [
+   "API-01",
+   "CLOUD-02",
+   "DATA-02"
+  ],
+  "areas": [
+   "Cloud and hosting",
+   "Loopback HTTP transport",
+   "Stored data"
+  ]
+ },
+ {
+  "key": "cause:Data care:over-exposed",
+  "title": "Data care: over-exposed on 3 rows in 3 surfaces",
+  "rows": [
+   "AI-01",
+   "API-04",
+   "CLOUD-03"
+  ],
+  "areas": [
+   "Agent tool surface",
+   "Cloud and hosting",
+   "Loopback HTTP transport"
+  ]
+ },
+ {
+  "key": "cause:Data care:unencrypted",
+  "title": "Data care: unencrypted on 3 rows in 3 surfaces",
+  "rows": [
+   "API2-04",
+   "CLOUD-04",
+   "DATA-01"
+  ],
+  "areas": [
+   "Cloud and hosting",
+   "Stored data",
+   "Telemetry service"
+  ]
+ },
+ {
+  "key": "cause:Data care:weak-copy",
+  "title": "Data care: weak-copy on 3 rows in 3 surfaces",
+  "rows": [
+   "AI-06",
+   "CLOUD-02",
+   "SHARE-05"
+  ],
+  "areas": [
+   "Agent tool surface",
+   "Cloud and hosting",
+   "Shared"
+  ]
+ }
+]
