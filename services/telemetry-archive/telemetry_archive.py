@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Copy each week of telemetry from the service's archive endpoints to the Shared Drive.
 
-Runs daily from launchd (see install.sh). Every complete Monday-Sunday UTC week still inside
+Raw events lose their session ID and install hash before they leave this machine, so the archive
+holds no identifiers. Runs daily from launchd (see install.sh). Every complete Monday-Sunday UTC week still inside
 raw retention is archived unless its manifest on the Drive was uploaded after the week settled,
 so a missed or failed week is retried on the next run and a recent week is refreshed until late
 events can no longer reach it. Failures email TELEMETRY_ALERT_ACCOUNT through gws-account.
@@ -11,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import gzip
 import http.client
 import json
 import os
@@ -47,6 +49,11 @@ ARCHIVE_USER_AGENT = "curl/8.7.1"
 REQUEST_ATTEMPTS = 5
 RETRY_BASE_SECONDS = 2.0
 RETRYABLE_HTTP_STATUSES = {408, 425, 429, 500, 502, 503, 504}
+
+# Event fields that link events to one session or install. They are removed from every raw event
+# before it is archived, and a manifest lists them under IDENTIFIERS_REMOVED_KEY once its bundle is clean.
+IDENTIFIER_FIELDS = ("session_id", "install_hash")
+IDENTIFIERS_REMOVED_KEY = "identifiers_removed"
 
 
 class _RefuseRedirects(HTTPRedirectHandler):
@@ -195,6 +202,49 @@ def download_object(base_url: str, token: str, key: str, destination_root: Path)
     return destination
 
 
+def strip_identifiers(data: bytes, key: str) -> bytes:
+    """A gzipped NDJSON raw-event object with IDENTIFIER_FIELDS removed from every event."""
+    try:
+        text = gzip.decompress(data).decode("utf-8")
+    except (OSError, EOFError, UnicodeDecodeError) as error:
+        raise RuntimeError(f"{key} is not gzipped UTF-8 text: {error}") from error
+    lines: list[str] = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError as error:
+            raise RuntimeError(f"{key} line {number} is not JSON: {error}") from error
+        if not isinstance(event, dict):
+            raise RuntimeError(f"{key} line {number} is not an event object")
+        for field in IDENTIFIER_FIELDS:
+            event.pop(field, None)
+        lines.append(json.dumps(event, separators=(",", ":")) + "\n")
+    return gzip.compress("".join(lines).encode("utf-8"), mtime=0)
+
+
+def remove_identifiers(source_root: Path, manifest: dict) -> None:
+    """Strip identifiers from every raw object under source_root and record the new sizes in the manifest.
+
+    Anything under raw/ that is not a gzipped NDJSON object is refused, so no raw event leaves unchecked.
+    """
+    raw_root = source_root / "raw"
+    for path in sorted(raw_root.rglob("*")) if raw_root.is_dir() else []:
+        if not path.is_file():
+            continue
+        key = path.relative_to(source_root).as_posix()
+        if not key.endswith(".ndjson.gz"):
+            raise RuntimeError(f"Refusing to archive {key}: raw objects must be .ndjson.gz")
+        path.write_bytes(strip_identifiers(path.read_bytes(), key))
+    for item in manifest.get("objects", []):
+        if isinstance(item, dict) and isinstance(item.get("key"), str):
+            path = source_root / item["key"]
+            if path.is_file():
+                item["size"] = path.stat().st_size
+    manifest[IDENTIFIERS_REMOVED_KEY] = list(IDENTIFIER_FIELDS)
+
+
 def create_bundle(source_root: Path, bundle_path: Path) -> None:
     with tarfile.open(bundle_path, "w:gz") as archive:
         for path in sorted(source_root.rglob("*")):
@@ -285,6 +335,7 @@ def archive_week(
 
         for key in keys:
             download_object(base_url, token, key, download_root)
+        remove_identifiers(download_root, manifest)
 
         # The manifest goes up last: its presence on the Drive marks the week as archived.
         if keys:
@@ -299,6 +350,58 @@ def archive_week(
         manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         upload_to_drive(rclone_bin, drive_remote, drive_path, manifest_path)
         print(f"Uploaded manifest: {manifest_path.name}")
+
+
+def strip_archived(*, rclone_bin: str, drive_remote: str, drive_path: str, prefix: str) -> list[str]:
+    """Remove identifiers from weeks archived before they were stripped on the way out.
+
+    Each week whose manifest lacks IDENTIFIERS_REMOVED_KEY has its bundle unpacked, cleaned, repacked and
+    uploaded over the old one, then its manifest is updated. The bundle goes up first, so a run that stops
+    part-way leaves the week unmarked and the next run cleans it again. Returns the weeks that failed.
+    """
+    archived = list_drive_files(rclone_bin, drive_remote, drive_path)
+    source = f"{drive_remote}:{drive_path.rstrip('/')}"
+    suffix = "-manifest.json"
+    labels = sorted(
+        name.removeprefix(f"{prefix}-").removesuffix(suffix)
+        for name in archived
+        if name.startswith(f"{prefix}-") and name.endswith(suffix)
+    )
+    cleaned = 0
+    failed: list[str] = []
+    for label in labels:
+        bundle_name = f"{prefix}-{label}.tar.gz"
+        manifest_file = f"{prefix}-{label}{suffix}"
+        try:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                temp_root = Path(temp_dir)
+                manifest_path = temp_root / manifest_file
+                run_rclone(rclone_bin, "copyto", f"{source}/{manifest_file}", str(manifest_path))
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                if manifest.get(IDENTIFIERS_REMOVED_KEY) == list(IDENTIFIER_FIELDS):
+                    continue
+                restored = temp_root / "restored"
+                restored.mkdir()
+                if bundle_name in archived:
+                    bundle_path = temp_root / bundle_name
+                    run_rclone(rclone_bin, "copyto", f"{source}/{bundle_name}", str(bundle_path))
+                    with tarfile.open(bundle_path, "r:gz") as archive:
+                        archive.extractall(restored, filter="data")
+                    remove_identifiers(restored, manifest)
+                    bundle_path.unlink()
+                    create_bundle(restored, bundle_path)
+                    upload_to_drive(rclone_bin, drive_remote, drive_path, bundle_path)
+                else:
+                    manifest[IDENTIFIERS_REMOVED_KEY] = list(IDENTIFIER_FIELDS)
+                manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+                upload_to_drive(rclone_bin, drive_remote, drive_path, manifest_path)
+                cleaned += 1
+                print(f"Removed identifiers from {label}")
+        except (RuntimeError, subprocess.CalledProcessError, ValueError, OSError, tarfile.TarError) as error:
+            print(f"Removing identifiers from {label} failed: {error}", file=sys.stderr)
+            failed.append(f"{label}: {error}")
+    print(f"Removed identifiers from {cleaned} archived week(s); {len(labels) - cleaned - len(failed)} already clean.")
+    return failed
 
 
 def check_restore(label: str | None, *, rclone_bin: str, drive_remote: str, drive_path: str, prefix: str) -> list[str]:
@@ -411,6 +514,11 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
         help="Restore an archived week (YYYYMMDD-YYYYMMDD, default the newest) from the Drive and "
         "compare it with its manifest.",
     )
+    parser.add_argument(
+        "--strip-archived",
+        action="store_true",
+        help="Remove session IDs and install hashes from weeks already on the Drive that still have them.",
+    )
     parser.add_argument("--test-alert", action="store_true", help="Send a test alert email and exit.")
     args = parser.parse_args(argv)
 
@@ -422,6 +530,12 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
     drive_remote = optional_env("TELEMETRY_DRIVE_REMOTE", DEFAULT_DRIVE_REMOTE)
     drive_path = optional_env("TELEMETRY_DRIVE_PATH", DEFAULT_DRIVE_PATH)
     rclone_bin = optional_env("RCLONE_BIN", DEFAULT_RCLONE_BIN)
+
+    if args.strip_archived:
+        failed = strip_archived(
+            rclone_bin=rclone_bin, drive_remote=drive_remote, drive_path=drive_path, prefix=args.archive_prefix
+        )
+        return 1 if failed else 0
 
     if args.check_restore is not None:
         problems = check_restore(
@@ -497,7 +611,7 @@ def main(argv: list[str] | None = None, today: date | None = None) -> int:
     return 0
 
 
-MANUAL_FLAGS = ("--dry-run", "--check-restore", "--test-alert", "-h", "--help")
+MANUAL_FLAGS = ("--dry-run", "--check-restore", "--strip-archived", "--test-alert", "-h", "--help")
 
 
 def _run(argv: list[str] | None = None) -> int:

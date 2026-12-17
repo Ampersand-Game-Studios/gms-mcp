@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import http.client
 import importlib.util
 import io
@@ -26,6 +27,22 @@ _spec.loader.exec_module(ta)
 
 TODAY = date(2026, 12, 14)  # a Monday
 DRIVE = "remote:folder"
+
+
+def raw_event(key: str) -> dict:
+    return {"event_id": key, "session_id": "a" * 32, "install_hash": "b" * 64, "tool_name": "gm_compile"}
+
+
+def raw_object(*events: dict) -> bytes:
+    return gzip.compress("".join(json.dumps(event) + "\n" for event in events).encode())
+
+
+def object_body(key: str) -> bytes:
+    return raw_object(raw_event(key)) if key.startswith("raw/") else f"data for {key}".encode()
+
+
+def raw_events(data: bytes) -> list[dict]:
+    return [json.loads(line) for line in gzip.decompress(data).decode().splitlines()]
 
 
 class FakeResponse(io.BytesIO):
@@ -70,7 +87,7 @@ class FakeService:
             }
             return FakeResponse(json.dumps(body).encode())
         if parsed.path == "/v1/archive/object":
-            return FakeResponse(f"data for {query['key']}".encode())
+            return FakeResponse(object_body(query["key"]))
         raise AssertionError(f"unexpected URL {url}")
 
 
@@ -195,7 +212,7 @@ def test_missed_weeks_inside_retention_are_caught_up(monkeypatch, env):
     assert len(weeks) == 13
 
     done = {ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, week) for week in weeks[:10]}
-    service = FakeService({week_key(week): [f"raw/{week.start_date:%Y/%m/%d}/x.gz"] for week in weeks})
+    service = FakeService({week_key(week): [f"raw/{week.start_date:%Y/%m/%d}/x.ndjson.gz"] for week in weeks})
     drive = FakeDrive(done)
     install(monkeypatch, service, drive)
 
@@ -215,7 +232,7 @@ def test_missed_weeks_inside_retention_are_caught_up(monkeypatch, env):
 
 def test_a_recent_week_is_refreshed_until_late_events_can_no_longer_reach_it(monkeypatch, env):
     week = ta.previous_week_range(TODAY)  # 7-13 Dec
-    keys = ["raw/2026/12/13/a.gz"]
+    keys = ["raw/2026/12/13/a.ndjson.gz"]
     service = FakeService({week_key(week): keys})
     drive = FakeDrive()
     install(monkeypatch, service, drive)
@@ -228,7 +245,7 @@ def test_a_recent_week_is_refreshed_until_late_events_can_no_longer_reach_it(mon
     monkeypatch.setenv("TELEMETRY_RAW_RETENTION_DAYS", "10")
     run(TODAY)
     # An offline client sends a Sunday event on Thursday; it lands under 13 Dec.
-    keys.append("raw/2026/12/13/late.gz")
+    keys.append("raw/2026/12/13/late.ndjson.gz")
     run(date(2026, 12, 18))
     assert bundle_members(drive, week) == keys
     run(date(2026, 12, 22))  # 13 Dec + 9: the week has settled, and this is its final archive
@@ -239,7 +256,7 @@ def test_a_recent_week_is_refreshed_until_late_events_can_no_longer_reach_it(mon
 
 def test_a_failed_week_does_not_stop_the_others_and_is_retried_next_run(monkeypatch, env):
     weeks = ta.weeks_to_catch_up(TODAY, 21)
-    service = FakeService({week_key(week): [f"raw/{week.start_date:%Y/%m/%d}/x.gz"] for week in weeks})
+    service = FakeService({week_key(week): [f"raw/{week.start_date:%Y/%m/%d}/x.ndjson.gz"] for week in weeks})
     service.fail(f"start_date={weeks[0].start_date.isoformat()}", *[OSError("down")] * ta.REQUEST_ATTEMPTS)
     drive = FakeDrive()
     install(monkeypatch, service, drive)
@@ -259,7 +276,7 @@ def test_a_failed_week_does_not_stop_the_others_and_is_retried_next_run(monkeypa
 
 def test_paged_manifest_is_followed_to_the_end(monkeypatch, env):
     last = ta.previous_week_range(TODAY)
-    keys = [f"raw/2026/12/07/{i:03}.gz" for i in range(7)]
+    keys = [f"raw/2026/12/07/{i:03}.ndjson.gz" for i in range(7)]
     service = FakeService({week_key(last): keys}, page_size=3)
     drive = FakeDrive()
     install(monkeypatch, service, drive)
@@ -306,7 +323,7 @@ def test_daily_run_on_a_monday_archives_the_week_that_just_ended():
 def test_dry_run_lists_weeks_and_writes_nothing(monkeypatch, env, capsys):
     weeks = ta.weeks_to_catch_up(TODAY, 90)
     done = {ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, week) for week in weeks[:-2]}
-    service = FakeService({week_key(weeks[-1]): ["raw/2026/12/07/a.gz", "raw/2026/12/08/b.gz"]})
+    service = FakeService({week_key(weeks[-1]): ["raw/2026/12/07/a.ndjson.gz", "raw/2026/12/08/b.ndjson.gz"]})
     drive = FakeDrive(done)
     install(monkeypatch, service, drive)
 
@@ -322,7 +339,7 @@ def test_failed_weeks_send_one_alert_naming_them(monkeypatch, env):
     weeks = ta.weeks_to_catch_up(TODAY, 21)
     monkeypatch.setenv("TELEMETRY_RAW_RETENTION_DAYS", "21")
     monkeypatch.setenv("TELEMETRY_ALERT_ACCOUNT", "ops@example.invalid")
-    service = FakeService({week_key(week): [f"raw/{week.start_date:%Y/%m/%d}/x.gz"] for week in weeks})
+    service = FakeService({week_key(week): [f"raw/{week.start_date:%Y/%m/%d}/x.ndjson.gz"] for week in weeks})
     service.fail(f"start_date={weeks[0].start_date.isoformat()}", *[OSError("down")] * ta.REQUEST_ATTEMPTS)
     drive = FakeDrive()
     gws = FakeGws()
@@ -340,7 +357,7 @@ def test_failed_weeks_send_one_alert_naming_them(monkeypatch, env):
 def test_a_clean_run_sends_no_alert(monkeypatch, env):
     monkeypatch.setenv("TELEMETRY_ALERT_ACCOUNT", "ops@example.invalid")
     last = ta.previous_week_range(TODAY)
-    install(monkeypatch, FakeService({week_key(last): ["raw/2026/12/07/a.gz"]}), FakeDrive())
+    install(monkeypatch, FakeService({week_key(last): ["raw/2026/12/07/a.ndjson.gz"]}), FakeDrive())
     gws = FakeGws()
     monkeypatch.setattr(ta.subprocess, "run", gws)
 
@@ -374,25 +391,22 @@ def test_restore_check_compares_the_bundle_with_its_manifest(monkeypatch, env, c
 
     manifest_file = ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, last)
     manifest = json.loads(drive.files[manifest_file])
-    for item in manifest["objects"]:
-        item["size"] = len(f"data for {item['key']}")
-    drive.files[manifest_file] = json.dumps(manifest).encode()
 
     assert ta.main(["--check-restore"], today=TODAY) == 0
     assert f"Restore check {last.label}: all 2 object(s) restored with matching sizes." in capsys.readouterr().out
 
-    manifest["objects"].append({"key": "raw/2026/12/08/missing.gz", "size": 5})
+    manifest["objects"].append({"key": "raw/2026/12/08/missing.ndjson.gz", "size": 5})
     manifest["objects"][0]["size"] = 1
     drive.files[manifest_file] = json.dumps(manifest).encode()
     assert ta.main(["--check-restore", last.label], today=TODAY) == 1
     err = capsys.readouterr().err
-    assert "raw/2026/12/08/missing.gz is in the manifest but not in the bundle." in err
+    assert "raw/2026/12/08/missing.ndjson.gz is in the manifest but not in the bundle." in err
     assert "aggregates/2026/12/07.json restored with" in err
 
 
 def test_restore_check_reports_a_missing_bundle(monkeypatch, env, capsys):
     last = ta.previous_week_range(TODAY)
-    manifest = {"objects": [{"key": "raw/2026/12/07/a.gz", "size": 3}]}
+    manifest = {"objects": [{"key": "raw/2026/12/07/a.ndjson.gz", "size": 3}]}
     drive = FakeDrive()
     drive.files[ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, last)] = json.dumps(manifest).encode()
     install(monkeypatch, FakeService({}), drive)
@@ -485,3 +499,72 @@ def test_a_redirect_is_refused_so_the_token_never_follows_it():
         server.shutdown()
         server.server_close()
     assert seen == []
+
+
+def bundle_file(drive: FakeDrive, week: ta.ArchiveRange, key: str) -> bytes:
+    data = drive.files[f"{ta.DEFAULT_ARCHIVE_PREFIX}-{week.label}.tar.gz"]
+    with tarfile.open(fileobj=io.BytesIO(data)) as archive:
+        return archive.extractfile(key).read()
+
+
+def test_archived_raw_events_carry_no_session_id_or_install_hash(monkeypatch, env):
+    last = ta.previous_week_range(TODAY)
+    keys = ["aggregates/2026/12/07/summary.json", "raw/2026/12/07/a.ndjson.gz"]
+    drive = FakeDrive()
+    install(monkeypatch, FakeService({week_key(last): keys}), drive)
+
+    assert ta.main(["--start-date", last.start_date.isoformat()], today=TODAY) == 0
+
+    raw = bundle_file(drive, last, keys[1])
+    assert raw_events(raw) == [{"event_id": keys[1], "tool_name": "gm_compile"}]
+    assert bundle_file(drive, last, keys[0]) == f"data for {keys[0]}".encode()
+    manifest = json.loads(drive.files[ta.manifest_name(ta.DEFAULT_ARCHIVE_PREFIX, last)])
+    assert manifest["identifiers_removed"] == ["session_id", "install_hash"]
+    assert {item["key"]: item["size"] for item in manifest["objects"]}[keys[1]] == len(raw)
+
+
+def test_a_raw_object_that_cannot_be_cleaned_stops_its_week_from_uploading(monkeypatch, env, capsys):
+    last = ta.previous_week_range(TODAY)
+    keys = ["raw/2026/12/07/a.ndjson.gz", "raw/2026/12/07/b.json"]
+    drive = FakeDrive()
+    install(monkeypatch, FakeService({week_key(last): keys}), drive)
+
+    assert ta.main(["--start-date", last.start_date.isoformat()], today=TODAY) == 1
+    assert drive.uploads == []
+    assert "Refusing to archive raw/2026/12/07/b.json" in capsys.readouterr().err
+
+
+def test_strip_archived_cleans_old_weeks_once_and_they_still_restore(monkeypatch, env, capsys):
+    old = ta.ArchiveRange(date(2026, 4, 20), date(2026, 4, 26))
+    empty = ta.ArchiveRange(date(2026, 4, 27), date(2026, 5, 3))
+    prefix = ta.DEFAULT_ARCHIVE_PREFIX
+    key = "raw/2026/04/21/a.ndjson.gz"
+    original = raw_object(raw_event(key), {"event_id": "e2", "session_id": "c" * 32})
+
+    drive = FakeDrive()
+    bundle = io.BytesIO()
+    with tarfile.open(fileobj=bundle, mode="w:gz") as archive:
+        info = tarfile.TarInfo(key)
+        info.size = len(original)
+        archive.addfile(info, io.BytesIO(original))
+    drive.files[f"{prefix}-{old.label}.tar.gz"] = bundle.getvalue()
+    drive.files[ta.manifest_name(prefix, old)] = json.dumps({"objects": [{"key": key, "size": len(original)}]}).encode()
+    drive.files[ta.manifest_name(prefix, empty)] = json.dumps({"objects": []}).encode()
+    install(monkeypatch, FakeService({}), drive)
+
+    assert ta.main(["--strip-archived"], today=TODAY) == 0
+    assert raw_events(bundle_file(drive, old, key)) == [
+        {"event_id": key, "tool_name": "gm_compile"},
+        {"event_id": "e2"},
+    ]
+    assert json.loads(drive.files[ta.manifest_name(prefix, empty)])["identifiers_removed"] == [
+        "session_id",
+        "install_hash",
+    ]
+    assert ta.main(["--check-restore", old.label], today=TODAY) == 0
+
+    drive.uploads.clear()
+    capsys.readouterr()
+    assert ta.main(["--strip-archived"], today=TODAY) == 0
+    assert drive.uploads == []
+    assert "Removed identifiers from 0 archived week(s); 2 already clean." in capsys.readouterr().out
