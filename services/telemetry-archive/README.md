@@ -1,0 +1,48 @@
+# Telemetry archive job
+
+Copies each week of telemetry (raw event files and daily aggregates) from the telemetry
+service's archive endpoints to the Ampersand Shared Drive, the only copy outside Cloudflare.
+Raw events stay in R2 for 90 days, so a week has to be archived before then.
+
+It runs daily at 03:30 from launchd on the Mac mini. Each run archives every complete
+Monday–Sunday UTC week inside raw retention that has no manifest on the Drive. A missed or
+failed week is retried the next day, and a week that is already archived is skipped. For each
+week the bundle is uploaded first and the manifest last, so a manifest on the Drive means the
+week is complete.
+
+## Settings
+
+`~/.config/gms-mcp/telemetry-archive.env` (not in git):
+
+| Variable | |
+|---|---|
+| `TELEMETRY_ARCHIVE_TOKEN` | Bearer token for `/v1/archive/*` on the service. Required. |
+| `TELEMETRY_ALERT_ACCOUNT` | Google account that gets an email from itself when a run fails, sent with `gws-account`. |
+| `TELEMETRY_ARCHIVE_BASE_URL`, `TELEMETRY_DRIVE_REMOTE`, `TELEMETRY_DRIVE_PATH`, `TELEMETRY_RAW_RETENTION_DAYS`, `RCLONE_BIN`, `GWS_ACCOUNT_BIN` | Optional overrides. |
+
+It also needs `python3`, `rclone` with the `ampersand-drive` remote, and `gws-account`.
+
+## Install, upgrade and roll back
+
+```sh
+services/telemetry-archive/install.sh            # install this checkout's HEAD
+services/telemetry-archive/install.sh <commit>   # install, or roll back to, that commit
+```
+
+Each commit is unpacked into `~/.local/share/gms-mcp-telemetry-archive/releases/<sha>`,
+`current` points at the release launchd runs, and every run logs its commit first, so the log
+shows which code archived each week. Log: `~/Library/Logs/gms-mcp-telemetry-archive.log`.
+
+## Checks
+
+```sh
+~/.local/share/gms-mcp-telemetry-archive/current/run.sh --dry-run          # weeks it would archive, nothing written
+~/.local/share/gms-mcp-telemetry-archive/current/run.sh --check-restore    # restore the newest week, compare with its manifest
+~/.local/share/gms-mcp-telemetry-archive/current/run.sh --check-restore 20261102-20261108
+~/.local/share/gms-mcp-telemetry-archive/current/run.sh --test-alert       # send a test alert email
+```
+
+`--check-restore` downloads the week's bundle and manifest from the Drive into a temporary
+folder, unpacks the bundle and checks that every object in the manifest is there with its size.
+
+Tests: `cli/tests/python/test_telemetry_archive.py`.
