@@ -542,8 +542,10 @@ class TestRunSessionManagerStatus(unittest.TestCase):
         """Test stop_game when no session exists."""
         result = self.manager.stop_game()
 
-        self.assertFalse(result["ok"])
-        self.assertIn("No game session", result["message"])
+        # Nothing running is the state a stop asks for, so an agent's precautionary stop succeeds.
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["stopped"])
+        self.assertIn("nothing to stop", result["message"])
 
     def test_stop_game_already_stopped(self):
         """Test stop_game when process is already dead."""
@@ -560,6 +562,66 @@ class TestRunSessionManagerStatus(unittest.TestCase):
 
         # Session should be cleared
         self.assertIsNone(self.manager.get_current_session())
+
+
+class TestStopRequests(unittest.TestCase):
+    """A deliberate stop is recorded so the waiting run does not report it as a failure."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp()
+        self.manager = RunSessionManager(Path(self.temp_dir))
+
+    def tearDown(self):
+        import shutil
+
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def test_stop_is_recorded_before_the_game_is_signalled(self):
+        session = self.manager.create_session(pid=os.getpid(), exe_path="/stop/test.exe")
+        marker = self.manager.sessions_dir / f"stop-{session.run_id}"
+        seen = []
+
+        def kill(_session, force=False):
+            seen.append(marker.exists())
+            return True
+
+        with (
+            patch.object(self.manager, "owns_process", side_effect=[True, False]),
+            patch.object(self.manager, "kill_process", side_effect=kill),
+            patch("gms_helpers.run_session.time.sleep"),
+        ):
+            result = self.manager.stop_game()
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(seen, [True])
+        self.assertTrue(self.manager.consume_stop_request(session.run_id))
+        self.assertFalse(self.manager.consume_stop_request(session.run_id))
+
+    def test_failed_stop_leaves_no_record(self):
+        session = self.manager.create_session(pid=os.getpid(), exe_path="/stop/test.exe")
+        with (
+            patch.object(self.manager, "owns_process", return_value=True),
+            patch.object(self.manager, "kill_process", return_value=False),
+            patch("gms_helpers.run_session.time.sleep"),
+        ):
+            result = self.manager.stop_game()
+
+        self.assertFalse(result["ok"])
+        self.assertFalse(self.manager.consume_stop_request(session.run_id))
+
+    def test_new_session_prunes_old_stop_records(self):
+        self.manager._ensure_sessions_dir()
+        old = self.manager.sessions_dir / "stop-old-run"
+        recent = self.manager.sessions_dir / "stop-recent-run"
+        old.touch()
+        recent.touch()
+        an_hour_and_more_ago = time.time() - 3700
+        os.utime(old, (an_hour_and_more_ago, an_hour_and_more_ago))
+
+        self.manager.create_session(pid=os.getpid(), exe_path="/stop/test.exe")
+
+        self.assertFalse(old.exists())
+        self.assertTrue(recent.exists())
 
 
 class TestGetSessionManager(unittest.TestCase):

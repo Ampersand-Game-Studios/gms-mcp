@@ -182,11 +182,15 @@ def _opaque_digest(value: object) -> str:
     return hashlib.sha256(rendered.encode("utf-8")).hexdigest()
 
 
-def require_form_elicitation_capability(ctx: Context[Any, Any]) -> None:
-    """Require currently declared form elicitation support on every resolver round."""
+def _supports_form_elicitation(ctx: Context[Any, Any]) -> bool:
     capabilities = ctx.client_capabilities
     elicitation = capabilities.elicitation if capabilities is not None else None
-    if elicitation is not None and (elicitation.form is not None or elicitation.url is None):
+    return elicitation is not None and (elicitation.form is not None or elicitation.url is None)
+
+
+def require_form_elicitation_capability(ctx: Context[Any, Any]) -> None:
+    """Require currently declared form elicitation support on every resolver round."""
+    if _supports_form_elicitation(ctx):
         return
     required = ClientCapabilities(elicitation=ElicitationCapability(form=FormElicitationCapability()))
     data = MissingRequiredClientCapabilityErrorData(required_capabilities=required)
@@ -526,14 +530,14 @@ class ResolutionRuntime:
     def _call_will_be_refused(tool_name: str, call_arguments: Mapping[str, Any]) -> bool:
         """Mirror the tool boundary checks so a refused call is never put to the user."""
         from .dry_run_policy import destructive_policy_preflight
-        from .validation import validate_mcp_tool_arguments
+        from .validation import normalize_mcp_tool_arguments, validate_mcp_tool_arguments
 
         if destructive_policy_preflight(tool_name, call_arguments) is not None:
             return True
+        arguments = dict(call_arguments)
+        normalize_mcp_tool_arguments(tool_name, arguments)
         # Resolvers see only their own tool arguments; ignore checks on the others.
-        return any(
-            error.get("field") in call_arguments for error in validate_mcp_tool_arguments(tool_name, call_arguments)
-        )
+        return any(error.get("field") in call_arguments for error in validate_mcp_tool_arguments(tool_name, arguments))
 
     async def _resolve(
         self,
@@ -583,6 +587,11 @@ class ResolutionRuntime:
             return cast(
                 DecisionT | None, None if policy is ResolutionPolicy.NAME_COLLISION else schema(action="cancel")
             )
+        if policy is ResolutionPolicy.NAME_COLLISION and not _supports_form_elicitation(ctx):
+            # Nobody can be asked for another name. The tool's own collision check refuses the call
+            # and names the existing asset, which an agent can act on; a capability error cannot.
+            self._telemetry(policy=policy, phase="refused", affected_count=evidence.affected_count)
+            return None
         self._telemetry(
             policy=policy,
             phase="elicited",

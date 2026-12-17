@@ -469,7 +469,7 @@ class TestCommandWrappers(unittest.TestCase):
                     SimpleNamespace(room_name="r_main", object_name="o_player", x=10, y=20, layer=None)
                 )
             )
-        add_instance.assert_called_once_with("r_main", "o_player", 10, 20, "Instances")
+        add_instance.assert_called_once_with("r_main", "o_player", 10, 20, None)
 
         with patch.object(room_commands, "remove_instance", return_value=True) as remove_instance:
             self.assertTrue(
@@ -769,7 +769,7 @@ class TestRuntimeTools(MCPToolTestCase):
         manager.list_installed.return_value = installed
         manager.get_pinned.return_value = "1"
         manager.select.return_value = SimpleNamespace(version="2")
-        manager.pin.return_value = True
+        manager.pin.return_value = "2"
         manager.unpin.return_value = False
         manager.verify.return_value = {"ok": True}
 
@@ -786,6 +786,21 @@ class TestRuntimeTools(MCPToolTestCase):
         self.assertTrue(pinned["ok"])
         self.assertEqual(unpinned["message"], "No runtime pin existed.")
         self.assertTrue(verified["ok"])
+
+    def test_runtime_pin_failure_lists_installed_versions(self):
+        manager = Mock()
+        manager.pin.return_value = None
+        manager.list_installed.return_value = [SimpleNamespace(version="2024.13.1.193")]
+
+        with (
+            patch("gms_mcp.server.tools.runtime._resolve_project_directory_no_deps", return_value=Path("/tmp/project")),
+            patch("gms_helpers.runtime_manager.RuntimeManager", return_value=manager),
+        ):
+            pinned = self.call_tool("gm_runtime_pin", version="2023.1", project_root="/tmp/project")
+
+        self.assertFalse(pinned["ok"])
+        self.assertEqual(pinned["installed_versions"], ["2024.13.1.193"])
+        self.assertIn("installed_versions", pinned["hint"])
 
 
 class TestDocsTools(MCPToolTestCase):

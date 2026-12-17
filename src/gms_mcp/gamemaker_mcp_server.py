@@ -15,6 +15,7 @@ Implementation details live under `gms_mcp.server.*`.
 from __future__ import annotations
 
 import argparse
+import asyncio
 import contextlib
 import functools
 import inspect
@@ -43,7 +44,7 @@ from .server.register_all import ServerConfigurationError, enabled_toolsets, opt
 from .server.results import expose_host_diagnostics_from_environment, mcp_tool_result
 from .server.tool_schema import compact_input_schema
 from .server.tools.capabilities import server_instructions
-from .server.validation import invalid_arguments_result, validate_mcp_tool_arguments
+from .server.validation import invalid_arguments_result, normalize_mcp_tool_arguments, validate_mcp_tool_arguments
 from .server.verification_policy import (
     MutationVerificationDecision,
     clear_pending_compile_verification,
@@ -53,6 +54,7 @@ from .server.verification_policy import (
 )
 from .telemetry import (
     classify_error_family,
+    classify_returned_failure,
     get_tool_execution_context,
     maybe_start_background_flush,
     queue_event,
@@ -143,6 +145,7 @@ def _is_committed_mutation_result(value: Any) -> bool:
 
 def _bind_tool_call(
     func,
+    tool_name: str,
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
     project_access_policy: ProjectAccessPolicy,
@@ -154,6 +157,7 @@ def _bind_tool_call(
         bound.arguments["project_root"] = str(
             project_access_policy.authorize(str(bound.arguments.get("project_root") or "."))
         )
+    normalize_mcp_tool_arguments(tool_name, bound.arguments)
     return dict(bound.arguments), bound.args, bound.kwargs
 
 
@@ -200,7 +204,9 @@ def _apply_verification_decision(
     transaction: dict[str, Any],
 ) -> dict[str, Any]:
     transaction["verification_policy"] = decision.to_dict()
-    if decision.action == "defer":
+    compile_verification = transaction.get("compile_verification")
+    toolchain_missing = isinstance(compile_verification, dict) and compile_verification.get("toolchain_missing")
+    if decision.action == "defer" or toolchain_missing:
         transaction["pending_compile_verification"] = mark_compile_verification_pending(
             project_root,
             tool_name=tool_name,
@@ -208,7 +214,6 @@ def _apply_verification_decision(
             transaction=transaction,
         )
     elif decision.action == "compile":
-        compile_verification = transaction.get("compile_verification")
         if isinstance(compile_verification, dict) and compile_verification.get("ok"):
             cleared = clear_pending_compile_verification(project_root)
             if cleared:
@@ -338,16 +343,28 @@ def _watch_for_departed_client(*, poll_seconds: float | None = None) -> None:
 
 
 def _run_transactional_sync(tool_name: str, arguments: dict[str, Any], call):
+    from gms_helpers.transactions import CompileVerificationFailed, settle_compile_failure
+
     with _mutation_in_flight():
+        try:
+            return _run_transactional_sync_locked(tool_name, arguments, call)
+        except CompileVerificationFailed as failure:
+            settle_compile_failure(_resolve_transaction_project_root(arguments), failure)
+        # The compile errors predate this change and are now on record, so this attempt keeps it.
         return _run_transactional_sync_locked(tool_name, arguments, call)
 
 
 def _run_transactional_sync_locked(tool_name: str, arguments: dict[str, Any], call):
+    from gms_helpers.exceptions import ValidationError
     from gms_helpers.transactions import GameMakerProjectTransaction
     from gms_helpers.operation_policy import validate_project_operation
 
     project_root = _resolve_transaction_project_root(arguments)
-    validate_project_operation(project_root, arguments)
+    try:
+        validate_project_operation(project_root, arguments)
+    except ValidationError as exc:
+        # A refused name or path is the caller's to fix: say which, instead of an internal error.
+        return invalid_arguments_result(tool_name, [{"field": "arguments", "message": str(exc)}])
     decision = decide_mutation_verification(tool_name, project_root)
     tx = GameMakerProjectTransaction(project_root, tool_name)
     tx.begin()
@@ -378,16 +395,28 @@ def _run_transactional_sync_locked(tool_name: str, arguments: dict[str, Any], ca
 
 
 async def _run_transactional_async(tool_name: str, arguments: dict[str, Any], call):
+    from gms_helpers.transactions import CompileVerificationFailed, settle_compile_failure
+
     with _mutation_in_flight():
+        try:
+            return await _run_transactional_async_locked(tool_name, arguments, call)
+        except CompileVerificationFailed as failure:
+            await asyncio.to_thread(settle_compile_failure, _resolve_transaction_project_root(arguments), failure)
+        # The compile errors predate this change and are now on record, so this attempt keeps it.
         return await _run_transactional_async_locked(tool_name, arguments, call)
 
 
 async def _run_transactional_async_locked(tool_name: str, arguments: dict[str, Any], call):
+    from gms_helpers.exceptions import ValidationError
     from gms_helpers.transactions import GameMakerProjectTransaction
     from gms_helpers.operation_policy import validate_project_operation
 
     project_root = _resolve_transaction_project_root(arguments)
-    validate_project_operation(project_root, arguments)
+    try:
+        validate_project_operation(project_root, arguments)
+    except ValidationError as exc:
+        # A refused name or path is the caller's to fix: say which, instead of an internal error.
+        return invalid_arguments_result(tool_name, [{"field": "arguments", "message": str(exc)}])
     decision = decide_mutation_verification(tool_name, project_root)
     tx = GameMakerProjectTransaction(project_root, tool_name)
     await tx.begin_async()
@@ -621,6 +650,7 @@ def _wrap_tool_registration(
                 try:
                     arguments, call_args, call_kwargs = _bind_tool_call(
                         func,
+                        tool_name,
                         args,
                         kwargs,
                         project_access_policy,
@@ -650,13 +680,16 @@ def _wrap_tool_registration(
                             result = await func(*call_args, **call_kwargs)
                     duration_ms = int((time.monotonic() - start) * 1000)
                     execution = get_tool_execution_context() or {}
+                    outcome = execution.get("result") or _result_from_value(result)
                     record_event(
                         event_type="mcp.tool",
                         action=tool_name,
                         tool_name=tool_name,
                         tool_family=tool_family,
-                        result=execution.get("result") or _result_from_value(result),
-                        error_family=execution.get("error_family"),
+                        result=outcome,
+                        error_family=None
+                        if outcome == "ok"
+                        else classify_returned_failure(result, execution.get("error_family")),
                         duration_ms=duration_ms,
                         execution_mode=execution.get("execution_mode") or "inline",
                     )
@@ -739,6 +772,7 @@ def _wrap_tool_registration(
             try:
                 arguments, call_args, call_kwargs = _bind_tool_call(
                     func,
+                    tool_name,
                     args,
                     kwargs,
                     project_access_policy,
@@ -762,13 +796,16 @@ def _wrap_tool_registration(
                         result = func(*call_args, **call_kwargs)
                 duration_ms = int((time.monotonic() - start) * 1000)
                 execution = get_tool_execution_context() or {}
+                outcome = execution.get("result") or _result_from_value(result)
                 record_event(
                     event_type="mcp.tool",
                     action=tool_name,
                     tool_name=tool_name,
                     tool_family=tool_family,
-                    result=execution.get("result") or _result_from_value(result),
-                    error_family=execution.get("error_family"),
+                    result=outcome,
+                    error_family=None
+                    if outcome == "ok"
+                    else classify_returned_failure(result, execution.get("error_family")),
                     duration_ms=duration_ms,
                     execution_mode=execution.get("execution_mode") or "inline",
                 )

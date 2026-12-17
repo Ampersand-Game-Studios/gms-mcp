@@ -129,7 +129,12 @@ def register(mcp: Any, ContextType: Any) -> None:
         from gms_helpers.health import gm_mcp_health as health_check
 
         _ = ctx
-        result = health_check(project_root)
+        resolved_root: str = project_root
+        try:
+            resolved_root = str(_resolve_project_directory_no_deps(project_root))
+        except Exception:
+            pass
+        result = health_check(resolved_root)
         payload = result.to_dict()
         payload["ok"] = payload.pop("success")
         return payload

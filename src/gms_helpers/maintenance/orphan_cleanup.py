@@ -58,7 +58,7 @@ def _get_asset_type_from_path(asset_path: str) -> str:
     Returns:
         Asset type string (script, object, sprite, room, etc.)
     """
-    path_parts = asset_path.split("/")
+    path_parts = asset_path.replace("\\", "/").split("/")
     if len(path_parts) >= 1:
         first_dir = path_parts[0].lower()
 
@@ -119,7 +119,8 @@ def _get_sprite_companion_files(asset_file: str, project_root: str) -> List[str]
         List of companion file paths that belong to this specific sprite
     """
     companion_files = []
-    asset_path = project_file_path(asset_file, project_root=Path(project_root))
+    resolved_root = Path(project_root).resolve()
+    asset_path = project_file_path(asset_file, project_root=resolved_root)
     asset_dir = asset_path.parent
 
     try:
@@ -136,7 +137,7 @@ def _get_sprite_companion_files(asset_file: str, project_root: str) -> List[str]
         # Only include PNG files that match the sprite's UUIDs
         for png_file in asset_dir.glob("*.png"):
             if png_file.stem in frame_uuids:
-                companion_files.append(str(png_file.relative_to(project_root)))
+                companion_files.append(png_file.relative_to(resolved_root).as_posix())
 
         # Handle layers directory - only include directories and files that match UUIDs
         layers_dir = asset_dir / "layers"
@@ -145,7 +146,7 @@ def _get_sprite_companion_files(asset_file: str, project_root: str) -> List[str]
                 if layer_dir.is_dir() and layer_dir.name in frame_uuids:
                     for layer_file in layer_dir.rglob("*"):
                         if layer_file.is_file():
-                            companion_files.append(str(layer_file.relative_to(project_root)))
+                            companion_files.append(layer_file.relative_to(resolved_root).as_posix())
 
     except Exception as e:
         # If we can't parse the .yy file, don't delete any companion files for safety
@@ -167,7 +168,8 @@ def _get_companion_files(asset_file: str, project_root: str) -> List[str]:
         List of companion file paths that should also be deleted
     """
     companion_files = []
-    asset_path = Path(project_root) / asset_file
+    resolved_root = Path(project_root).resolve()
+    asset_path = resolved_root / asset_file
     asset_dir = asset_path.parent
     asset_name = asset_path.stem
 
@@ -177,16 +179,35 @@ def _get_companion_files(asset_file: str, project_root: str) -> List[str]:
         # Look for .gml file with same name
         gml_file = asset_dir / f"{asset_name}.gml"
         if gml_file.exists():
-            companion_files.append(str(gml_file.relative_to(project_root)))
+            companion_files.append(gml_file.relative_to(resolved_root).as_posix())
 
     elif asset_type == "object":
         # Look for event files (Create_0.gml, Step_0.gml, etc.)
-        for event_file in asset_dir.glob("*.gml"):
-            companion_files.append(str(event_file.relative_to(project_root)))
+        for event_file in sorted(asset_dir.glob("*.gml")):
+            companion_files.append(event_file.relative_to(resolved_root).as_posix())
 
     elif asset_type == "sprite":
         # Use improved sprite companion file detection
-        companion_files = _get_sprite_companion_files(asset_file, project_root)
+        companion_files = _get_sprite_companion_files(asset_file, str(resolved_root))
+
+    elif asset_type == "sound":
+        for ext in ("*.wav", "*.ogg", "*.mp3", "*.wma"):
+            for sound_file in sorted(asset_dir.glob(ext)):
+                companion_files.append(sound_file.relative_to(resolved_root).as_posix())
+
+    elif asset_type == "font":
+        for ext in ("*.png", "*.ttf", "*.otf"):
+            for font_file in sorted(asset_dir.glob(ext)):
+                companion_files.append(font_file.relative_to(resolved_root).as_posix())
+
+    elif asset_type == "shader":
+        for ext in ("*.vsh", "*.fsh"):
+            for shader_file in sorted(asset_dir.glob(ext)):
+                companion_files.append(shader_file.relative_to(resolved_root).as_posix())
+
+    elif asset_type == "room":
+        for code_file in sorted(asset_dir.glob("*.gml")):
+            companion_files.append(code_file.relative_to(resolved_root).as_posix())
 
     return companion_files
 
@@ -286,8 +307,21 @@ def delete_orphan_files(
         result["total_deleted"] += trash_result["moved_count"]
         result["errors"].extend(trash_result["errors"])
 
-    # Remove directories the move left empty.
+    # Remove nested subdirectories (such as sprite layers/<uuid>/) and parent directories the move left empty.
     for parent_dir in dict.fromkeys(orphan_dirs):
+        if not parent_dir.is_dir():
+            continue
+        nested_dirs = sorted(
+            (p for p in parent_dir.rglob("*") if p.is_dir()),
+            key=lambda p: len(p.parts),
+            reverse=True,
+        )
+        for sub_dir in nested_dirs:
+            if sub_dir.is_dir() and not any(sub_dir.iterdir()):
+                try:
+                    transactional_rmdir(sub_dir)
+                except OSError:
+                    pass
         if parent_dir.is_dir() and not any(parent_dir.iterdir()):
             try:
                 transactional_rmdir(parent_dir)

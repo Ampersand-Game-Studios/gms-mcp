@@ -53,8 +53,6 @@ The package installs three commands:
 | `gms-mcp-init` | Generate client configuration and check setup. |
 | `gms` | Run GameMaker project operations directly from the terminal. |
 
-For sprite image imports, install the optional image dependency with `pipx inject gms-mcp 'Pillow>=13,<14'`.
-
 ### 2. Connect your client
 
 Open a terminal in your **game's project folder**, not the GMS MCP source repository. Run the command for your client:
