@@ -866,6 +866,9 @@ def stop_builds(tracker: run_status.RunTracker | None = None, *, grace_seconds: 
     return len(processes)
 
 
+_IGOR_POLL_SECONDS = 0.5
+
+
 def _default_run_igor(command: list[str], log_path: Path, timeout_seconds: float) -> int:
     tracker = run_status.current()
     with artifact_writer(log_path) as log:
@@ -886,7 +889,7 @@ def _default_run_igor(command: list[str], log_path: Path, timeout_seconds: float
         try:
             while True:
                 try:
-                    code = process.wait(timeout=0.5)
+                    code = process.wait(timeout=min(_IGOR_POLL_SECONDS, max(0.01, deadline - time.monotonic())))
                 except subprocess.TimeoutExpired:
                     code = None
                 if tracker is not None and tracker.stop_requested:
