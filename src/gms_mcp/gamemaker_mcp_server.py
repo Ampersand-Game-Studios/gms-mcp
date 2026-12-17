@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from .server.child_environment import HTTP_AUTH_ENV_NAME as _HTTP_AUTH_ENV_NAME
-from .server.http_security import local_bearer_auth, validate_local_bearer_token
+from .server.http_security import RefusalLoggingMCPServer, local_bearer_auth, validate_local_bearer_token
 from .server.mcp_v2 import (
     MCP_CACHE_HINTS,
     MCPV2Runtime,
@@ -899,7 +899,8 @@ def build_server(*, http_auth_value: str | None = None, http_auth_issuer_url: st
     from .server.mcp_apps import create_project_dashboard_app
 
     dashboard_app = create_project_dashboard_app(project_access_policy, expose_host_diagnostics)
-    mcp = MCPServer(
+    server_class = MCPServer if auth is None else RefusalLoggingMCPServer
+    mcp = server_class(
         "GameMaker MCP",
         title="GameMaker MCP",
         description="Safe, structured GameMaker project tooling.",
