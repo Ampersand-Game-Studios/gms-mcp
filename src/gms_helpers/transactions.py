@@ -23,6 +23,8 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, TextIO, Tuple,
 
 from .exceptions import GMSError, ValidationError
 from .gamemaker_machine_lock import GameMakerMachineLock, _lock_path
+from .run_status import ensure_state_directory
+from .trusted_commands import windows_system_executable
 from .utils import load_json_loose
 
 
@@ -177,7 +179,7 @@ class _ProjectMutationLock:
                 shared_lock.acquire(timeout_seconds=max(0.0, deadline - time.monotonic()))
                 self._shared_lock = shared_lock
             lock_dir = lock_path.parent
-            lock_dir.mkdir(parents=True, exist_ok=True)
+            ensure_state_directory(lock_dir)
             lock_file = lock_path.open("a+", encoding="utf-8")
             self._lock_file = lock_file
             if not self._acquire_os_lock(lock_file, deadline=deadline):
@@ -1261,7 +1263,7 @@ def _terminate_verification_child(process: subprocess.Popen) -> Dict[str, Any]:
     if os.name == "nt":
         try:
             completed = subprocess.run(
-                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                [windows_system_executable("taskkill.exe"), "/PID", str(process.pid), "/T", "/F"],
                 capture_output=True,
                 text=True,
                 timeout=10,
@@ -1863,7 +1865,7 @@ class GameMakerProjectTransaction:
         try:
             _assert_plain_infrastructure(self.project_root, cache_path.parent)
             _assert_plain_infrastructure(self.project_root, cache_path)
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            ensure_state_directory(cache_path.parent)
             temporary = cache_path.with_name(f".{cache_path.name}.{os.getpid()}.tmp")
             temporary.write_text(
                 json.dumps({"state_digest": self._state_digest(state), "errors": errors}, sort_keys=True),
@@ -1918,7 +1920,7 @@ class GameMakerProjectTransaction:
             if not self._strict_validation():
                 self._baseline_errors = self._load_baseline_errors()
             recovery_root = self.project_root / ".gms_mcp" / "transactions"
-            recovery_root.mkdir(parents=True, exist_ok=True)
+            ensure_state_directory(recovery_root)
             self._tmp_dir = Path(tempfile.mkdtemp(prefix="tx-", dir=recovery_root))
             self._backup_root = self._tmp_dir / "project"
             self._backup_root.mkdir()

@@ -98,11 +98,13 @@ def run_igor_command(
     environment_overrides: Mapping[str, str] | None = None,
     output_file: Path | None = None,
 ) -> subprocess.Popen:
-    """Start Igor inside the caller's process group so outer timeouts can terminate it.
+    """Start Igor for a foreground call inside the caller's process group so outer timeouts can
+    terminate it, or, with ``output_file``, as a background run leading a process group of its own.
 
     Output is a UTF-8 text pipe (undecodable bytes replaced, never a decode error that strands Igor),
     or ``output_file`` when nobody will read the pipe, so a background run neither loses its output
-    nor blocks on a full pipe.
+    nor blocks on a full pipe. A background run outlives the call, and a later stop (perhaps from
+    another process) signals its group; a group of its own keeps that stop away from the launcher.
     """
     environment = build_igor_environment()
     if environment_overrides:
@@ -117,6 +119,7 @@ def run_igor_command(
                     stdout=stream,
                     stderr=subprocess.STDOUT,
                     env=environment,
+                    **normalize_path_for_popen(),
                 )
         return subprocess.Popen(
             cmd,

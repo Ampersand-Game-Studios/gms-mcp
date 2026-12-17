@@ -23,6 +23,9 @@ from gms_helpers import run_status
 DEFAULT_LOG_LINES = 12
 MAX_LOG_LINES = 200
 MAX_WAIT_SECONDS = 300.0
+# Include runs waiting for a compiler slot or label, across all projects in this process.
+MAX_ACTIVE_RUNS = 8
+MAX_COMPLETED_RUNS = 16
 _WAITING_FOR_LABEL = "waiting for an earlier run with this label to finish"
 _KEPT_WHEN_STOPPED = ("build_log", "run_log")
 # How long an exiting server gives its runs to end what they started.
@@ -67,12 +70,36 @@ def _stopped(label: str, stage: Any = None) -> Dict[str, Any]:
     return result
 
 
-def _execute(run: ActiveRun | None, directory: Path, label: str, operation: str, work: Callable[[], Dict[str, Any]]):
-    """Do the work as a tracked run. Returns the result and the exception to re-raise, if any."""
+def _recorded(run: ActiveRun) -> bool:
+    return run.tracker is not None and run.tracker.recorded
+
+
+def _execute(run: ActiveRun, work: Callable[[], Dict[str, Any]]) -> None:
+    """Publish completion and release capacity even if tracking the run itself fails."""
+    try:
+        _track_work(run, work)
+    finally:
+        with _RUNS_LOCK:
+            # Keep the most recently finished results. Older labels are read from disk.
+            key = _key(run.directory)
+            _RUNS[key] = _RUNS.pop(key)
+            completed = [key for key, other in _RUNS.items() if other is run or other.done.is_set()]
+            excess = len(completed) - MAX_COMPLETED_RUNS
+            if excess > 0:
+                # Forget runs whose own record is on disk first. One that ended before it held
+                # its label left none, so its label would read as an earlier run's result.
+                on_disk = [key for key in completed if _recorded(_RUNS[key])]
+                in_memory_only = [key for key in completed if key not in on_disk]
+                for old in (on_disk + in_memory_only)[:excess]:
+                    del _RUNS[old]
+            run.done.set()
+
+
+def _track_work(run: ActiveRun, work: Callable[[], Dict[str, Any]]) -> None:
+    directory, label, operation = run.directory, run.label, run.operation
     failure: Exception | None = None
     with run_status.track_run(directory, label, operation) as tracker:
-        if run is not None:
-            run.tracker = tracker
+        run.tracker = tracker
         try:
             result = work()
         except run_status.RunStopped:
@@ -84,13 +111,9 @@ def _execute(run: ActiveRun | None, directory: Path, label: str, operation: str,
             kept = {key: result[key] for key in _KEPT_WHEN_STOPPED if key in result}
             result = {**_stopped(label, tracker.snapshot().get("stage")), **kept}
             failure = None
-        if run is not None:
-            run.crashed = failure is not None
-        tracker.finish(result)
-    if run is not None:
+        run.crashed = failure is not None
         run.result = result
-        run.done.set()
-    return result, failure
+        tracker.finish(result)
 
 
 def _start(
@@ -114,16 +137,26 @@ def _start(
                     "Follow it with gm_build_status, stop it with gm_build_stop, or use another label."
                 ),
             }
+        if sum(not other.done.is_set() for other in _RUNS.values()) >= MAX_ACTIVE_RUNS:
+            return {
+                "ok": False,
+                "status": "AT_CAPACITY",
+                "label": label,
+                "error": (
+                    f"This server has reached its limit of {MAX_ACTIVE_RUNS} active runs. "
+                    "Wait for a run to finish or stop one with gm_build_stop, then retry."
+                ),
+            }
         run = ActiveRun(operation, label, directory, cancel=cancel)
+        # Start under the admission lock. A failed thread start consumes no slot, and
+        # a fast worker cannot publish completion before it is registered.
+        threading.Thread(
+            target=contextvars.Context().run,
+            args=(_execute, run, work),
+            name=f"gms-mcp-{operation}-{label}",
+            daemon=True,
+        ).start()
         _RUNS[key] = run
-
-    # A fresh context: the run must not inherit this request's cancellation or telemetry scope.
-    threading.Thread(
-        target=contextvars.Context().run,
-        args=(_execute, run, directory, label, operation, work),
-        name=f"gms-mcp-{operation}-{label}",
-        daemon=True,
-    ).start()
     return run
 
 

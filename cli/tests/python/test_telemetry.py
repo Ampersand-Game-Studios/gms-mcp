@@ -413,7 +413,7 @@ class TestTelemetry(unittest.TestCase):
             self.assertTrue(telemetry_commands.handle_telemetry_enable(SimpleNamespace(with_install_id=True)))
 
         enable_mock.assert_called_once_with(include_install_hash=True)
-        consent_mock.assert_called_once_with("enable")
+        consent_mock.assert_called_once_with("enable", cli_override="inherit")
         self.assertIn("Stable install hash: enabled", stdout.getvalue())
 
     def test_telemetry_runtime_main_returns_flush_status(self):

@@ -5,7 +5,8 @@
     "scripts/build_release.py",
     "scripts/generate_quality_reports.py",
     "scripts/run_real_gamemaker_smoke.py",
-    "scripts/verify_release_certification.py"
+    "scripts/verify_release_certification.py",
+    "services/telemetry-archive/telemetry_archive.py"
   ],
   "exclude": [".venv", "build", "dist"],
   "pythonVersion": "3.11",

@@ -938,7 +938,7 @@ class TestInstallCoverage(unittest.TestCase):
 
                 # main(): missing gms-mcp on PATH refuses setup.
                 with (
-                    patch("gms_mcp.install_support.common._which_without_cwd", return_value=None),
+                    patch("gms_mcp.install_support.common.which_without_cwd", return_value=None),
                     patch("gms_mcp.install_support.common._installed_console_script", return_value=None),
                 ):
                     missing_code, missing_out = _capture_output(
