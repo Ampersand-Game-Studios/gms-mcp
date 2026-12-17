@@ -35,6 +35,9 @@ from .transactions import _assert_plain_infrastructure
 from .utils import _read_text_preserving_newlines, atomic_write_text
 
 
+_START_WAIT_SECONDS = 3.0
+
+
 class LiveReloadError(ValidationError):
     pass
 
@@ -135,7 +138,7 @@ def _running_start_process(project_root: Path) -> int | None:
     return pid if process_identity(pid) == (state.get("started"), state.get("exe")) else None
 
 
-def start(project_root: str | Path) -> dict[str, Any]:
+def start(project_root: str | Path, *, startup_wait_seconds: float | None = None) -> dict[str, Any]:
     """Start the tool once; while a start process we launched is still running, report it instead."""
     root = Path(project_root).resolve()
     command = _command(root, "start")
@@ -153,12 +156,12 @@ def start(project_root: str | Path) -> dict[str, Any]:
                 "warnings": project_live_reload_command_warnings(root),
                 "message": "The live-reload tool is already running for this project; stop it before starting again.",
             }
-        return _start_process(root, command)
+        return _start_process(root, command, startup_wait_seconds=startup_wait_seconds)
     finally:
         guard.release()
 
 
-def _start_process(root: Path, command: list[str]) -> dict[str, Any]:
+def _start_process(root: Path, command: list[str], *, startup_wait_seconds: float | None = None) -> dict[str, Any]:
     log_path = root / ".gms_mcp" / "live_reload.log"
     project_relative_path(".gms_mcp/live_reload.log", project_root=root, kind="live-reload log")
     _assert_plain_infrastructure(root, log_path)
@@ -173,8 +176,9 @@ def _start_process(root: Path, command: list[str]) -> dict[str, Any]:
             stdin=subprocess.DEVNULL,
             start_new_session=True,
         )
+    wait_seconds = _START_WAIT_SECONDS if startup_wait_seconds is None else startup_wait_seconds
     try:
-        exit_code = process.wait(timeout=3.0)
+        exit_code = process.wait(timeout=wait_seconds)
     except subprocess.TimeoutExpired:
         exit_code = None
     if exit_code is None:
