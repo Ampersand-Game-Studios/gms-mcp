@@ -11,7 +11,7 @@ import sys
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
-def main() -> int:
+def main(extra_args: list[str] | None = None) -> int:
     missing = [name for name in ("pytest", "mcp") if find_spec(name) is None]
     if missing:
         print(f"[ERROR] Missing test dependencies: {', '.join(missing)}. Run uv sync --frozen --all-extras.")
@@ -23,8 +23,13 @@ def main() -> int:
     env = dict(os.environ)
     env["GMS_TEST_SUITE"] = "1"
     env["PYTHONPATH"] = os.pathsep.join([str(PROJECT_ROOT / "src"), str(PROJECT_ROOT)])
+    cmd = [sys.executable, "-m", "pytest", str(test_root), "-q"]
+    if find_spec("xdist") is not None:
+        cmd.extend(["-n", "auto", "--dist=worksteal"])
+    if extra_args:
+        cmd.extend(extra_args)
     return subprocess.run(
-        [sys.executable, "-m", "pytest", str(test_root), "-q"],
+        cmd,
         cwd=PROJECT_ROOT,
         env=env,
         check=False,
@@ -32,4 +37,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

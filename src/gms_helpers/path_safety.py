@@ -42,15 +42,27 @@ def validate_resource_name(name: Any, kind: str) -> str:
     return candidate
 
 
+# Version-control metadata at the project root. Git's local clones hard-link the source
+# repository's object files into it, so its link counts say nothing about the project. No tool
+# path may reach into it (project_child_path refuses), so a link there cannot carry a tool's write.
+_VCS_METADATA_DIRECTORIES = frozenset({".git", ".hg", ".svn"})
+
+
+def _is_vcs_metadata_name(name: str) -> bool:
+    return name.casefold() in _VCS_METADATA_DIRECTORIES
+
+
 def project_child_path(*parts: Any, project_root: Path | None = None, kind: str = "path") -> Path:
-    """Resolve a child path and ensure it remains inside the project root."""
+    """Resolve a child path and ensure it remains inside the project root, outside its VCS metadata."""
     root = Path(project_root).resolve() if project_root is not None else Path.cwd().resolve()
     target = root.joinpath(*(str(part) for part in parts)).resolve()
 
     try:
-        target.relative_to(root)
+        relative = target.relative_to(root)
     except ValueError:
         raise ValidationError(f"Invalid {kind}: resolved path escapes the project root")
+    if relative.parts and _is_vcs_metadata_name(relative.parts[0]):
+        raise ValidationError(f"Invalid {kind}: version-control metadata is off limits")
 
     return target
 
@@ -98,6 +110,8 @@ def find_project_tree_violation(project_root: Path) -> ProjectTreeViolation | No
     """Return the first link that leaves ``project_root``, which must already be resolved.
 
     Entries are visited in name order so the same tree always reports the same entry.
+    Files under the root's version-control metadata may have several links (see
+    ``_VCS_METADATA_DIRECTORIES``); symlinks there must still stay inside the root.
     """
     root = Path(project_root)
     root_text = os.fspath(root)
@@ -111,16 +125,16 @@ def find_project_tree_violation(project_root: Path) -> ProjectTreeViolation | No
         message = _ESCAPING_LINK_MESSAGE if kind == "escaping_link" else _MULTIPLY_LINKED_MESSAGE
         return ProjectTreeViolation(kind=kind, relative_path=relative, message=message)
 
-    pending = [root_text]
+    pending = [(root_text, False)]
     while pending:
-        directory = pending.pop()
+        directory, in_vcs_metadata = pending.pop()
         try:
             with os.scandir(directory) as scan:
                 entries = sorted(scan, key=lambda entry: entry.name)
         except OSError:
             # Matches os.walk: a directory that cannot be listed contributes no entries.
             continue
-        subdirectories: list[str] = []
+        subdirectories: list[tuple[str, bool]] = []
         for entry in entries:
             if entry.is_symlink():
                 if not _resolves_inside(entry.path, root):
@@ -133,7 +147,10 @@ def find_project_tree_violation(project_root: Path) -> ProjectTreeViolation | No
             if is_directory:
                 if resolve_directories and not _resolves_inside(entry.path, root):
                     return violation("escaping_link", entry.path)
-                subdirectories.append(entry.path)
+                at_root = directory == root_text
+                subdirectories.append((entry.path, in_vcs_metadata or (at_root and _is_vcs_metadata_name(entry.name))))
+                continue
+            if in_vcs_metadata:
                 continue
             try:
                 # DirEntry.stat() reports st_nlink as zero on Windows, so ask the filesystem there.

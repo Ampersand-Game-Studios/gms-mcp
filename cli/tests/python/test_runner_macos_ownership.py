@@ -110,17 +110,17 @@ class TestMacOSRunnerOwnership(unittest.TestCase):
         source.write_text(
             "#include <stdio.h>\n#include <stdlib.h>\n#include <unistd.h>\n"
             'int main(void) { FILE *f = fopen("' + str(result_path) + '", "w"); fprintf(f, "%d %s\\n", getpid(), '
-            'getenv("GMS_MCP_MACOS_LAUNCH_TOKEN")); fclose(f); sleep(2); return 0; }\n',
+            'getenv("GMS_MCP_MACOS_LAUNCH_TOKEN")); fclose(f); sleep(1); return 0; }\n',
             encoding="utf-8",
         )
         subprocess.run(["/usr/bin/clang", str(source), "-o", str(executable)], check=True)
         environment = dict(__import__("os").environ)
         environment["GMS_MCP_MACOS_LAUNCH_TOKEN"] = "launchservices-owned-token"
         subprocess.run(["/usr/bin/open", "-n", str(bundle)], check=True, env=environment)
-        for _ in range(100):
+        for _ in range(1000):
             if result_path.exists() and result_path.read_text(encoding="utf-8").strip():
                 break
-            __import__("time").sleep(0.1)
+            __import__("time").sleep(0.01)
         pid_text, inherited_token = result_path.read_text(encoding="utf-8").strip().split()
         self.assertEqual(inherited_token, "launchservices-owned-token")
         self.assertTrue(self.runner._macos_process_has_launch_token(int(pid_text), inherited_token))
@@ -522,6 +522,8 @@ class TestMacOSRunnerOwnership(unittest.TestCase):
             ),
             patch.object(self.runner, "_stop_platform_process") as stop,
             patch.object(self.runner._session_manager, "clear_session"),
+            patch("gms_helpers.runner_support.macos.time.monotonic", side_effect=[0.0, 0.0, 0.0, 1.6, 1.6]),
+            patch("gms_helpers.runner_support.macos.time.sleep"),
         ):
             result = self.runner._stop_macos_run_session(stale_session)
         self.assertTrue(result["ok"])

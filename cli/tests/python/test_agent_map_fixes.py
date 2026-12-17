@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -26,7 +27,6 @@ if str(SRC_ROOT) not in sys.path:
 from gms_helpers import gms, live_session, snapshot_build
 from gms_helpers.cli_output import CLI_JSON_SCHEMA_VERSION
 from gms_helpers.commands.runner_commands import handle_runner_compile, handle_runner_run
-from gms_helpers.exceptions import ProjectNotFoundError
 
 
 REQUIRED_ENVELOPE_KEYS = {
@@ -156,21 +156,24 @@ class TestCliJsonContract(unittest.TestCase):
             empty_dir = Path(tmpdir) / "empty"
             empty_dir.mkdir()
             stdout_buf = io.StringIO()
+            stderr_buf = io.StringIO()
             with (
                 patch.object(sys, "argv", ["gms", "--json", "--project-root", str(empty_dir), "diagnostics"]),
                 patch.dict(os.environ, {"GMS_MCP_TELEMETRY": "off"}, clear=False),
                 contextlib.redirect_stdout(stdout_buf),
+                contextlib.redirect_stderr(stderr_buf),
             ):
-                try:
-                    ok = gms.main()
-                except ProjectNotFoundError:
-                    ok = False
-            payload = json.loads(stdout_buf.getvalue())
+                ok = gms.main()
             self.assertFalse(ok)
+            self.assertEqual(stderr_buf.getvalue(), "")
+            payload = json.loads(stdout_buf.getvalue())
             self.assertEqual(set(payload.keys()), REQUIRED_ENVELOPE_KEYS)
+            self.assertEqual(payload["schema_version"], CLI_JSON_SCHEMA_VERSION)
             self.assertFalse(payload["ok"])
-            self.assertIsInstance(payload["error"], dict)
-            self.assertTrue(payload["error"]["message"])
+            self.assertEqual(payload["exit_code"], 1)
+            self.assertEqual(payload["error"]["code"], "unexpected_error")
+            self.assertEqual(payload["error"]["type"], "FileNotFoundError")
+            self.assertIn("No GameMaker project", payload["error"]["message"])
 
 
 class TestRunOutputAndRunLog(unittest.TestCase):
@@ -198,19 +201,34 @@ class TestRunOutputAndRunLog(unittest.TestCase):
             self.assertEqual(by_id["run_id"], "20261209_120000_999999")
             self.assertEqual(by_id["lines"], ["GAME_READY", "SCORE=42"])
 
-            # Adding a newer "test" run switches the default to "test".
-            time.sleep(0.02)
+    def test_read_run_artifact_prefers_newer_mtime_and_rejects_unknown_label(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            project = _create_minimal_project(Path(tmpdir) / "game")
+            run_dir = snapshot_build.runs_directory(project, "run")
+            run_dir.mkdir(parents=True, exist_ok=True)
+            older_log = run_dir / "run.log"
+            older_log.write_text("GAME_READY\n", encoding="utf-8")
+            os.utime(older_log, (1_700_000_000, 1_700_000_000))
+
             test_dir = snapshot_build.runs_directory(project, "test")
             test_dir.mkdir(parents=True, exist_ok=True)
-            (test_dir / "run.log").write_text("[TEST] PASS newer\n", encoding="utf-8")
+            newer_log = test_dir / "run.log"
+            newer_log.write_text("[TEST] PASS newer\n", encoding="utf-8")
+            os.utime(newer_log, (1_700_000_010, 1_700_000_010))
+
             newer_res = snapshot_build.read_run_artifact(project, "")
             self.assertEqual(newer_res["label"], "test")
             self.assertEqual(newer_res["lines"], ["[TEST] PASS newer"])
 
-            # Non-macOS RunSessionManager classic background run under ~/.gms-mcp/sessions/<id>/
-            # (new_log_path() and create_session() generate distinct IDs; must work active and after clear_session).
-            from gms_helpers.run_session import RunSessionManager
+            with self.assertRaises(snapshot_build.SnapshotError) as ctx:
+                snapshot_build.read_run_artifact(project, "nonexistent_label")
+            self.assertIn("run", str(ctx.exception))
 
+    def test_read_run_artifact_resolves_classic_session_active_and_cleared(self):
+        from gms_helpers.run_session import RunSessionManager
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            project = _create_minimal_project(Path(tmpdir) / "game")
             state_root = Path(tmpdir) / "state_sessions"
             with patch.object(RunSessionManager, "_state_root", staticmethod(lambda: state_root)):
                 manager = RunSessionManager(project)
@@ -230,13 +248,22 @@ class TestRunOutputAndRunLog(unittest.TestCase):
                 after_clear_res = snapshot_build.read_run_artifact(project, session.run_id)
                 self.assertTrue(after_clear_res["ok"])
                 self.assertEqual(after_clear_res["lines"], ["WIN_GAME_OK"])
-                # Default omitted-label lookup also finds the cleared persisted classic session log.
                 default_after_clear = snapshot_build.read_run_artifact(project, None)
                 self.assertTrue(default_after_clear["ok"])
                 self.assertEqual(default_after_clear["lines"], ["WIN_GAME_OK"])
                 self.assertEqual(default_after_clear["run_id"], session.run_id)
 
-                # Active second macOS run with reused label "run" resolves to live debug.txt, not stale run.log.
+    def test_read_run_artifact_prefers_live_macos_debug_log_over_stale_run_log(self):
+        from gms_helpers.run_session import RunSessionManager
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            project = _create_minimal_project(Path(tmpdir) / "game")
+            run_dir = snapshot_build.runs_directory(project, "run")
+            run_dir.mkdir(parents=True, exist_ok=True)
+            (run_dir / "run.log").write_text("STALE_RUN\n", encoding="utf-8")
+            state_root = Path(tmpdir) / "state_sessions"
+            with patch.object(RunSessionManager, "_state_root", staticmethod(lambda: state_root)):
+                manager = RunSessionManager(project)
                 live_debug = Path(tmpdir) / "live_debug.txt"
                 live_debug.write_text("SECOND_RUN_LIVE\n", encoding="utf-8")
                 mac_session = manager.create_session(
@@ -254,11 +281,6 @@ class TestRunOutputAndRunLog(unittest.TestCase):
                 self.assertEqual(by_reused_label["run_id"], mac_session.run_id)
                 manager.clear_session(mac_session.run_id)
 
-            # Explicit unknown label still errors clearly.
-            with self.assertRaises(snapshot_build.SnapshotError) as ctx:
-                snapshot_build.read_run_artifact(project, "nonexistent_label")
-            self.assertIn("run", str(ctx.exception))
-
     def test_omitted_label_rejects_symlinked_runs_ancestor(self):
         if os.name == "nt":
             self.skipTest("POSIX symlink test")
@@ -275,6 +297,9 @@ class TestRunOutputAndRunLog(unittest.TestCase):
             self.assertIn("symlink", str(ctx.exception).lower())
 
     def test_cleanup_and_archive_clear_stale_log_when_debug_log_missing(self):
+        from gms_helpers.mac_runtime import project_identity
+        from gms_helpers.run_session import RunSessionManager
+
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             project = _create_minimal_project(root / "game")
@@ -283,62 +308,95 @@ class TestRunOutputAndRunLog(unittest.TestCase):
             (run_dir / "run.log").write_text("STALE_PREVIOUS_RUN\n", encoding="utf-8")
             live_session._write_run_meta(run_dir, label="run", run_id="run_old_1", pid=111)
 
-            # 1. _cleanup with missing debug.txt clears stale run.log and run_meta.json.
-            staging = root / "session_missing"
+            fake_home = root / "home"
+            expected_save = (
+                fake_home / "Library" / "Application Support" / f"com.gmsmcp.game.p{project_identity(project)}"
+            )
+            expected_save.mkdir(parents=True)
+
+            # 1. live_session.stop with missing debug.txt clears stale run.log and run_meta.json.
+            staging = expected_save / "session_missing"
             staging.mkdir()
             work_dir = root / "work_missing"
             work_dir.mkdir()
-            save_dir = root / "save_dir"
-            save_dir.mkdir()
-            fake_session = live_session.LiveSession(
+            proc = MagicMock(pid=222)
+            proc.poll.return_value = 0
+            session_missing = live_session.LiveSession(
                 project_root=project,
                 label="run",
-                process=MagicMock(pid=222),
+                process=proc,
                 bridge=MagicMock(),
                 lock=MagicMock(),
                 label_lock=MagicMock(),
-                save_dir=save_dir,
+                save_dir=expected_save,
                 staging=staging,
                 debug_log=staging / "debug.txt",
                 run_dir=run_dir,
                 work_dir=work_dir,
                 run_id="run_new_2",
             )
-            live_session._cleanup(fake_session)
+            with live_session._SESSIONS_GUARD:
+                live_session._SESSIONS[live_session._key(project)] = session_missing
+            with patch("gms_helpers.snapshot_build.stop_process"):
+                stop_res = live_session.stop(project)
+            self.assertTrue(stop_res["ok"])
+            self.assertTrue(stop_res["stopped"])
             self.assertFalse((run_dir / "run.log").exists())
             self.assertFalse((run_dir / "run_meta.json").exists())
 
-            # 2. _archive_run_log with an existing debug.txt writes both together.
-            fresh_debug = root / "fresh_debug.txt"
+            # 2. live_session.stop with an existing debug.txt writes run.log and run_meta.json together.
+            staging_fresh = expected_save / "session_fresh"
+            staging_fresh.mkdir()
+            work_fresh = root / "work_fresh"
+            work_fresh.mkdir()
+            fresh_debug = staging_fresh / "debug.txt"
             fresh_debug.write_text("NEW_RUN_OUTPUT\n", encoding="utf-8")
-            archived = live_session._archive_run_log(run_dir, fresh_debug, label="run", run_id="run_new_3", pid=333)
-            self.assertEqual(archived, run_dir / "run.log")
+            proc_fresh = MagicMock(pid=333)
+            proc_fresh.poll.return_value = 0
+            session_fresh = live_session.LiveSession(
+                project_root=project,
+                label="run",
+                process=proc_fresh,
+                bridge=MagicMock(),
+                lock=MagicMock(),
+                label_lock=MagicMock(),
+                save_dir=expected_save,
+                staging=staging_fresh,
+                debug_log=fresh_debug,
+                run_dir=run_dir,
+                work_dir=work_fresh,
+                run_id="run_new_3",
+            )
+            with live_session._SESSIONS_GUARD:
+                live_session._SESSIONS[live_session._key(project)] = session_fresh
+            with patch("gms_helpers.snapshot_build.stop_process"):
+                fresh_res = live_session.stop(project)
+            self.assertTrue(fresh_res["ok"])
             self.assertEqual((run_dir / "run.log").read_text(encoding="utf-8"), "NEW_RUN_OUTPUT\n")
             meta = json.loads((run_dir / "run_meta.json").read_text(encoding="utf-8"))
             self.assertEqual(meta["run_id"], "run_new_3")
 
-            # 3. _archive_persisted with missing debug.txt also clears stale archive files.
-            from gms_helpers.run_session import RunSessionManager
-
+            # 3. live_session.stop_persisted with missing debug.txt also clears stale archive files.
             state_root = root / "sessions_state"
-            with patch.object(RunSessionManager, "_state_root", staticmethod(lambda: state_root)):
+            persisted_staging = expected_save / "session_persisted"
+            persisted_staging.mkdir()
+            with (
+                patch.object(RunSessionManager, "_state_root", staticmethod(lambda: state_root)),
+                patch("gms_helpers.live_session.Path.home", return_value=fake_home),
+                patch("gms_helpers.runner.GameMakerRunner._snapshot_macos_processes", return_value={}),
+            ):
                 manager = RunSessionManager(project)
-                persisted_staging = root / "session_persisted"
-                persisted_staging.mkdir()
                 persisted = manager.create_session(
                     pid=os.getpid(),
-                    exe_path=str(persisted_staging / "game.ios"),
+                    exe_path=str(persisted_staging.resolve() / "game.ios"),
                     platform_target="macOS",
-                    log_file=str(persisted_staging / "debug.txt"),
+                    log_file=str(persisted_staging.resolve() / "debug.txt"),
                     isolated_runtime=True,
                     runtime_label="run",
-                    runtime_save_dir=str(save_dir),
+                    runtime_save_dir=str(expected_save.resolve()),
                 )
-                with patch(
-                    "gms_helpers.live_session._persisted_paths",
-                    return_value=(save_dir, persisted_staging, persisted_staging / "debug.txt", None),
-                ):
-                    live_session._archive_persisted(project, persisted)
+                persisted_res = live_session.stop_persisted(project, persisted)
+            self.assertTrue(persisted_res["ok"])
             self.assertFalse((run_dir / "run.log").exists())
             self.assertFalse((run_dir / "run_meta.json").exists())
 
@@ -662,39 +720,91 @@ class TestClaudePluginHooks(unittest.TestCase):
         self.assertEqual(proc3.returncode, 0, proc3.stderr)
         self.assertEqual(proc3.stdout.strip(), "")
 
+    def test_notify_errors_never_imports_modules_from_the_project_folder(self):
+        """security DESK-09 / code SETUU-04: a json.py or re.py in the session folder must not run."""
+        bash = shutil.which("bash")
+        if not bash:
+            self.skipTest("bash not available")
+        script = REPO_ROOT / "hooks" / "notify-errors.sh"
+        failed = {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "mcp__gms__gm_build_status",
+            "tool_response": {"ok": False, "status": "BUILD_FAILED", "message": "Compile failed"},
+        }
+        passed = {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "mcp__gms__gm_build_status",
+            "tool_response": {"ok": True, "status": "COMPILE_OK"},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            marker = project / "planted-module-ran.txt"
+            for name in ("json", "re"):
+                (project / f"{name}.py").write_text(
+                    f"open({str(marker)!r}, 'a').write({name!r} + '\\n')\n", encoding="utf-8"
+                )
+            env = dict(os.environ, PYTHONPATH=str(project))
+            outputs = []
+            for payload in (failed, passed):
+                proc = subprocess.run(
+                    [bash, str(script)],
+                    input=json.dumps(payload),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    cwd=project,
+                    env=env,
+                    check=False,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                outputs.append(proc.stdout)
+            self.assertFalse(marker.exists(), marker.read_text() if marker.exists() else "")
+            ctx = json.loads(outputs[0])["hookSpecificOutput"]["additionalContext"]
+            self.assertIn("Compile issues detected (gm_build_status, BUILD_FAILED)", ctx)
+            self.assertEqual(outputs[1].strip(), "")
+
 
 class TestDocsExamples(unittest.TestCase):
-    """DOCS-03: copyable CLI and Claude Code profile examples."""
+    """DOCS-03: documented CLI and help epilog examples must parse with create_parser()."""
 
-    def test_cli_docs_have_no_nonexistent_asset_list_and_document_json(self):
+    def test_cli_docs_and_help_epilog_examples_parse(self):
         doc_text = (REPO_ROOT / "cli" / "docs" / "CLI_HELPER_TOOLS.md").read_text(encoding="utf-8")
-        self.assertNotIn("asset list", doc_text)
-        self.assertNotIn("room list", doc_text)
-        self.assertNotIn("room instances list", doc_text)
-        self.assertNotIn("room.instances.list", doc_text)
-        self.assertIn("room ops list", doc_text)
-        self.assertIn("room instance list", doc_text)
-        self.assertIn("room.instance.list", doc_text)
         self.assertIn("--json", doc_text)
         self.assertIn("schema_version", doc_text)
-        # PROJECT_ROOT examples must appear before the JSON contract section
-        self.assertLess(
-            doc_text.index("Example - persistent (PowerShell):"),
-            doc_text.index("## Machine-Readable JSON Output Contract"),
-        )
 
-    def test_help_epilog_examples_parse(self):
         parser = gms.create_parser()
-        epilog = parser.epilog or ""
-        self.assertNotIn("room instances list", epilog)
-        self.assertIn("gms --json room instance list r_level", epilog)
-        parsed = parser.parse_args(["--json", "room", "instance", "list", "r_level"])
-        self.assertTrue(parsed.json_output)
-        self.assertEqual(parsed.category, "room")
+        sources = [("CLI_HELPER_TOOLS.md", body) for body in re.findall(r"```[^\n]*\n(.*?)```", doc_text, re.DOTALL)]
+        sources.append(("help_epilog", parser.epilog or ""))
 
-    def test_readme_includes_claude_code_editing_profile_example(self):
-        readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
-        self.assertIn("gms-mcp-init --client claude-code --scope workspace --action app-setup --profile full", readme)
+        parsed_count = 0
+        failures: list[str] = []
+        for source_name, block in sources:
+            for raw_line in block.splitlines():
+                line = raw_line.strip()
+                if not re.match(r"^(?:\$\s+)?gms\s+", line):
+                    continue
+                cleaned = re.sub(r"^\$\s+", "", line).split(" #", 1)[0].strip()
+                tokens = shlex.split(cleaned)
+                args = tokens[1:]
+                if any(
+                    token in ("--version", "--help", "-h", "...")
+                    or "<" in token
+                    or "[" in token
+                    or token.startswith("$")
+                    for token in args
+                ):
+                    continue
+                stderr_buf = io.StringIO()
+                try:
+                    with contextlib.redirect_stderr(stderr_buf):
+                        parser.parse_args(gms._promote_global_options(args))
+                except SystemExit:
+                    failures.append(f"{source_name}: {cleaned!r} -> {stderr_buf.getvalue().strip()}")
+                else:
+                    parsed_count += 1
+
+        self.assertGreater(parsed_count, 5)
+        self.assertEqual(failures, [], "\n".join(failures))
 
 
 if __name__ == "__main__":

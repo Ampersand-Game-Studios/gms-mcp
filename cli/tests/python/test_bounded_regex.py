@@ -19,7 +19,7 @@ def test_repetition_pattern_runs_in_child_with_flags():
 def test_catastrophic_pattern_is_stopped_at_deadline():
     started = time.monotonic()
     with pytest.raises(RegexTimeoutError):
-        search_many(r"^(a+)+$", ["a" * 40 + "!"], timeout=1.0)
+        search_many(r"^(a+)+$", ["a" * 40 + "!"], timeout=0.2)
     assert time.monotonic() - started < 10
 
 
@@ -27,7 +27,7 @@ def test_quantifier_free_alternation_is_stopped_at_deadline():
     # Each (?:a|.) doubles the paths tried at every start position, with no quantifier in the pattern.
     started = time.monotonic()
     with pytest.raises(RegexTimeoutError):
-        search_many("(?:a|.)" * 40 + "b", ["a" * 80], timeout=1.0)
+        search_many("(?:a|.)" * 40 + "b", ["a" * 80], timeout=0.2)
     assert time.monotonic() - started < 10
 
 

@@ -41,6 +41,7 @@ from typing import Callable
 
 _LOCK_DIR_ENV = "GMS_MCP_LOCK_DIR"
 _POLL_SECONDS = 1.0
+_BUILD_SLOT_POLL_SECONDS = 3.0
 _SHARING_RETRY_SECONDS = 2.0
 _WINDOWS = os.name == "nt"
 
@@ -316,14 +317,20 @@ class DirectoryLock:
         return True
 
     def acquire(
-        self, timeout_seconds: float = 600.0, *, sleep: Callable[[float], None] = time.sleep
+        self,
+        timeout_seconds: float = 600.0,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+        poll_seconds: float | None = None,
     ) -> "DirectoryLock":
         started = time.monotonic()
+        interval = _POLL_SECONDS if poll_seconds is None else poll_seconds
         while not self.try_acquire():
             self.waited_seconds = time.monotonic() - started
-            if self.waited_seconds >= timeout_seconds:
+            remaining = timeout_seconds - self.waited_seconds
+            if remaining <= 0:
                 raise LockTimeoutError(self._timeout_message(timeout_seconds))
-            sleep(_POLL_SECONDS)
+            sleep(min(interval, remaining))
         self.waited_seconds = time.monotonic() - started
         return self
 
@@ -420,8 +427,15 @@ class BuildSlot:
         self._lock: DirectoryLock | None = None
         self.waited_seconds = 0.0
 
-    def acquire(self, timeout_seconds: float = 3600.0, *, sleep: Callable[[float], None] = time.sleep) -> "BuildSlot":
+    def acquire(
+        self,
+        timeout_seconds: float = 3600.0,
+        *,
+        sleep: Callable[[float], None] = time.sleep,
+        poll_seconds: float | None = None,
+    ) -> "BuildSlot":
         started = time.monotonic()
+        interval = _BUILD_SLOT_POLL_SECONDS if poll_seconds is None else poll_seconds
         while True:
             for index in range(1, self.slots + 1):
                 candidate = DirectoryLock(
@@ -435,13 +449,14 @@ class BuildSlot:
                     self.waited_seconds = time.monotonic() - started
                     return self
             self.waited_seconds = time.monotonic() - started
-            if self.waited_seconds >= timeout_seconds:
+            remaining = timeout_seconds - self.waited_seconds
+            if remaining <= 0:
                 raise LockTimeoutError(
                     f"Timed out after {int(timeout_seconds)}s waiting for one of {self.slots} build slots in "
                     f"{self.directory or lock_directory()}. Other builds are still running; retry later "
                     "or raise build.max_parallel_builds in .gms-mcp.json if the machine has capacity."
                 )
-            sleep(3.0)
+            sleep(min(interval, remaining))
 
     def release(self) -> None:
         if self._lock is not None:

@@ -13,13 +13,14 @@ import shutil
 import tarfile
 import tempfile
 import zipfile
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import jsonschema
+import pytest
 
 from gms_helpers.gms import create_parser
 from gms_helpers.transactions import validate_project_after_mutation
@@ -150,34 +151,23 @@ class TestSkillsCommands(unittest.TestCase):
         return result.returncode, result.stdout, result.stderr
 
     def test_skills_help(self):
-        """Test skills --help command."""
-        returncode, stdout, stderr = self.run_gms_command(["skills", "--help"])
-        self.assertEqual(returncode, 0)
-        self.assertIn("install", stdout)
-        self.assertIn("list", stdout)
-        self.assertIn("uninstall", stdout)
-
-    def test_skills_install_help(self):
-        """Test skills install --help command."""
-        returncode, stdout, stderr = self.run_gms_command(["skills", "install", "--help"])
-        self.assertEqual(returncode, 0)
-        self.assertIn("--project", stdout)
-        self.assertIn("--openclaw", stdout)
-        self.assertIn("--force", stdout)
-
-    def test_skills_list_help(self):
-        """Test skills list --help command."""
-        returncode, stdout, stderr = self.run_gms_command(["skills", "list", "--help"])
-        self.assertEqual(returncode, 0)
-        self.assertIn("--openclaw", stdout)
-        self.assertIn("--installed", stdout)
-
-    def test_skills_uninstall_help(self):
-        """Test skills uninstall --help command."""
-        returncode, stdout, stderr = self.run_gms_command(["skills", "uninstall", "--help"])
-        self.assertEqual(returncode, 0)
-        self.assertIn("--project", stdout)
-        self.assertIn("--openclaw", stdout)
+        """Test skills help output for root and subcommands."""
+        parser = create_parser()
+        cases = [
+            (["skills", "--help"], ("install", "list", "uninstall")),
+            (["skills", "install", "--help"], ("--project", "--openclaw", "--force")),
+            (["skills", "list", "--help"], ("--openclaw", "--installed")),
+            (["skills", "uninstall", "--help"], ("--project", "--openclaw")),
+        ]
+        for argv, expected_tokens in cases:
+            with self.subTest(argv=argv):
+                stdout = StringIO()
+                with redirect_stdout(stdout), self.assertRaises(SystemExit) as exc:
+                    parser.parse_args(argv)
+                self.assertEqual(exc.exception.code, 0)
+                output = stdout.getvalue()
+                for token in expected_tokens:
+                    self.assertIn(token, output)
 
     def test_skills_list_shows_available(self):
         """Test that skills list shows available skills."""
@@ -370,11 +360,6 @@ class TestSkillsSourceFiles(unittest.TestCase):
         # Skills are at repo root (Claude Code plugin structure)
         self.skills_dir = repo_root / "skills" / "gms-mcp"
 
-    def test_skills_source_exists(self):
-        """Test that skills source directory exists."""
-        self.assertTrue(self.skills_dir.exists())
-        self.assertTrue(self.skills_dir.is_dir())
-
     def test_portable_smoke_fixture_is_valid_and_custom_paths_are_not_auto_replaced(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             fixture = Path(temp_dir) / "fixture"
@@ -451,23 +436,6 @@ class TestSkillsSourceFiles(unittest.TestCase):
             self.assertEqual(len(runner.records), 1)
             self.assertTrue(runner.records[0].ok)
             self.assertEqual(runner.records[0].result["project_directory"], ".")
-
-    def test_skill_md_exists(self):
-        """Test that main SKILL.md index exists."""
-        skill_md = self.skills_dir / "SKILL.md"
-        self.assertTrue(skill_md.exists())
-
-    def test_workflows_directory_exists(self):
-        """Test that workflows directory exists."""
-        workflows_dir = self.skills_dir / "workflows"
-        self.assertTrue(workflows_dir.exists())
-        self.assertTrue(workflows_dir.is_dir())
-
-    def test_reference_directory_exists(self):
-        """Test that reference directory exists."""
-        reference_dir = self.skills_dir / "reference"
-        self.assertTrue(reference_dir.exists())
-        self.assertTrue(reference_dir.is_dir())
 
     def test_expected_workflow_files_exist(self):
         """Test that expected workflow files exist."""
@@ -610,23 +578,43 @@ class TestSkillsSourceFiles(unittest.TestCase):
         self.assertEqual(missing_contracts, [], f"Skill files without validated examples: {missing_contracts}")
         self.assertEqual(failures, [], "\n".join(failures))
 
+    @pytest.mark.wheel
     def test_fresh_wheel_runs_skill_and_claude_bundle_setup_outside_repo(self):
         """Prove public bundle assets are present and usable in the built wheel."""
         repository_root = self.skills_dir.parents[1]
+        prebuilt_env = os.environ.get("GMS_MCP_PREBUILT_DIST_DIR", "").strip()
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_root = Path(temp_dir)
-            dist_dir = temp_root / "dist"
-            stale_build_file = repository_root / "build" / "lib" / "gms_mcp" / "requirements.txt"
-            stale_build_file.parent.mkdir(parents=True, exist_ok=True)
-            stale_build_file.write_text("stale build residue\n", encoding="utf-8")
-            build_result = subprocess.run(
-                [sys.executable, "-m", "build", "--sdist", "--wheel", "--outdir", str(dist_dir)],
-                cwd=repository_root,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-            )
-            self.assertEqual(build_result.returncode, 0, build_result.stdout + build_result.stderr)
+            if prebuilt_env:
+                dist_dir = Path(prebuilt_env)
+                if not dist_dir.is_absolute():
+                    dist_dir = repository_root / dist_dir
+                self.assertTrue(dist_dir.is_dir(), f"Prebuilt dist dir missing: {dist_dir}")
+            else:
+                dist_dir = temp_root / "dist"
+                stale_build_file = repository_root / "build" / "lib" / "gms_mcp" / "requirements.txt"
+                stale_build_file.parent.mkdir(parents=True, exist_ok=True)
+                stale_build_file.write_text("stale build residue\n", encoding="utf-8")
+                try:
+                    build_result = subprocess.run(
+                        [
+                            sys.executable,
+                            "-m",
+                            "build",
+                            "--no-isolation",
+                            "--sdist",
+                            "--wheel",
+                            "--outdir",
+                            str(dist_dir),
+                        ],
+                        cwd=repository_root,
+                        capture_output=True,
+                        text=True,
+                        encoding="utf-8",
+                    )
+                finally:
+                    stale_build_file.unlink(missing_ok=True)
+                self.assertEqual(build_result.returncode, 0, build_result.stdout + build_result.stderr)
             wheels = list(dist_dir.glob("gms_mcp-*.whl"))
             self.assertEqual(len(wheels), 1)
             with zipfile.ZipFile(wheels[0]) as wheel_archive:
@@ -644,12 +632,15 @@ class TestSkillsSourceFiles(unittest.TestCase):
                 extraction_root = extracted_dir.resolve()
                 for member in source_archive.getmembers():
                     self.assertTrue((extraction_root / member.name).resolve().is_relative_to(extraction_root))
-                source_archive.extractall(extracted_dir)
+                if hasattr(tarfile, "data_filter"):
+                    source_archive.extractall(extracted_dir, filter="data")
+                else:
+                    source_archive.extractall(extracted_dir)
             extracted_roots = [path for path in extracted_dir.iterdir() if path.is_dir()]
             self.assertEqual(len(extracted_roots), 1)
             sdist_wheel_dir = temp_root / "sdist-wheel"
             sdist_build_result = subprocess.run(
-                [sys.executable, "-m", "build", "--wheel", "--outdir", str(sdist_wheel_dir)],
+                [sys.executable, "-m", "build", "--no-isolation", "--wheel", "--outdir", str(sdist_wheel_dir)],
                 cwd=extracted_roots[0],
                 capture_output=True,
                 text=True,

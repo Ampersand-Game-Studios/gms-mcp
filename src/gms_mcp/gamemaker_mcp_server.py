@@ -298,7 +298,10 @@ def _wait_for_mutations_then_exit() -> None:
     os._exit(0)
 
 
-def _watch_for_departed_client() -> None:
+_CLIENT_WATCH_POLL_SECONDS = 1.0
+
+
+def _watch_for_departed_client(*, poll_seconds: float | None = None) -> None:
     """Exit once nobody can read this server's output any more.
 
     A tool running in a worker thread cannot be cancelled, and the event loop waits for it even
@@ -319,10 +322,11 @@ def _watch_for_departed_client() -> None:
     except (OSError, ValueError, AttributeError):
         return
     gone = select.POLLERR | select.POLLHUP | select.POLLNVAL
+    interval = _CLIENT_WATCH_POLL_SECONDS if poll_seconds is None else poll_seconds
 
     def watch() -> None:
         while True:
-            time.sleep(1.0)
+            time.sleep(interval)
             try:
                 events = poller.poll(0)
             except OSError:

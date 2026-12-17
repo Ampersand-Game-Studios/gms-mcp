@@ -40,6 +40,7 @@ dev = [
   "packaging>=25,<27",
   "pytest>=9,<10",
   "pytest-cov>=7,<8",
+  "pytest-xdist>=3.6,<4",
   "Pillow>=13,<14",
   "opentelemetry-sdk>=1.45.2,<2",
   "pip-audit>=2.9,<3",
@@ -79,6 +80,9 @@ local_scheme = "no-local-version"
 testpaths = ["cli/tests/python"]
 python_files = ["test_*.py"]
 pythonpath = ["src", "."]
+markers = [
+  "wheel: build and verify wheel/sdist packaging outside the repository",
+]
 
 [tool.coverage.run]
 source = ["src"]

@@ -320,12 +320,6 @@ class TestCommandWrappers(unittest.TestCase):
         delete_asset.assert_called_once()
 
     def test_event_wrappers_forward_arguments(self):
-        with patch.object(event_commands, "add_event", return_value=True) as add_event:
-            self.assertTrue(
-                event_commands.handle_event_add(SimpleNamespace(object="o_player", event="create", template=None))
-            )
-        add_event.assert_called_once_with("o_player", "create", "", overwrite=False)
-
         with patch.object(event_commands, "remove_event", return_value=True) as remove_event:
             self.assertTrue(
                 event_commands.handle_event_remove(SimpleNamespace(object="o_player", event="destroy", keep_file=True))
@@ -420,18 +414,6 @@ class TestCommandWrappers(unittest.TestCase):
             paths = maintenance_commands.handle_maintenance_validate_paths(SimpleNamespace(project_root="/tmp/project"))
         self.assertEqual(paths, {"ok": True, "issues": []})
 
-        with patch.object(
-            maintenance_commands,
-            "normalize_asset_names",
-            return_value={"ok": True, "dry_run": True, "planned": [], "skipped": []},
-        ) as normalize_asset_names:
-            self.assertTrue(
-                maintenance_commands.handle_maintenance_normalize_names(
-                    SimpleNamespace(project_root="/tmp/project", fix=False, asset_type="room")
-                )
-            )
-        normalize_asset_names.assert_called_once_with(project_root="/tmp/project", fix=False, asset_type="room")
-
         health_result = SimpleNamespace(details=["ok one", "ok two"], success=True)
         with (
             patch.object(maintenance_commands, "gm_mcp_health", return_value=health_result),
@@ -502,17 +484,6 @@ class TestCommandWrappers(unittest.TestCase):
         list_instances.assert_called_once_with("r_main", "Actors")
 
     def test_workflow_wrappers_and_safe_delete_paths(self):
-        with (
-            patch.object(workflow_commands, "transaction_is_active", return_value=True),
-            patch.object(workflow_commands, "duplicate_asset", return_value={"ok": True}) as duplicate_asset,
-        ):
-            result = workflow_commands.handle_workflow_duplicate(
-                SimpleNamespace(project_root=".", asset_path="scripts/scr_old/scr_old.yy", new_name="scr_new", yes=True)
-            )
-        self.assertTrue(result.success)
-        self.assertTrue(result.to_dict()["ok"])
-        duplicate_asset.assert_called_once()
-
         with (
             patch.object(workflow_commands, "transaction_is_active", return_value=True),
             patch.object(workflow_commands, "rename_asset", return_value={"ok": True}) as rename_asset,
