@@ -41,7 +41,11 @@ async def _report(ctx: Any, tool_name: str, project_root: Path) -> None:
         elapsed = int(time.monotonic() - started)
         message = await asyncio.to_thread(long_call_message, tool_name, elapsed, project_root)
         try:
-            await asyncio.wait_for(ctx.report_progress(elapsed, None, message), timeout=SEND_TIMEOUT_SECONDS)
+            # Not asyncio.wait_for: on Python 3.11 it can swallow the cancellation that ends this
+            # reporter when the send finishes at the same moment, so the reporter carried on and
+            # the tool call waiting for it never returned.
+            async with asyncio.timeout(SEND_TIMEOUT_SECONDS):
+                await ctx.report_progress(elapsed, None, message)
         except Exception:  # noqa: BLE001 - reporting is best effort and must never fail the tool call
             return
         await asyncio.sleep(REPORT_INTERVAL_SECONDS)
