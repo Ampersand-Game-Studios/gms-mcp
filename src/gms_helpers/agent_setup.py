@@ -55,7 +55,7 @@ def probe_gms_command():
         return "unresponsive"
     except (FileNotFoundError, subprocess.SubprocessError, OSError):
         return "broken"
-    return "ok" if result.returncode == 0 and "GMS Tools" in result.stdout else "broken"
+    return "ok" if result.returncode == 0 and result.stdout.startswith("gms ") else "broken"
 
 
 def test_gms_command(status=None):
@@ -117,7 +117,7 @@ def setup_powershell_function():
             env={**os.environ, "PYTHONSAFEPATH": "1", "PYTHONPATH": str(script_dir.parent)},
         )
 
-        if test_direct.returncode == 0 and "GMS Tools" in test_direct.stdout:
+        if test_direct.returncode == 0 and test_direct.stdout.startswith("gms "):
             print("[OK] Direct script execution works")
             print(f'   Agents can use: {py_cmd} "{gms_script}" [commands]')
             return True

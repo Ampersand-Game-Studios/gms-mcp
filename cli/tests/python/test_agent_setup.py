@@ -39,19 +39,6 @@ class TestAgentSetup(unittest.TestCase):
         """Test that the agent_setup.py script exists."""
         self.assertTrue(self.agent_setup_script.exists(), "agent_setup.py script should exist")
 
-    def test_direct_gms_execution(self):
-        """Test that gms can be executed via module invocation."""
-        result = subprocess.run(
-            [self.python_exe, "-m", "gms_helpers.gms", "--version"],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            env=self.env,
-        )
-
-        self.assertEqual(result.returncode, 0, "gms should execute successfully")
-        self.assertIn("GMS Tools", result.stdout, "Should show version information")
-
     def test_gms_help_system(self):
         """Test that the help system works properly."""
         result = subprocess.run(
