@@ -14,34 +14,29 @@
   ]
  },
  "AI-02": {
-  "Prevention": [
-   "check-skipped"
-  ],
   "Blast radius": [
    "no-isolation"
-  ],
-  "Exposure": [
-   "unremarkable"
   ],
   "Patching": [
    "no-scanning"
   ],
   "Detection": [
-   "no-logging"
+   "no-audit-trail"
   ],
   "Response": [
-   "one-person"
+   "one-person",
+   "no-contact"
   ]
  },
  "AI-03": {
   "Prevention": [
    "missing-check"
   ],
-  "Exposure": [
-   "unremarkable"
+  "Patching": [
+   "no-scanning"
   ],
   "Detection": [
-   "no-logging"
+   "nobody-alerted"
   ],
   "Response": [
    "one-person"
@@ -65,16 +60,6 @@
   ]
  },
  "AI-05": {
-  "Prevention": [
-   "check-skipped",
-   "other:misleading-description"
-  ],
-  "Blast radius": [
-   "unremarkable"
-  ],
-  "Exposure": [
-   "unremarkable"
-  ],
   "Patching": [
    "no-scanning"
   ],
@@ -94,23 +79,11 @@
   ]
  },
  "AI-07": {
-  "Prevention": [
-   "check-skipped"
-  ],
-  "Blast radius": [
-   "no-isolation"
-  ],
-  "Exposure": [
-   "unremarkable"
-  ],
-  "Data care": [
-   "over-exposed"
-  ],
   "Patching": [
    "no-scanning"
   ],
   "Detection": [
-   "no-audit-trail"
+   "no-logging"
   ],
   "Response": [
    "one-person"
@@ -132,16 +105,16 @@
  },
  "API-01": {
   "Blast radius": [
-   "long-lived-key"
-  ],
-  "Data care": [
-   "over-exposed"
+   "broad-credential"
   ],
   "Patching": [
    "no-scanning"
   ],
   "Detection": [
    "no-logging"
+  ],
+  "Response": [
+   "one-person"
   ]
  },
  "API-02": {
@@ -332,9 +305,6 @@
   ]
  },
  "DESK-01": {
-  "Prevention": [
-   "missing-check"
-  ],
   "Patching": [
    "no-scanning"
   ],
@@ -346,20 +316,11 @@
   ]
  },
  "DESK-02": {
-  "Prevention": [
-   "weak-default"
-  ],
-  "Exposure": [
-   "unremarkable"
-  ],
-  "Data care": [
-   "data-in-logs"
-  ],
   "Patching": [
    "no-scanning"
   ],
   "Detection": [
-   "nobody-alerted"
+   "no-logging"
   ],
   "Response": [
    "one-person"
@@ -374,17 +335,8 @@
   ]
  },
  "DESK-04": {
-  "Prevention": [
-   "check-skipped"
-  ],
   "Blast radius": [
    "no-isolation"
-  ],
-  "Exposure": [
-   "unremarkable"
-  ],
-  "Data care": [
-   "over-exposed"
   ],
   "Patching": [
    "no-scanning"
@@ -397,14 +349,8 @@
   ]
  },
  "DESK-05": {
-  "Prevention": [
-   "check-skipped"
-  ],
   "Blast radius": [
    "no-isolation"
-  ],
-  "Exposure": [
-   "unremarkable"
   ],
   "Patching": [
    "no-scanning"
@@ -417,17 +363,8 @@
   ]
  },
  "DESK-06": {
-  "Prevention": [
-   "check-skipped"
-  ],
   "Blast radius": [
    "no-isolation"
-  ],
-  "Exposure": [
-   "unremarkable"
-  ],
-  "Data care": [
-   "over-exposed"
   ],
   "Patching": [
    "no-scanning"
@@ -457,15 +394,6 @@
   ]
  },
  "DESK-08": {
-  "Prevention": [
-   "check-skipped"
-  ],
-  "Exposure": [
-   "unremarkable"
-  ],
-  "Data care": [
-   "over-exposed"
-  ],
   "Patching": [
    "no-scanning"
   ],
@@ -535,14 +463,11 @@
   ]
  },
  "SHARE-05": {
-  "Prevention": [
-   "check-skipped"
-  ],
-  "Exposure": [
-   "unremarkable"
+  "Blast radius": [
+   "no-isolation"
   ],
   "Data care": [
-   "data-in-logs"
+   "weak-copy"
   ],
   "Patching": [
    "no-scanning"

@@ -40,3 +40,24 @@ The page is `docs/design/security-map.html`, built with `secmap view`.
 - Prior: none: this round sets the baseline
 - Brief average 3.19/5 across 43 controls (capped at 3 by 2 open high-severity gaps)
 - Open: 8 broken, 2 missing (2 high severity)
+
+### 2026-12-17 · commit 1981be6 · Rating 3.3/5
+
+- Prior: 3.0/5 on 2026-12-17
+- Brief average 3.34/5 across 43 controls
+- Open: 0 broken, 2 missing (0 high severity)
+- Against 8771653: 12 rows moved, 0 added, 0 removed
+  - AI-02: Prevention 2→4, Exposure 3→4, Data care 4→-, Detection 2→3. PR #193 (3980a3a, 6a7427e) drops the HTTP bearer token from child environments and makes dry-run mandatory for gm_game_command and gm_game_stop
+  - AI-03: Prevention 2→3, Blast radius -→4, Exposure 3→4, Patching -→3, Detection 2→3. PR #193 (3980a3a, 6a7427e) caps background runs at 8 active and 16 kept
+  - AI-05: Prevention 2→4, Blast radius 3→4, Exposure 3→4. PR #193 (3980a3a, 6a7427e) makes the forced safe-delete preview list every detached reference and deleted code file
+  - AI-07: Prevention 2→4, Blast radius 3→4, Exposure 3→4, Data care 3→-, Detection 3→2. PR #193 (3980a3a, 6a7427e) stops runs only by their own process group and puts background Igor in its own group
+  - API-01: Data care 3→4, Response 4→3. PR #193 (3980a3a, 6a7427e) removes the bearer token from the process environment at start
+  - DESK-01: Prevention 3→4, Data care 4→-. PR #193 (3980a3a, 6a7427e) bounds release metadata reads and limits manual fetches and redirects to the manual host
+  - DESK-02: Prevention 3→4, Exposure 3→4, Data care 3→4. PR #193 (3980a3a, 6a7427e) git-ignores .gms_mcp, refuses links there and redacts host paths in saved results
+  - DESK-04: Prevention 2→4, Blast radius 2→3, Exposure 3→4, Data care 3→4, Detection 2→3. PR #193 (3980a3a, 6a7427e) refuses links and .. in config paths, writes atomically and drops unsafe env overrides
+  - DESK-05: Prevention 2→4, Exposure 3→4, Detection 2→3. PR #193 (3980a3a, 6a7427e) refuses to write skills and plugins through links and resolves OpenClaw from trusted paths without running it in previews
+  - DESK-06: Prevention 2→4, Exposure 3→4, Data care 3→4, Detection 2→3. PR #193 (3980a3a, 6a7427e) skips discovery candidates that link outside the workspace
+  - DESK-08: Prevention 2→4, Exposure 3→4, Data care 3→4, Detection 2→3. PR #193 (3980a3a, 6a7427e) fixes the telemetry endpoint, honours the opt-out on enable and flush, and respects read-only in bootstrap
+  - SHARE-05: Prevention 3→4, Blast radius 4→3, Exposure 3→4, Data care 2→3, Detection 2→3. PR #193 (3980a3a, 6a7427e) redacts camelCase credential keys and host paths in saved results
+- The downward moves (AI-07 Detection, API-01 Response, SHARE-05 Blast radius) and the measures now left blank are the fresh scorer's reading of the same evidence, not effects of PR #193.
+- AI-06 awaits re-score: PR #193 also git-ignores the `.gms_mcp/` folder its snapshots live in.

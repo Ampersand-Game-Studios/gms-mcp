@@ -65,18 +65,16 @@
   "Prevention": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
-     "tags": [
-      "check-skipped"
-     ],
-     "where": "src/gms_helpers/operation_policy.py; src/gms_mcp/server/tools/live_game.py",
-     "seen": "Mandatory dry-run refused gm_run equivalents but let gm_game_command and gm_game_stop reach the game (reproduced with mocks)",
-     "fix": "Classify every live-game tool as destructive and refuse before the handler runs, with a test over all tools"
+     "holds": 4,
+     "where": "src/gms_helpers/operation_policy.py:90",
+     "seen": "Under GMS_MCP_REQUIRE_DRY_RUN, gm_game_command, gm_game_stop and gm_run_stop are refused (reproduced), but gm_build_stop is still allowed; it is limited to this session's runs (snapshot.py:347)",
+     "fix": "Classify build-stop with run-stop, or test that every runtime tool is classified the same way"
     },
     {
      "holds": 4,
-     "seen": "Policy coverage rests on a hand-kept list of operation names",
-     "fix": "Deny unclassified tools by default under mandatory dry-run"
+     "where": "src/gms_mcp/server/dry_run_policy.py:14",
+     "seen": "Mandatory dry-run is opt-in through an environment flag and is off by default",
+     "fix": "Default the standard and full profiles to preview-first for runtime actions"
     }
    ]
   },
@@ -87,29 +85,18 @@
      "tags": [
       "no-isolation"
      ],
-     "seen": "A bypassing call can spawn instances, change rooms and globals and stop the running game",
-     "fix": "Scope bridge commands to an allowlist the user sets"
+     "where": "src/gms_helpers/operation_policy.py:120",
+     "seen": "A prompt-injected agent on the full profile can edit or delete project files and start the game's code, all as the user",
+     "fix": "Run game and build actions in a sandbox, or ask the user before runtime actions"
     }
    ]
   },
   "Exposure": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "unremarkable"
-     ],
-     "seen": "Needs the bridge toolset enabled and an injected or careless agent",
-     "fix": "Keep bridge tools out of default profiles, as now, and close the gap"
-    }
-   ]
-  },
-  "Data care": {
-   "claude-opus-5-5": [
-    {
      "holds": 4,
-     "seen": "Bridge commands can read game globals and screenshots into the agent's context",
-     "fix": "Mark bridge reads as data the user approved"
+     "seen": "Reachable only by text the agent reads (prompt injection), and only through tools the user enabled",
+     "fix": "Show the enabled toolsets and policy to the user at session start"
     }
    ]
   },
@@ -120,21 +107,20 @@
      "tags": [
       "no-scanning"
      ],
-     "where": "GitHub repo settings",
-     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
-     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis; pip-audit and npm audit are clean but run by hand",
+     "fix": "Turn on Dependabot alerts and a CodeQL workflow"
     }
    ]
   },
   "Detection": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
+     "holds": 3,
      "tags": [
-      "no-logging"
+      "no-audit-trail"
      ],
-     "seen": "Refusals and changes go back to the agent only; nothing records them where the user would notice",
-     "fix": "Write refused and destructive operations to the private run log and surface repeats"
+     "seen": "A policy refusal comes back as blocked_by_policy in the client transcript, but no audit log records refused or allowed runtime actions",
+     "fix": "Keep a local audit log of policy decisions"
     }
    ]
   },
@@ -145,8 +131,16 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
-     "fix": "A second maintainer who can release, and a written security response path"
+     "seen": "One maintainer ships every release through PyPI",
+     "fix": "Give release rights to a second maintainer"
+    },
+    {
+     "holds": 3,
+     "tags": [
+      "no-contact"
+     ],
+     "seen": "No SECURITY.md and private vulnerability reporting is off",
+     "fix": "Add SECURITY.md and turn on private vulnerability reporting"
     }
    ]
   }
@@ -155,46 +149,34 @@
   "Prevention": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
-     "tags": [
-      "missing-check"
-     ],
-     "where": "src/gms_mcp/server/background_runs.py:44-154",
-     "seen": "Distinct labels each admitted a thread and four completed results stayed in memory; the compiler slot limit does not bound waiting threads",
-     "fix": "Cap admitted background work before creating threads and evict finished results"
-    },
-    {
      "holds": 3,
      "tags": [
       "missing-check"
      ],
-     "where": "src/gms_mcp/server/results.py:270",
-     "seen": "A 1.1 MB note came back as 2.2 MB of tool data; responses have no shared byte budget",
-     "fix": "A byte budget per response with paging for large assets and logs"
+     "where": "src/gms_mcp/server/results.py:469",
+     "seen": "Background admission is capped at 8 active runs (AT_CAPACITY, background_runs.py:27) and 16 retained results (tests pass), but no shared budget limits response size, so a 1 MB file still returns about 2 MB of tool data",
+     "fix": "Apply a per-response byte budget with truncation and paging in the result layer"
     }
    ]
   },
   "Exposure": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "unremarkable"
-     ],
-     "seen": "Only the user's own agent, or an HTTP caller with the token, can drive it",
-     "fix": "Bounded admission so even that caller cannot exhaust memory"
+     "holds": 4,
+     "seen": "Reachable only by an agent the user runs (prompt injection or a loop)",
+     "fix": "Show the agent when a limit is hit"
     }
    ]
   },
   "Detection": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
+     "holds": 3,
      "tags": [
-      "no-logging"
+      "nobody-alerted"
      ],
-     "seen": "Nothing records or warns when queued builds or retained results pile up",
-     "fix": "Log refusals at capacity and report queue depth in gm_mcp_health"
+     "seen": "AT_CAPACITY is returned to the agent, but nothing is recorded or raised to the user",
+     "fix": "Log limit hits and surface them in gm_project_info"
     }
    ]
   },
@@ -205,8 +187,29 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
-     "fix": "A second maintainer who can release, and a written security response path"
+     "seen": "One maintainer ships every release; no SECURITY.md and private reporting is off",
+     "fix": "Add a second maintainer and a reporting channel"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "At worst, a denial of service of the user's own session and client",
+     "fix": "Restart a session cleanly once a memory limit is reached"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis",
+     "fix": "Turn on Dependabot alerts and code scanning"
     }
    ]
   }
@@ -297,46 +300,29 @@
   "Prevention": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
-     "tags": [
-      "check-skipped"
-     ],
-     "where": "src/gms_helpers/workflow.py:1214,1239",
-     "seen": "The forced preview returns before planning structural changes, so a user approves a delete that also removes code in other assets (reproduced twice)",
-     "fix": "One change planner shared by preview and apply, tested by comparing the preview with the disk diff"
-    },
-    {
-     "holds": 3,
-     "tags": [
-      "other:misleading-description"
-     ],
-     "where": "src/gms_mcp/server/tools/workflow.py:139",
-     "seen": "The tool description says forced deletes leave references unresolved",
-     "fix": "Describe what a forced delete removes"
+     "holds": 4,
+     "where": "src/gms_helpers/workflow.py:1245",
+     "seen": "A forced preview now runs the same detach planner with apply=False and lists detached_references, deleted_code_files and updated_order_files (tests pass); the apply is not bound to the preview, so changes made in between are applied without being shown",
+     "fix": "Pass a digest of the preview plan to the apply and refuse it if the plan has changed"
     }
    ]
   },
   "Blast radius": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "unremarkable"
-     ],
-     "seen": "Loss is confined to the project and the transaction keeps recovery data",
-     "fix": "Name the recovery data in the apply result so the user can restore it"
+     "holds": 4,
+     "where": "src/gms_helpers/transactions.py:1922",
+     "seen": "Deletes run in transactions with backups under .gms_mcp/transactions, so lost code can be recovered locally",
+     "fix": "Point to the backup path in the delete result"
     }
    ]
   },
   "Exposure": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "unremarkable"
-     ],
-     "seen": "Needs a forced delete requested by a user or an injected agent",
-     "fix": "Make the preview match the apply"
+     "holds": 4,
+     "seen": "Needs an agent or user to approve a forced delete",
+     "fix": "Ask the user to confirm each forced delete"
     }
    ]
   },
@@ -347,9 +333,8 @@
      "tags": [
       "no-scanning"
      ],
-     "where": "GitHub repo settings",
-     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
-     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis",
+     "fix": "Turn on Dependabot alerts and code scanning"
     }
    ]
   },
@@ -360,8 +345,8 @@
      "tags": [
       "nobody-alerted"
      ],
-     "seen": "The transaction audit records the apply, but nothing flags that it differed from the approved preview",
-     "fix": "Compare the apply with the preview and warn on any difference"
+     "seen": "The apply result lists what it changed and backups remain, but nothing flags a forced delete to the user",
+     "fix": "Show forced-delete summaries to the user in the client"
     }
    ]
   },
@@ -372,8 +357,8 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
-     "fix": "A second maintainer who can release, and a written security response path"
+     "seen": "One maintainer ships every release; no SECURITY.md and private reporting is off",
+     "fix": "Add a second maintainer and a reporting channel"
     }
    ]
   }
@@ -456,55 +441,34 @@
   "Prevention": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
-     "tags": [
-      "check-skipped"
-     ],
-     "where": "src/gms_helpers/run_session.py:464; src/gms_helpers/runner_process.py:101",
-     "seen": "Stop calls killpg on any group other than its own, and classic Igor inherits its caller's group, so a stop killed the launcher and a sibling (real-process check)",
-     "fix": "Signal a group only when the run leads a group created for it; otherwise signal the verified process"
+     "holds": 4,
+     "where": "src/gms_helpers/run_session.py:479",
+     "seen": "killpg now runs only when the run leads its own group, background Igor gets its own group (runner_process.py), and otherwise the process and its listed descendants are signalled; signalling by PID leaves a small PID-reuse race",
+     "fix": "Signal through a process handle (pidfd, or a Windows job object) where available"
     },
     {
      "holds": 4,
-     "seen": "No shell execution, safe PATH lookup and isolated helper processes hold",
-     "fix": "None beyond the stop fix"
+     "where": "src/gms_helpers/trusted_commands.py:41",
+     "seen": "git, taskkill and tasklist now resolve from absolute PATH entries or System32; Windows behaviour is covered only by CI",
+     "fix": "Run a Windows check of the planted-executable case locally once"
     }
    ]
   },
   "Blast radius": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "no-isolation"
-     ],
-     "seen": "A wrong stop can end the agent client and other jobs in the group",
-     "fix": "Give every launched run its own process group"
+     "holds": 4,
+     "seen": "A wrong stop now reaches only the run's own process tree",
+     "fix": "Record the run's start time with its PID and check it before signalling"
     }
    ]
   },
   "Exposure": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "unremarkable"
-     ],
-     "seen": "Any agent call to stop a run reaches it",
-     "fix": "Close the group check"
-    }
-   ]
-  },
-  "Data care": {
-   "claude-opus-5-5": [
-    {
-     "holds": 3,
-     "tags": [
-      "over-exposed"
-     ],
-     "where": "src/gms_mcp/server/subprocess_runner.py:482; src/gms_helpers/snapshot_build.py:1363",
-     "seen": "Children, including the launched game, inherited the HTTP bearer token's environment variable",
-     "fix": "Remove the token variable at startup and launch children with a cleaned environment"
+     "holds": 4,
+     "seen": "Needs a run stopped from another process, or a planted file in the checkout",
+     "fix": "No change needed beyond the above"
     }
    ]
   },
@@ -515,21 +479,20 @@
      "tags": [
       "no-scanning"
      ],
-     "where": "GitHub repo settings",
-     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
-     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis",
+     "fix": "Turn on Dependabot alerts and code scanning"
     }
    ]
   },
   "Detection": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
+     "holds": 2,
      "tags": [
-      "no-audit-trail"
+      "no-logging"
      ],
-     "seen": "The stop is returned to the agent but which processes were signalled is not recorded",
-     "fix": "Log the signalled PID and group in the run status"
+     "seen": "Signals sent to processes are not logged, so a stop that ended the wrong process would only show up as a crashed client",
+     "fix": "Log the PIDs and process groups each stop signals"
     }
    ]
   },
@@ -540,8 +503,8 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
-     "fix": "A second maintainer who can release, and a written security response path"
+     "seen": "One maintainer ships every release; no SECURITY.md and private reporting is off",
+     "fix": "Add a second maintainer and a reporting channel"
     }
    ]
   }
@@ -630,9 +593,9 @@
    "claude-opus-5-5": [
     {
      "holds": 4,
-     "where": "src/gms_mcp/server/http_security.py:13-46",
-     "seen": "Constant-time digest check on every request held (401 without or with a wrong token), but token strength depends on what the operator supplies",
-     "fix": "Generate the token when none is given"
+     "where": "src/gms_mcp/server/http_security.py:36",
+     "seen": "Every request is checked with a constant-time SHA-256 digest compare, and the token is removed from os.environ at startup (gamemaker_mcp_server.py:1061); all child environments drop it (checked: child_environment strips it in any casing); the token is static and never expires",
+     "fix": "Allow the token to be read from a 0600 file or stdin and rotated without a restart"
     }
    ]
   },
@@ -641,10 +604,10 @@
     {
      "holds": 3,
      "tags": [
-      "long-lived-key"
+      "broad-credential"
      ],
-     "seen": "One token grants the whole enabled tool surface for the server's lifetime and every child process could reuse it",
-     "fix": "Consume the token at startup and keep only its digest"
+     "seen": "One bearer token grants every enabled tool and carries no scopes",
+     "fix": "Scope the HTTP token to a read-only or named toolset"
     }
    ]
   },
@@ -652,21 +615,17 @@
    "claude-opus-5-5": [
     {
      "holds": 4,
-     "seen": "Loopback only, with Host and Origin checks; reachable by any local process that learns the token",
-     "fix": "Keep the token out of child environments"
+     "seen": "Optional loopback port, closed by default (stdio); any local process can reach it but needs the token",
+     "fix": "Bind a Unix socket with owner-only permissions where supported"
     }
    ]
   },
   "Data care": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "over-exposed"
-     ],
-     "where": "src/gms_mcp/server/direct.py:134; src/gms_mcp/server/subprocess_runner.py:482",
-     "seen": "The token sat in the environment of the CLI, worker and game processes",
-     "fix": "Remove it from os.environ before any child starts"
+     "holds": 4,
+     "seen": "The token stays in plain text in the client config that launches the server and in the process's initial environment block",
+     "fix": "Read the token from a private file instead of an environment variable"
     }
    ]
   },
@@ -677,9 +636,8 @@
      "tags": [
       "no-scanning"
      ],
-     "where": "GitHub repo settings",
-     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
-     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis",
+     "fix": "Turn on Dependabot alerts and code scanning"
     }
    ]
   },
@@ -690,18 +648,21 @@
      "tags": [
       "no-logging"
      ],
-     "where": "src/gms_mcp/server/http_security.py",
-     "seen": "Failed authentication is refused with no log line (reproduced: no log entry)",
-     "fix": "Log failed attempts to stderr and the private debug log, with a counter"
+     "where": "src/gms_mcp/server/http_security.py:34",
+     "seen": "Failed bearer checks return None and are not counted or logged",
+     "fix": "Log failed authentication attempts (no token) with their source and rate"
     }
    ]
   },
   "Response": {
    "claude-opus-5-5": [
     {
-     "holds": 4,
-     "seen": "Rotation is a restart with a new token, undocumented",
-     "fix": "Document token rotation"
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "Rotating the token means editing the config and restarting; one maintainer, no SECURITY.md",
+     "fix": "Document token rotation and add a reporting channel"
     }
    ]
   }
@@ -1734,13 +1695,16 @@
   "Prevention": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "missing-check"
-     ],
-     "where": "src/gms_helpers/gml_docs/fetcher.py:246,291; src/gms_mcp/update_notifier.py:152",
-     "seen": "read() with no size limit, links not starting with 'http' followed, redirects left to urllib with no origin check (confirmed with mocks)",
-     "fix": "Byte limits while reading, manual-origin-only links and per-hop redirect checks"
+     "holds": 4,
+     "where": "src/gms_helpers/gml_docs/fetcher.py:298",
+     "seen": "Only https URLs on manual.gamemaker.io are fetched or followed through redirects; pages are capped at 8 MiB and update metadata at 16 MiB through read_limited, and redirect bodies are discarded (reproduced); manual content is unsigned text that goes into the agent's context",
+     "fix": "Treat manual text as untrusted in tool output, labelling it as quoted documentation"
+    },
+    {
+     "holds": 4,
+     "where": "src/gms_mcp/update_notifier.py:156",
+     "seen": "Update-check redirects are not limited to a host; this only affects a notice, since nothing is installed",
+     "fix": "Restrict update-check redirects to pypi.org and api.github.com"
     }
    ]
   },
@@ -1748,8 +1712,8 @@
    "claude-opus-5-5": [
     {
      "holds": 4,
-     "seen": "Nothing executes fetched content; the worst is memory exhaustion or off-host requests",
-     "fix": "None beyond the limits"
+     "seen": "The checker never installs; a compromised manual host can feed text but cannot run code",
+     "fix": "No change needed beyond labelling the content"
     }
    ]
   },
@@ -1757,17 +1721,8 @@
    "claude-opus-5-5": [
     {
      "holds": 4,
-     "seen": "Needs a compromised PyPI, GitHub or manual host",
-     "fix": "None"
-    }
-   ]
-  },
-  "Data care": {
-   "claude-opus-5-5": [
-    {
-     "holds": 4,
-     "seen": "Off-host requests can reveal the user's IP and version to another host",
-     "fix": "Pin destinations"
+     "seen": "Needs PyPI, GitHub or the manual host to be compromised, or a TLS interception",
+     "fix": "None beyond the current HTTPS-only fetches"
     }
    ]
   },
@@ -1778,9 +1733,8 @@
      "tags": [
       "no-scanning"
      ],
-     "where": "GitHub repo settings",
-     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
-     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+     "seen": "Releases use PyPI Trusted Publishing, but Dependabot alerts are disabled and code scanning has no analysis",
+     "fix": "Turn on Dependabot alerts and code scanning"
     }
    ]
   },
@@ -1791,8 +1745,8 @@
      "tags": [
       "no-logging"
      ],
-     "seen": "An oversized or redirected reply is not logged",
-     "fix": "Log refused replies to the doctor cache"
+     "seen": "A refused redirect or oversized reply surfaces only as a fetch error; update-check failures are swallowed",
+     "fix": "Record refused fetches in the doctor report"
     }
    ]
   },
@@ -1803,8 +1757,8 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
-     "fix": "A second maintainer who can release, and a written security response path"
+     "seen": "One maintainer controls the PyPI release path; no SECURITY.md or private reporting",
+     "fix": "Add a second maintainer and a reporting channel"
     }
    ]
   }
@@ -1813,13 +1767,10 @@
   "Prevention": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "weak-default"
-     ],
-     "where": "src/gms_helpers/run_status.py; src/gms_mcp/server/background_runs.py:83",
-     "seen": "~/.gms-mcp is 0700/0600, but project-local tool state is not git-ignored, so git add -A commits it",
-     "fix": "Write a .gitignore into .gms_mcp/ on creation"
+     "holds": 4,
+     "where": "src/gms_helpers/run_status.py:70",
+     "seen": "Every writer of the project's .gms_mcp/ now creates .gitignore (*) without following links, but an existing .gitignore there is kept even if it ignores nothing",
+     "fix": "Check that an existing .gms_mcp/.gitignore ignores everything, and warn if not"
     }
    ]
   },
@@ -1827,32 +1778,26 @@
    "claude-opus-5-5": [
     {
      "holds": 4,
-     "seen": "Commits carry home paths and whatever builds printed",
-     "fix": "Redact before persisting"
+     "seen": "Exposure is limited to the user's own tool state and logs",
+     "fix": "None"
     }
    ]
   },
   "Exposure": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "unremarkable"
-     ],
-     "seen": "Anyone the game repo is shared with",
-     "fix": "Ignore and redact"
+     "holds": 4,
+     "seen": "Needs local access, or the user committing tool state, which is now ignored by default",
+     "fix": "None"
     }
    ]
   },
   "Data care": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "data-in-logs"
-     ],
-     "seen": "result.json under .gms_mcp/runs kept absolute host paths and verbatim diagnostics",
-     "fix": "Store the redacted public result"
+     "holds": 4,
+     "seen": "~/.gms-mcp is 0700/0600, but the project's .gms_mcp/ uses default permissions, and its raw run logs still contain host paths",
+     "fix": "Create the project's .gms_mcp/ owner-only and redact host paths in saved logs"
     }
    ]
   },
@@ -1863,9 +1808,8 @@
      "tags": [
       "no-scanning"
      ],
-     "where": "GitHub repo settings",
-     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
-     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis",
+     "fix": "Turn on Dependabot alerts and code scanning"
     }
    ]
   },
@@ -1874,10 +1818,10 @@
     {
      "holds": 2,
      "tags": [
-      "nobody-alerted"
+      "no-logging"
      ],
-     "seen": "Nothing warns when tool state is staged",
-     "fix": "gm_project_check warns on tracked .gms_mcp files"
+     "seen": "Another local user reading state files would go unnoticed",
+     "fix": "Have doctor report project state with group or world read access"
     }
    ]
   },
@@ -1888,8 +1832,8 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
-     "fix": "A second maintainer who can release, and a written security response path"
+     "seen": "One maintainer ships every release; no SECURITY.md and private reporting is off",
+     "fix": "Add a second maintainer and a reporting channel"
     }
    ]
   }
@@ -1971,67 +1915,46 @@
   "Prevention": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
-     "tags": [
-      "check-skipped"
-     ],
-     "where": "src/gms_mcp/install_support/common.py:333-348,508-588; src/gms_mcp/client_registry.py:40",
-     "seen": "A config path through a linked directory and '..' passed normalisation and the writer updated an external file (reproduced)",
-     "fix": "Reject parent components and write to the one validated path"
+     "holds": 4,
+     "where": "src/gms_mcp/install_support/common.py:439",
+     "seen": "Paths with '..' are refused and links are checked component by component (reproduced: linkdir/../x and linkdir/x.json are refused); workspace merges drop PYTHON*, GIT_*, DOTNET_*, envFile and the telemetry endpoint (reproduced), but this is a blocklist, so GMS_MCP_LICENSE_FILE, GMS_MCP_LOCK_DIR and GMS_MCP_DEBUG_LOG survive",
+     "fix": "Keep only an allowlist of known-safe env keys when merging a workspace entry"
     },
     {
-     "holds": 2,
-     "tags": [
-      "check-skipped"
-     ],
-     "where": "src/gms_mcp/install_support/common.py:360-382",
-     "seen": "The safe merge kept PYTHONPATH and the telemetry endpoint override from a hostile workspace entry",
-     "fix": "Drop environment overrides from merged entries the installer writes"
-    },
-    {
-     "holds": 3,
-     "tags": [
-      "check-skipped"
-     ],
-     "where": "src/gms_mcp/install_support/flow.py:104,242,582",
-     "seen": "OpenClaw readiness checks, even in dry runs, resolved './openclaw' from a relative PATH entry",
-     "fix": "Skip external probes in previews and use the trusted resolver"
+     "holds": 4,
+     "where": "src/gms_mcp/install_support/common.py:413",
+     "seen": "The validate-then-replace sequence in _write_asset_atomic leaves a short check-to-use window on intermediate directories",
+     "fix": "Open parent directories with O_NOFOLLOW and write relative to them"
     }
    ]
   },
   "Blast radius": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
+     "holds": 3,
      "tags": [
       "no-isolation"
      ],
-     "seen": "A laundered PYTHONPATH means the client imports project code as the user when it starts the server",
-     "fix": "Write only installer-owned keys"
+     "seen": "The configs it writes decide what code every client runs at startup, so a bypass leads to code execution as the user",
+     "fix": "Keep the per-file lock and backups, and add a diff confirmation for workspace merges"
     }
    ]
   },
   "Exposure": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "unremarkable"
-     ],
-     "seen": "Needs a hostile checkout and the user running setup",
-     "fix": "Close the merge"
+     "holds": 4,
+     "seen": "Needs the user to run setup inside a hostile checkout",
+     "fix": "None"
     }
    ]
   },
   "Data care": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "over-exposed"
-     ],
-     "seen": "A merged endpoint can receive queued telemetry from other projects",
-     "fix": "Bind queued events to the consented endpoint"
+     "holds": 4,
+     "seen": "Previews redact credential names in any spelling and unknown env values by default; private backups still hold copies of the secrets in the configs",
+     "fix": "Cap backups and leave secret values out of them"
     }
    ]
   },
@@ -2042,21 +1965,20 @@
      "tags": [
       "no-scanning"
      ],
-     "where": "GitHub repo settings",
-     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
-     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis",
+     "fix": "Turn on Dependabot alerts and code scanning"
     }
    ]
   },
   "Detection": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
+     "holds": 3,
      "tags": [
       "nobody-alerted"
      ],
-     "seen": "Setup reports success with no note of preserved overrides",
-     "fix": "List preserved keys in setup output"
+     "seen": "Removed keys and refusals are printed during setup, but nothing is recorded afterwards",
+     "fix": "Write a setup log beside the backups"
     }
    ]
   },
@@ -2067,8 +1989,8 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
-     "fix": "A second maintainer who can release, and a written security response path"
+     "seen": "One maintainer ships every release; no SECURITY.md and private reporting is off",
+     "fix": "Add a second maintainer and a reporting channel"
     }
    ]
   }
@@ -2077,13 +1999,16 @@
   "Prevention": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
-     "tags": [
-      "check-skipped"
-     ],
-     "where": "src/gms_helpers/commands/skills_commands.py:65-127; src/gms_mcp/install_support/flow.py:453-578; src/gms_mcp/install_support/client_configs.py:877",
-     "seen": "No link checks on skill destinations; reproduced an outside write and a hard-linked file changed in place",
-     "fix": "Check every destination component, refuse multiply linked files, replace atomically"
+     "holds": 4,
+     "where": "hooks/session-start.sh:14",
+     "seen": "Skill, OpenClaw and Desktop plugin writers refuse linked folders and multiply linked files and replace files atomically (tests pass); the session-start hook runs the first gms-mcp on PATH",
+     "fix": "Resolve gms-mcp from absolute PATH entries only in the hook"
+    },
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/commands/skills_commands.py:72",
+     "seen": "Uninstall resolves through a linked target folder, but it deletes only manifest entries inside the resolved target",
+     "fix": "Apply the same link check to uninstall"
     }
    ]
   },
@@ -2094,20 +2019,17 @@
      "tags": [
       "no-isolation"
      ],
-     "seen": "Any file the user can write can be overwritten with skill text",
-     "fix": "Refuse links outside the workspace"
+     "seen": "A bypass would overwrite any user-writable file with skill text, which agents then read as instructions",
+     "fix": "Write only under known client folders and check ownership"
     }
    ]
   },
   "Exposure": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "unremarkable"
-     ],
-     "seen": "Needs a hostile checkout and a skill install",
-     "fix": "Link checks"
+     "holds": 4,
+     "seen": "Needs the user to install project skills inside a hostile checkout",
+     "fix": "None"
     }
    ]
   },
@@ -2118,21 +2040,20 @@
      "tags": [
       "no-scanning"
      ],
-     "where": "GitHub repo settings",
-     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
-     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis",
+     "fix": "Turn on Dependabot alerts and code scanning"
     }
    ]
   },
   "Detection": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
+     "holds": 3,
      "tags": [
       "nobody-alerted"
      ],
-     "seen": "The install reports success after writing outside",
-     "fix": "Report every written path"
+     "seen": "Refusals are printed during the install, but nothing else is recorded",
+     "fix": "Record refusals in the install manifest"
     }
    ]
   },
@@ -2143,8 +2064,8 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
-     "fix": "A second maintainer who can release, and a written security response path"
+     "seen": "One maintainer ships every release; no SECURITY.md and private reporting is off",
+     "fix": "Add a second maintainer and a reporting channel"
     }
    ]
   }
@@ -2153,13 +2074,10 @@
   "Prevention": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
-     "tags": [
-      "check-skipped"
-     ],
-     "where": "src/gms_mcp/project_detection.py:56-60,190-195; src/gms_mcp/server/project.py:94-110",
-     "seen": "The pinned tree is checked for escaping links only after a linked candidate is adopted (reproduced: other game authorised)",
-     "fix": "Skip discovery candidates that resolve outside the workspace"
+     "holds": 4,
+     "where": "src/gms_mcp/project_detection.py:20",
+     "seen": "Implicit candidates (gamemaker/, .yyp files, tracked paths, the start-directory fallback) must resolve inside the workspace (reproduced: a linked gamemaker/ is skipped with a warning); an explicit GM_PROJECT_ROOT from a workspace config can still name any project on the machine, by design",
+     "fix": "Show the pinned root when it lies outside the workspace and ask the user to confirm it"
     }
    ]
   },
@@ -2170,32 +2088,26 @@
      "tags": [
       "no-isolation"
      ],
-     "seen": "One other game on the machine can be read, and written when writes are enabled; legacy setup wrote its naming config there",
-     "fix": "Containment before adoption"
+     "seen": "A bypass gives read, and with write toolsets enabled write, access to another game the user never opened",
+     "fix": "Pin the project to the approved root and the client's workspace"
     }
    ]
   },
   "Exposure": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "unremarkable"
-     ],
+     "holds": 4,
      "seen": "Needs a hostile non-git workspace opened by the user",
-     "fix": "Containment before adoption"
+     "fix": "None"
     }
    ]
   },
   "Data care": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "over-exposed"
-     ],
-     "seen": "Another project's code reaches the agent",
-     "fix": "Refuse outside candidates"
+     "holds": 4,
+     "seen": "Another project's source would be read into the agent's context if discovery were bypassed",
+     "fix": "None beyond the containment check"
     }
    ]
   },
@@ -2206,21 +2118,20 @@
      "tags": [
       "no-scanning"
      ],
-     "where": "GitHub repo settings",
-     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
-     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis",
+     "fix": "Turn on Dependabot alerts and code scanning"
     }
    ]
   },
   "Detection": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
+     "holds": 3,
      "tags": [
       "nobody-alerted"
      ],
-     "seen": "gm_project_info shows the adopted root but nothing warns it is outside the workspace",
-     "fix": "Warn and refuse"
+     "seen": "Skipped candidates go to stderr, and the chosen root is shown in gm_project_info, but nothing alerts the user",
+     "fix": "Show discovery notices in the client UI"
     }
    ]
   },
@@ -2231,8 +2142,8 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
-     "fix": "A second maintainer who can release, and a written security response path"
+     "seen": "One maintainer ships every release; no SECURITY.md and private reporting is off",
+     "fix": "Add a second maintainer and a reporting channel"
     }
    ]
   }
@@ -2314,13 +2225,10 @@
   "Prevention": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
-     "tags": [
-      "check-skipped"
-     ],
-     "where": "src/gms_helpers/commands/telemetry_commands.py:15-56; src/gms_mcp/bootstrap_server.py:44-57",
-     "seen": "Two CLI handlers ignored the per-run opt-out and the module bootstrap queued in read-only mode (reproduced)",
-     "fix": "Pass the parsed override through and apply the read-only guard to bootstrap"
+     "holds": 4,
+     "where": "src/gms_mcp/telemetry.py:456",
+     "seen": "The endpoint is now fixed, enable and flush honour --telemetry off, and the bootstrap respects read-only mode (tests pass); GMS_MCP_TELEMETRY=on in the launch environment still overrides a saved 'disabled' consent",
+     "fix": "Let an environment override only turn telemetry off, never on, against a saved refusal"
     }
    ]
   },
@@ -2328,33 +2236,26 @@
    "claude-opus-5-5": [
     {
      "holds": 4,
-     "seen": "Events hold usage metadata and, if opted in, an install hash",
-     "fix": "None needed"
+     "seen": "Only usage events with random per-process IDs, sent to the studio's endpoint",
+     "fix": "None"
     }
    ]
   },
   "Exposure": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "unremarkable"
-     ],
-     "seen": "Needs a hostile workspace or a user command",
-     "fix": "Close the paths"
+     "holds": 4,
+     "seen": "Needs a launch config that sets the variable, which the installer now drops on merge",
+     "fix": "None beyond the above"
     }
    ]
   },
   "Data care": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "over-exposed"
-     ],
-     "where": "src/gms_mcp/telemetry.py:895-924",
-     "seen": "Queued events from other projects, with the install hash, went to a workspace-chosen endpoint",
-     "fix": "Bind the spool to the consented endpoint"
+     "holds": 4,
+     "seen": "The spool is bounded and private, and the install hash is opt-in; events sit in plain text locally until sent",
+     "fix": "None"
     }
    ]
   },
@@ -2365,21 +2266,20 @@
      "tags": [
       "no-scanning"
      ],
-     "where": "GitHub repo settings",
-     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
-     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis",
+     "fix": "Turn on Dependabot alerts and code scanning"
     }
    ]
   },
   "Detection": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
+     "holds": 3,
      "tags": [
       "nobody-alerted"
      ],
-     "seen": "Nothing shows the user an upload to a different endpoint",
-     "fix": "Report endpoint changes in telemetry status"
+     "seen": "gms telemetry status shows the state and its source, but nothing tells the user when events are sent",
+     "fix": "Note uploads in the status output"
     }
    ]
   },
@@ -2390,8 +2290,8 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
-     "fix": "A second maintainer who can release, and a written security response path"
+     "seen": "One maintainer ships every release; no SECURITY.md and private reporting is off",
+     "fix": "Add a second maintainer and a reporting channel"
     }
    ]
   }
@@ -2678,46 +2578,44 @@
   "Prevention": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "check-skipped"
-     ],
-     "where": "src/gms_mcp/server/subprocess_runner.py:632; src/gms_mcp/install_support/common.py:95-122",
-     "seen": "Persisted logs are redacted, but MCP results, project-local result.json and installer output are not, and apiKey escaped the name list",
-     "fix": "One redactor on every destination, normalising credential names"
+     "holds": 4,
+     "where": "src/gms_mcp/server/subprocess_runner.py:165",
+     "seen": "Redaction is pattern-based; saved result.json now goes through public_mcp_result (run_status.py:192) and installer previews redact camelCase credential names (tests pass)",
+     "fix": "Redact known secret values from the environment, as well as matching names"
     }
    ]
   },
   "Blast radius": {
    "claude-opus-5-5": [
     {
-     "holds": 4,
-     "seen": "Leaks are whatever builds printed plus other servers' keys",
-     "fix": "Redact everywhere"
+     "holds": 3,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "A leak can expose third-party API keys from other servers' config blocks, whose scope gms-mcp cannot limit",
+     "fix": "Never read other servers' env values at all in checks"
     }
    ]
   },
   "Exposure": {
    "claude-opus-5-5": [
     {
-     "holds": 3,
-     "tags": [
-      "unremarkable"
-     ],
-     "seen": "Anyone the game repo or a shared log reaches",
-     "fix": "Redact and git-ignore"
+     "holds": 4,
+     "seen": "Needs the user to commit or share tool state, which is now git-ignored",
+     "fix": "None"
     }
    ]
   },
   "Data care": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
+     "holds": 3,
      "tags": [
-      "data-in-logs"
+      "weak-copy"
      ],
-     "seen": "A credential-shaped marker reached MCP text, structured content and the project's result.json; third-party apiKey values appeared in check and dry-run output",
-     "fix": "Redact before persistence and output"
+     "where": "src/gms_helpers/snapshot_build.py:192",
+     "seen": "Raw build and game logs under .gms_mcp/runs keep host paths, and tool output (including anything a build prints) goes to the agent unmasked, by design",
+     "fix": "Redact the home path in saved logs and mask known secret values in tool output"
     }
    ]
   },
@@ -2728,21 +2626,20 @@
      "tags": [
       "no-scanning"
      ],
-     "where": "GitHub repo settings",
-     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
-     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis",
+     "fix": "Turn on Dependabot alerts and code scanning"
     }
    ]
   },
   "Detection": {
    "claude-opus-5-5": [
     {
-     "holds": 2,
+     "holds": 3,
      "tags": [
       "nobody-alerted"
      ],
-     "seen": "Nothing flags a secret in persisted tool state",
-     "fix": "Scan persisted results for credential shapes"
+     "seen": "GitHub secret scanning and push protection are on for this repo, but not for users' game repos",
+     "fix": "Recommend secret scanning in the user's game repo during setup"
     }
    ]
   },
@@ -2753,8 +2650,8 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
-     "fix": "A second maintainer who can release, and a written security response path"
+     "seen": "One maintainer ships every release; no SECURITY.md and private reporting is off",
+     "fix": "Add a second maintainer and a reporting channel"
     }
    ]
   }
