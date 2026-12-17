@@ -18,6 +18,14 @@ os.environ.setdefault("GM_PROJECT_ROOT", str(GAMEMAKER_DIR))
 os.environ.setdefault("GMS_MCP_POST_MUTATION_VERIFY", "off")
 
 
+@pytest.fixture(scope="session", autouse=True)
+def ensure_transaction_audit_hook():
+    """Install the process-wide transaction audit hook once per worker process."""
+    from gms_helpers.transactions import _ensure_transaction_audit_hook
+
+    _ensure_transaction_audit_hook()
+
+
 @pytest.fixture(autouse=True)
 def no_update_check_network(monkeypatch):
     """Keep tests and the servers they spawn from contacting PyPI or GitHub."""
@@ -35,6 +43,36 @@ def private_run_session_state(tmp_path_factory, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def private_test_home(tmp_path_factory, monkeypatch):
+    """Isolate HOME/USERPROFILE per test so parallel workers never race on user config files."""
+    home_dir = tmp_path_factory.mktemp("home")
+    home_str = str(home_dir)
+    monkeypatch.setenv("HOME", home_str)
+    monkeypatch.setenv("USERPROFILE", home_str)
+    drive, tail = os.path.splitdrive(home_str)
+    if drive:
+        monkeypatch.setenv("HOMEDRIVE", drive)
+        monkeypatch.setenv("HOMEPATH", tail)
+    else:
+        monkeypatch.delenv("HOMEDRIVE", raising=False)
+        monkeypatch.delenv("HOMEPATH", raising=False)
+    return home_dir
+
+
+@pytest.fixture(autouse=True)
+def restore_cwd():
+    """Ensure os.chdir calls never leak across tests sharing an xdist worker."""
+    original = Path.cwd()
+    try:
+        yield
+    finally:
+        try:
+            os.chdir(original)
+        except OSError:
+            os.chdir(REPO_ROOT)
+
+
+@pytest.fixture(autouse=True)
 def private_installer_state(tmp_path_factory, monkeypatch):
     """Keep installer config locks and backups out of the real ~/.gms-mcp."""
     from gms_mcp.install_support import common
@@ -42,3 +80,12 @@ def private_installer_state(tmp_path_factory, monkeypatch):
     state_root = tmp_path_factory.mktemp("installer-state")
     monkeypatch.setattr(common, "_installer_state_root", lambda: state_root)
     return state_root
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Stabilize parametrized test order across xdist workers regardless of PYTHONHASHSEED."""
+    base_order: dict[str, int] = {}
+    for item in items:
+        base = item.nodeid.split("[", 1)[0]
+        base_order.setdefault(base, len(base_order))
+    items.sort(key=lambda item: (base_order[item.nodeid.split("[", 1)[0]], item.nodeid))
