@@ -15,6 +15,7 @@ from html.parser import HTMLParser
 from typing import Any, Callable, Dict, List, Optional, Tuple
 from urllib.parse import urljoin, urlparse
 
+from ..http_limits import BodylessRedirects, read_limited
 from .cache import CachedDoc, DocCache, FunctionIndexEntry
 
 BASE_URL = "https://manual.gamemaker.io/monthly/en/"
@@ -300,7 +301,7 @@ def _is_manual_url(url: str) -> bool:
     return parsed.scheme == base.scheme and parsed.netloc.lower() == base.netloc
 
 
-class _ManualOnlyRedirects(urllib.request.HTTPRedirectHandler):
+class _ManualOnlyRedirects(BodylessRedirects):
     """Follow a redirect only to another https page of the manual."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
@@ -323,9 +324,10 @@ def _fetch_url(url: str, timeout: float = 30.0) -> str:
 
     try:
         with _opener.open(request, timeout=timeout) as response:
-            body = response.read(MAX_PAGE_BYTES + 1)
-            if len(body) > MAX_PAGE_BYTES:
-                raise RuntimeError(f"Refusing {url}: the page is larger than {MAX_PAGE_BYTES} bytes")
+            try:
+                body = read_limited(response, MAX_PAGE_BYTES)
+            except ValueError:
+                raise RuntimeError(f"Refusing {url}: the page is larger than {MAX_PAGE_BYTES} bytes") from None
             return body.decode("utf-8", errors="replace")
     except urllib.error.HTTPError as e:
         raise RuntimeError(f"HTTP error {e.code} fetching {url}: {e.reason}")

@@ -21,7 +21,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -33,6 +32,7 @@ from .project_config import global_setting, project_setting, project_live_reload
 from .path_safety import project_relative_path
 from .run_status import ensure_state_directory
 from .transactions import _assert_plain_infrastructure
+from .trusted_commands import which_without_cwd
 from .utils import _read_text_preserving_newlines, atomic_write_text
 
 
@@ -58,12 +58,14 @@ def _command(project_root: Path, action: str) -> list[str]:
             '["gms-fire", "start"]; shell command strings are not accepted.'
         )
     command = [part.replace("{project}", str(project_root)) for part in configured]
-    if shutil.which(command[0]) is None and not Path(command[0]).is_file():
+    # Run the tool found on PATH, never a file of that name in the project or current folder.
+    executable = which_without_cwd(command[0])
+    if executable is None:
         raise LiveReloadError(
             f"The live-reload tool '{command[0]}' is not installed or not on PATH. Install it, or correct "
             f"live_reload.{action} in ~/.gms-mcp/config.json."
         )
-    return command
+    return [executable, *command[1:]]
 
 
 def _read_status_file(project_root: Path) -> dict[str, Any] | None:

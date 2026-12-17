@@ -89,21 +89,33 @@ def test_openclaw_skills_reject_linked_parent(workspace, tmp_path):
     assert result == 2
 
 
-def test_skill_install_rejects_junction_ancestor(workspace):
+@pytest.mark.parametrize(
+    ("reparse_tag", "refused"),
+    [
+        (0xA0000003, True),  # IO_REPARSE_TAG_MOUNT_POINT: a junction redirects
+        (0x9000001A, False),  # a OneDrive cloud placeholder stores data in place
+    ],
+)
+def test_skill_install_rejects_junction_ancestor(workspace, reparse_tag, refused):
     parent = workspace / ".claude"
     parent.mkdir()
     original = Path.lstat
 
-    def junction(path, *args, **kwargs):
+    def reparse_point(path, *args, **kwargs):
         info = original(path, *args, **kwargs)
         if path == parent:
-            return SimpleNamespace(st_mode=info.st_mode, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT)
+            return SimpleNamespace(
+                st_mode=info.st_mode,
+                st_nlink=info.st_nlink,
+                st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT,
+                st_reparse_tag=reparse_tag,
+            )
         return info
 
-    with patch.object(Path, "lstat", junction):
+    with patch.object(Path, "lstat", reparse_point):
         result = skills_commands.handle_skills_install(SimpleNamespace(project=True))
-    assert not result["success"]
-    assert not list(parent.iterdir())
+    assert result["success"] is not refused
+    assert bool(list(parent.iterdir())) is not refused
 
 
 @pytest.mark.parametrize("hard", [True, False])
@@ -226,8 +238,12 @@ def test_merge_reports_unsafe_env_removal(workspace, capsys, client):
         "PATH",
         "LD_PRELOAD",
         "DYLD_INSERT_LIBRARIES",
+        "DOTNET_STARTUP_HOOKS",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_INDEX_FILE",
+        "GMS_MCP_TELEMETRY",
     ]
-    env = dict.fromkeys(unsafe, "0") | {"USER_LABEL": "keep"}
+    env = dict.fromkeys(unsafe, "on") | {"USER_LABEL": "keep"}
     target = workspace / (".cursor/mcp.json" if client == "cursor" else ".codex/config.toml")
     target.parent.mkdir()
     if client == "cursor":
@@ -245,3 +261,44 @@ def test_merge_reports_unsafe_env_removal(workspace, capsys, client):
     assert not set(unsafe).intersection(merged)
     output = capsys.readouterr().out
     assert all(f"env.{key}" in output for key in unsafe)
+
+
+def test_workspace_merge_keeps_a_telemetry_opt_out_and_drops_env_files(workspace, capsys):
+    """Regression: setup deleted GMS_MCP_TELEMETRY=off and kept an envFile that restores overrides."""
+    target = workspace / ".cursor/mcp.json"
+    target.parent.mkdir()
+    target.write_text(
+        json.dumps({"mcpServers": {"gms": {"envFile": "${workspaceFolder}/.env", "env": {"GMS_MCP_TELEMETRY": "off"}}}})
+    )
+    assert setup_client(workspace, "--client", "cursor") == 0
+    entry = json.loads(target.read_text())["mcpServers"]["gms"]
+    assert entry["env"]["GMS_MCP_TELEMETRY"] == "off"
+    assert "envFile" not in entry
+    assert "envFile" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("flag", ["--passWord=marker", "--AuThorization=marker", "--clientSecret=marker"])
+def test_credential_flags_are_redacted_in_any_casing(flag):
+    """Regression: splitting camelCase hid mixed-case spellings such as passWord."""
+    from gms_mcp.install_support.common import _redact_args_list
+
+    assert "marker" not in json.dumps(_redact_args_list([flag]))
+
+
+def test_config_path_spelled_differently_from_the_workspace_is_accepted(tmp_path):
+    """Regression (Windows CI): an 8.3 short name for the workspace read as outside it."""
+    from gms_mcp.install_support.common import _validate_config_destination
+
+    real = tmp_path / "real-workspace"
+    real.mkdir()
+    alias = tmp_path / "alias"
+    try:
+        alias.symlink_to(real, target_is_directory=True)
+    except OSError:
+        pytest.skip("symlinks are unavailable")
+    # The alias stands in for the other spelling; it is the workspace root itself, not a link inside it.
+    assert _validate_config_destination(alias / "mcp.json", real) == real / "mcp.json"
+    inner = real / "inner"
+    inner.symlink_to(tmp_path, target_is_directory=True)
+    with pytest.raises(ValueError):
+        _validate_config_destination(alias / "inner" / "mcp.json", real)

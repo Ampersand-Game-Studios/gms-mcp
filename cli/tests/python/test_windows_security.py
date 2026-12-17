@@ -139,7 +139,7 @@ def test_native_descriptor_buffer_handling_and_cleanup(monkeypatch, tmp_path, fa
 @pytest.mark.skipif(os.name != "nt", reason="Requires native Windows filesystem ACLs")
 def test_native_private_directory_and_untrusted_runtime_acl(tmp_path):
     from gms_helpers.runtime_manager import runtime_trust_issue
-    from gms_mcp.server.subprocess_runner import _windows_system_executable
+    from gms_helpers.trusted_commands import windows_system_executable
 
     private = private_directory(tmp_path / "private")
     assert security.windows_path_trust_issue(private, private=True) is None
@@ -148,7 +148,7 @@ def test_native_private_directory_and_untrusted_runtime_acl(tmp_path):
     igor.parent.mkdir(parents=True)
     igor.write_bytes(b"fixture")
     assert runtime_trust_issue(runtime, igor) is None
-    subprocess.run([_windows_system_executable("icacls.exe"), str(igor), "/grant", "*S-1-1-0:(W)"], check=True)
+    subprocess.run([windows_system_executable("icacls.exe"), str(igor), "/grant", "*S-1-1-0:(W)"], check=True)
     assert runtime_trust_issue(runtime, igor)
 
 

@@ -4,7 +4,6 @@ import asyncio
 import contextlib
 import datetime as _dt
 import os
-import ntpath
 import re
 import shlex
 import shutil
@@ -19,6 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from gms_helpers import run_status
+from gms_helpers.trusted_commands import windows_system_executable
 
 from ..telemetry import SUPPRESS_CLI_TELEMETRY_ENV_VAR
 from .child_environment import child_environment
@@ -162,13 +162,6 @@ def _safe_lookup_path() -> str:
     )
 
 
-def _windows_system_executable(name: str) -> str:
-    root = os.environ.get("SystemRoot", "C:/Windows")
-    if not ntpath.isabs(root):
-        raise OSError("SystemRoot must be absolute")
-    return ntpath.join(root, "System32", name)
-
-
 def _redact_log_text(value: str) -> str:
     value = re.sub(r"(?i)\bbearer\s+[^\s,;]+", "Bearer [REDACTED]", value)
     return re.sub(
@@ -185,7 +178,7 @@ def _resolve_gms_candidates_windows() -> List[str]:
     """
     try:
         completed = subprocess.run(
-            [_windows_system_executable("where.exe"), "$PATH:gms"],
+            [windows_system_executable("where.exe"), "$PATH:gms"],
             capture_output=True,
             text=True,
             env=child_environment({"PATH": _safe_lookup_path()}),
@@ -386,7 +379,7 @@ def _terminate_process_tree(proc: subprocess.Popen) -> bool:
     try:
         if os.name == "nt":
             completed = subprocess.run(
-                [_windows_system_executable("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"],
+                [windows_system_executable("taskkill.exe"), "/PID", str(proc.pid), "/T", "/F"],
                 capture_output=True,
                 text=True,
             )

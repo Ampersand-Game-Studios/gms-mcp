@@ -461,8 +461,14 @@ def _remove_resource_order_entries(
     project_root: Path,
     yyp_data: Dict[str, Any],
     asset_path: str,
-) -> None:
-    """Remove one resource from structured order metadata."""
+    *,
+    apply: bool = True,
+) -> List[str]:
+    """Remove one resource from structured order metadata.
+
+    Returns the ``.resource_order`` files (relative, POSIX) that list it, which are rewritten
+    and renumbered. With ``apply=False`` nothing is changed, so a preview can list them.
+    """
 
     def keep(entry: Any) -> bool:
         if isinstance(entry, str):
@@ -475,11 +481,11 @@ def _remove_resource_order_entries(
         return False
 
     yyp_order = yyp_data.get("resourceOrder")
-    if isinstance(yyp_order, list):
+    if apply and isinstance(yyp_order, list):
         yyp_order[:] = [entry for entry in yyp_order if keep(entry)]
         _renumber_order_entries(yyp_order)
 
-    if asset_path.startswith("rooms/"):
+    if apply and asset_path.startswith("rooms/"):
         room_order = yyp_data.get("RoomOrderNodes")
         if isinstance(room_order, list):
             room_order[:] = [
@@ -492,6 +498,7 @@ def _remove_resource_order_entries(
                 )
             ]
 
+    changed: List[str] = []
     for order_path in sorted(project_root.rglob("*.resource_order")):
         order_data = load_json_loose(order_path)
         if not isinstance(order_data, dict):
@@ -502,9 +509,12 @@ def _remove_resource_order_entries(
         updated = [entry for entry in entries if keep(entry)]
         if updated == entries:
             continue
-        entries[:] = updated
-        _renumber_order_entries(entries)
-        save_pretty_json_gm(order_path, order_data)
+        changed.append(order_path.relative_to(project_root).as_posix())
+        if apply:
+            entries[:] = updated
+            _renumber_order_entries(entries)
+            save_pretty_json_gm(order_path, order_data)
+    return changed
 
 
 # ---------------------------------------------------------------------------
@@ -838,6 +848,7 @@ def delete_asset(
                 "dependency_count": len(dependencies),
                 "detached_references": detached,
                 "deleted_code_files": deleted_code_files,
+                "updated_order_files": _remove_resource_order_entries(project_root, yyp_data, asset_path, apply=False),
                 "deleted": False,
                 "dry_run": True,
                 "force": force,
@@ -857,7 +868,7 @@ def delete_asset(
     else:
         transactional_unlink(folder_path)
     yyp_data["resources"] = [entry for entry in resources if entry is not resource_entries[0]]
-    _remove_resource_order_entries(project_root, yyp_data, asset_path)
+    updated_order_files = _remove_resource_order_entries(project_root, yyp_data, asset_path)
     save_pretty_json_gm(yyp_path, yyp_data)
 
     remaining_entries = [
@@ -894,11 +905,16 @@ def delete_asset(
             "dependency_count": len(dependencies),
             "detached_references": detached,
             "deleted_code_files": deleted_code_files,
+            "updated_order_files": updated_order_files,
             "deleted": True,
             "dry_run": False,
             "force": force,
         },
     )
+
+
+def _planned_order_file_updates(project_root: Path, asset_path: str) -> List[str]:
+    return _remove_resource_order_entries(project_root, {}, asset_path, apply=False)
 
 
 def _forced_delete_warning(detached: List[str], deleted_code_files: List[str]) -> str:
@@ -1263,6 +1279,9 @@ def safe_delete_asset(
         if detached or deleted_code_files:
             preview["detached_references"] = detached
             preview["deleted_code_files"] = deleted_code_files
+        if not blocked:
+            # Every delete also rewrites the order metadata that lists the asset.
+            preview["updated_order_files"] = _planned_order_file_updates(project_root, str(asset_path))
         if detach_error is not None:
             preview["error"] = detach_error
         return preview
@@ -1286,7 +1305,7 @@ def safe_delete_asset(
         "deleted": bool(delete_result.success),
         **{
             key: list(delete_result.data[key])
-            for key in ("detached_references", "deleted_code_files")
+            for key in ("detached_references", "deleted_code_files", "updated_order_files")
             if (delete_result.data or {}).get(key)
         },
         "warnings": warnings,

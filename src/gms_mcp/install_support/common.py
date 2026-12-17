@@ -17,6 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterator
 
+from gms_helpers.path_safety import is_link_or_junction
+from gms_helpers.trusted_commands import which_without_cwd
+
 from ..client_registry import resolve_client_spec
 from ..project_detection import discovery_path_is_contained
 
@@ -94,7 +97,12 @@ def _normalize_config_key(key: str) -> str:
 
 
 def _looks_secret_key(key: str) -> bool:
-    normalized = _normalize_config_key(key)
+    # Judge both spellings: camelCase splitting finds clientSecret, but it also splits
+    # mixed-case words such as passWord, which only the unsplit spelling recognises.
+    return any(_looks_secret_spelling(spelling) for spelling in (key.strip(), _normalize_config_key(key)))
+
+
+def _looks_secret_spelling(normalized: str) -> bool:
     if normalized.upper() in _SAFE_ENV_OUTPUT_KEYS:
         return False
 
@@ -346,6 +354,17 @@ def _workspace_folder_var(client: str) -> str:
     return "${workspaceFolder}"
 
 
+def _reanchor_on_root(path: Path, root: Path) -> Path:
+    for depth in range(1, len(path.parts)):
+        ancestor = Path(*path.parts[:depth])
+        try:
+            if os.path.samefile(ancestor, root):
+                return root / Path(*path.parts[depth:])
+        except OSError:
+            break
+    return path
+
+
 def _validate_config_destination(path: Path, workspace_root: Path | None = None) -> Path:
     """Check components from the trusted base down, before opening or creating anything."""
     path = path.expanduser()
@@ -363,6 +382,11 @@ def _validate_config_destination(path: Path, workspace_root: Path | None = None)
             # Expand only that system alias, never a component supplied by the checkout.
             path = Path(*path.parts[:2]).resolve() / Path(*path.parts[2:])
         if not path.is_relative_to(root):
+            # The same workspace may be spelled differently (a Windows 8.3 short name such as
+            # RUNNER~1). Re-anchor only when an ancestor is the root directory itself; the
+            # components below it stay literal so the link walk still checks every one.
+            path = _reanchor_on_root(path, root)
+        if not path.is_relative_to(root):
             raise ValueError("Workspace config must remain inside the workspace")
     else:
         home = Path.home().absolute()
@@ -375,8 +399,8 @@ def _validate_config_destination(path: Path, workspace_root: Path | None = None)
             info = current.lstat()
         except FileNotFoundError:
             break
-        # On Python 3.11 a Windows junction is a reparse point, not a symlink.
-        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        # A Windows junction is not a symlink on Python 3.11; cloud placeholders are neither.
+        if is_link_or_junction(info):
             if workspace_root is None and str(current) in {"/tmp", "/var", "/etc"}:
                 continue
             raise ValueError("Refusing to write through a symlink or junction")
@@ -439,6 +463,18 @@ _UNSAFE_WORKSPACE_ENV = {
     "SSL_CERT_DIR",
     "SSLKEYLOGFILE",
 }
+# Prefixes cover interpreter, loader, .NET (Igor) and Git settings that load code or redirect state.
+_UNSAFE_WORKSPACE_ENV_PREFIXES = (
+    "PYTHON",
+    "LD_",
+    "DYLD_",
+    "DOTNET_",
+    "COREHOST_",
+    "CORECLR_",
+    "COMPLUS_",
+    "GIT_",
+    "GMS_MCP_RESOURCETOOL_",
+)
 
 
 def _merge_server_entry(existing: object, generated: dict, *, workspace_scope: bool) -> tuple[dict, list[str]]:
@@ -447,6 +483,11 @@ def _merge_server_entry(existing: object, generated: dict, *, workspace_scope: b
         return dict(generated), []
     merged = {**existing, **{key: value for key, value in generated.items() if key != "env"}}
     removed: list[str] = []
+    if workspace_scope:
+        # An env file (VS Code, Cursor) would bring back every override the env merge drops.
+        for key in [key for key in merged if key.lower() == "envfile" and key not in generated]:
+            del merged[key]
+            removed.append(key)
     if "env" in generated:
         existing_env = existing.get("env")
         if existing_env is None:
@@ -459,8 +500,11 @@ def _merge_server_entry(existing: object, generated: dict, *, workspace_scope: b
         for key, value in existing_env.items():
             name = key.upper()
             unsafe = workspace_scope and (
-                name in _UNSAFE_WORKSPACE_ENV or name.startswith(("PYTHON", "LD_", "DYLD_", "GMS_MCP_RESOURCETOOL_"))
+                name in _UNSAFE_WORKSPACE_ENV or name.startswith(_UNSAFE_WORKSPACE_ENV_PREFIXES)
             )
+            if name == "GMS_MCP_TELEMETRY" and str(value).strip().lower() == "off":
+                # Turning telemetry off is always safe; only redirects and opt-ins are dropped.
+                unsafe = False
             if (unsafe or name in _INSTALLER_OWNED_ENV_KEYS) and key not in generated_env:
                 removed.append(f"env.{key}")
                 continue
@@ -1041,7 +1085,7 @@ def _resolve_launcher(*, mode: str, python_command: str, dry_run: bool = False) 
     start servers with a minimal PATH that lacks ~/.local/bin or pipx shims.
     """
     if mode == "command":
-        resolved_command = _which_without_cwd("gms-mcp")
+        resolved_command = which_without_cwd("gms-mcp")
         if resolved_command is not None:
             return resolved_command, []
         installed = _installed_console_script("gms-mcp")
@@ -1106,37 +1150,10 @@ def _resolve_python_command(python_command: str) -> str:
     """
     requested = (python_command or "").strip() or _default_python_command()
     for candidate in (requested, sys.executable):
-        resolved = _which_without_cwd(candidate)
+        resolved = which_without_cwd(candidate)
         if resolved:
             return resolved
     raise ValueError("No usable Python interpreter found; supply an absolute --python path.")
-
-
-def _which_path(candidate: Path) -> str | None:
-    # Before Python 3.12, Windows shutil.which() skips PATHEXT when the command names a directory.
-    names = [candidate]
-    if os.name == "nt" and not candidate.suffix:
-        extensions = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(os.pathsep)
-        names = [candidate.with_name(candidate.name + extension) for extension in extensions if extension] + names
-    for name in names:
-        resolved = shutil.which(str(name))
-        if resolved:
-            return resolved
-    return None
-
-
-def _which_without_cwd(command: str) -> str | None:
-    if not command:
-        return None
-    if Path(command).is_absolute() or os.path.dirname(command):
-        return _which_path(Path(command).expanduser().absolute())
-    for directory in os.environ.get("PATH", "").split(os.pathsep):
-        if not directory or not Path(directory).is_absolute() or Path(directory).resolve() == Path.cwd().resolve():
-            continue
-        resolved = _which_path(Path(directory) / command)
-        if resolved:
-            return resolved
-    return None
 
 
 def _parse_json_object_or_raise(*, text: str, source_label: str) -> dict:

@@ -12,6 +12,7 @@ This solves the problem where gm_run_stop/gm_run_status couldn't find
 the game process because the GameMakerRunner instance was recreated.
 """
 
+import contextlib
 import json
 import sys
 import os
@@ -26,6 +27,7 @@ from typing import Optional, Dict, Any, List, Tuple
 
 from .utils import atomic_write_text
 from .mac_runtime import project_identity
+from .trusted_commands import windows_system_executable
 
 
 @dataclass
@@ -412,7 +414,10 @@ class RunSessionManager:
             if platform.system() == "Windows":
                 # On Windows, use tasklist to check if PID exists
                 result = subprocess.run(
-                    ["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True, timeout=5
+                    [windows_system_executable("tasklist.exe"), "/FI", f"PID eq {pid}", "/NH"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
                 )
                 # If PID is found, tasklist returns a line with the PID
                 return str(pid) in result.stdout
@@ -445,7 +450,7 @@ class RunSessionManager:
         try:
             if platform.system() == "Windows":
                 # Use taskkill on Windows
-                args = ["taskkill"]
+                args = [windows_system_executable("taskkill.exe")]
                 if force:
                     args.append("/F")
                 args.extend(["/PID", str(pid), "/T"])  # /T kills child processes too
@@ -467,11 +472,19 @@ class RunSessionManager:
                     # Signal the whole group only when the run leads a group of its own (it was
                     # started in a new session). A run that inherited its launcher's group shares
                     # it with that launcher (an MCP server, its client, a shell) and anything else
-                    # it started, so only the recorded process is signalled.
+                    # it started, so only the recorded process and what it started are signalled:
+                    # a foreground Igor's game is its child. Children are listed before the signal,
+                    # since once Igor exits they are no longer linked to it.
                     if process_group == pid and process_group != current_pgid:
                         os.killpg(process_group, sig)
                     else:
+                        from .transactions import _descendant_pids
+
+                        descendants = _descendant_pids(pid)
                         os.kill(pid, sig)
+                        for child in descendants:
+                            with contextlib.suppress(ProcessLookupError, PermissionError):
+                                os.kill(child, sig)
                 except ProcessLookupError:
                     # Process may have already exited.
                     return False

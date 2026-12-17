@@ -393,11 +393,37 @@ class TestRunSessionManagerProcessChecks(unittest.TestCase):
         session = RunSession(
             run_id="r", pid=12345, exe_path="/g", project_root="/p", started_at="", process_started="t", process_exe="e"
         )
-        with patch.object(self.manager, "owns_process", return_value=True):
+        with (
+            patch.object(self.manager, "owns_process", return_value=True),
+            patch("gms_helpers.transactions._descendant_pids", return_value=set()),
+        ):
             self.assertTrue(self.manager.kill_process(session))
 
         mock_killpg.assert_not_called()
         mock_kill.assert_called_once_with(12345, signal.SIGTERM)
+
+    @patch("gms_helpers.run_session.os.kill")
+    @patch("gms_helpers.run_session.os.killpg", create=True)
+    @patch("gms_helpers.run_session.os.getpgrp", return_value=900, create=True)
+    @patch("gms_helpers.run_session.os.getpgid", return_value=1000, create=True)
+    @patch("gms_helpers.run_session.platform.system", return_value="Linux")
+    def test_stopping_a_foreground_igor_also_stops_the_game_it_started(
+        self, mock_system, mock_getpgid, mock_getpgrp, mock_killpg, mock_kill
+    ):
+        """Regression: signalling only Igor left its game running after the stop reported success."""
+        session = RunSession(
+            run_id="r", pid=12345, exe_path="/g", project_root="/p", started_at="", process_started="t", process_exe="e"
+        )
+        with (
+            patch.object(self.manager, "owns_process", return_value=True),
+            patch("gms_helpers.transactions._descendant_pids", return_value={12346, 12347}),
+        ):
+            self.assertTrue(self.manager.kill_process(session))
+
+        mock_killpg.assert_not_called()
+        signalled = [call.args for call in mock_kill.call_args_list]
+        self.assertEqual(signalled[0], (12345, signal.SIGTERM))
+        self.assertEqual(sorted(signalled[1:]), [(12346, signal.SIGTERM), (12347, signal.SIGTERM)])
 
     @unittest.skipIf(os.name == "nt", "process groups are POSIX")
     def test_stop_from_another_group_spares_the_launcher_and_its_other_children(self):

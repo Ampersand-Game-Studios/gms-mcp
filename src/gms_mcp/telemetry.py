@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 from .ci_detection import is_ci_environment
+from .server.child_environment import child_environment
 from .update_notifier import get_current_version
 
 SCHEMA_VERSION = 1
@@ -949,7 +950,8 @@ def maybe_start_background_flush(*, force: bool = False, cli_override: str | Non
     if not force and (now - _LAST_BACKGROUND_FLUSH_AT) < BACKGROUND_FLUSH_COOLDOWN_SECONDS:
         return False
 
-    env = os.environ.copy()
+    # The flush may start before the HTTP entry point has removed its bearer token.
+    env = child_environment()
     env.setdefault("PYTHONUNBUFFERED", "1")
     env["PYTHONSAFEPATH"] = "1"
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])

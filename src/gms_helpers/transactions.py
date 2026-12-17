@@ -24,6 +24,7 @@ from typing import Any, Callable, Dict, Iterable, Iterator, List, TextIO, Tuple,
 from .exceptions import GMSError, ValidationError
 from .gamemaker_machine_lock import GameMakerMachineLock, _lock_path
 from .run_status import ensure_state_directory
+from .trusted_commands import windows_system_executable
 from .utils import load_json_loose
 
 
@@ -1262,7 +1263,7 @@ def _terminate_verification_child(process: subprocess.Popen) -> Dict[str, Any]:
     if os.name == "nt":
         try:
             completed = subprocess.run(
-                ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                [windows_system_executable("taskkill.exe"), "/PID", str(process.pid), "/T", "/F"],
                 capture_output=True,
                 text=True,
                 timeout=10,

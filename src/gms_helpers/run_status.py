@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .agent_locks import _retry_while_shared
+from .path_safety import is_link_or_junction
 
 STATUS_FILE = "status.json"
 RESULT_FILE = "result.json"
@@ -62,7 +63,7 @@ def _ensure_plain_directory(path: Path, *, parents: bool = False) -> None:
         with contextlib.suppress(FileExistsError):
             path.mkdir(parents=parents)
         info = path.lstat()
-    if not stat.S_ISDIR(info.st_mode) or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+    if not stat.S_ISDIR(info.st_mode) or is_link_or_junction(info):
         raise OSError("Project state must be a plain directory.")
 
 
@@ -140,6 +141,11 @@ class RunTracker:
             "pid": os.getpid(),
             "started_at": self.started_at,
         }
+
+    @property
+    def recorded(self) -> bool:
+        """Whether this run's own record is on disk, so it can be looked up there once forgotten."""
+        return self._owns_directory
 
     def stage(self, name: str, **details: Any) -> None:
         """Record what the run is doing now. Details replace those of the previous stage."""

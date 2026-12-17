@@ -25,7 +25,7 @@ from .common import (
     _update_config_text,
     _validate_common_entry,
     _validate_config_destination,
-    _which_without_cwd,
+    which_without_cwd,
     _write_asset_atomic,
     _write_json,
     _write_json_atomic_with_backup,
@@ -1048,7 +1048,7 @@ _OPENCLAW_TIMEOUT_SECONDS = 60
 
 
 def _openclaw_cli() -> str:
-    executable = _which_without_cwd("openclaw")
+    executable = which_without_cwd("openclaw")
     if not executable:
         raise RuntimeError(
             "The OpenClaw CLI (`openclaw`) was not found on PATH. Install OpenClaw, "

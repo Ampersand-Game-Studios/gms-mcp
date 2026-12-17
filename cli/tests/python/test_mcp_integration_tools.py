@@ -728,6 +728,19 @@ class TestMCPIntegrationTools(unittest.TestCase):
             set_creation_code("r_play", instance, "score = 10;")
         code_file = f"rooms/r_play/InstanceCreationCode_{instance}.gml"
         self.assertTrue((self.project_root / code_file).is_file())
+        order_file = "TestProject.resource_order"
+        (self.project_root / order_file).write_text(
+            json.dumps(
+                {
+                    "FolderOrderSettings": [],
+                    "ResourceOrderSettings": [
+                        {"name": "o_user", "order": 1, "path": "objects/o_user/o_user.yy"},
+                        {"name": "r_play", "order": 2, "path": "rooms/r_play/r_play.yy"},
+                    ],
+                }
+            ),
+            encoding="utf-8",
+        )
 
         def snapshot() -> dict[str, bytes]:
             return {
@@ -749,6 +762,7 @@ class TestMCPIntegrationTools(unittest.TestCase):
         self.assertEqual(preview.get("deleted_code_files"), [code_file])
         self.assertEqual(len(preview.get("detached_references", [])), 1, msg=preview)
         self.assertIn("rooms/r_play/r_play.yy", preview["detached_references"][0])
+        self.assertEqual(preview.get("updated_order_files"), [order_file])
 
         applied = self._call_tool("gm_safe_delete", {**arguments, "dry_run": False})
         self.assertTrue(applied.get("deleted"), msg=applied)
@@ -757,7 +771,8 @@ class TestMCPIntegrationTools(unittest.TestCase):
         modified = sorted(path for path in set(before) & set(after) if before[path] != after[path])
         # Outside the asset's own folder, the apply deleted and rewrote only what the preview listed.
         self.assertEqual([path for path in removed if not path.startswith("objects/o_user/")], [code_file])
-        self.assertEqual(modified, ["TestProject.yyp", "rooms/r_play/r_play.yy"])
+        self.assertEqual(modified, [order_file, "TestProject.yyp", "rooms/r_play/r_play.yy"])
+        self.assertEqual(applied.get("updated_order_files"), preview["updated_order_files"])
         self.assertEqual(applied.get("deleted_code_files"), preview["deleted_code_files"])
         self.assertEqual(applied.get("detached_references"), preview["detached_references"])
 

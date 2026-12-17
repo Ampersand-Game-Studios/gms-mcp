@@ -8,7 +8,13 @@ from pathlib import Path
 
 def safe_git_command(repo: Path, *args: str) -> list[str]:
     """Disable repository-configured process hooks for local Git operations."""
-    return ["git", "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", str(repo), *args]
+    # Found on PATH, never in the current folder: a checkout could plant its own git there.
+    from gms_helpers.trusted_commands import which_without_cwd  # gms_helpers imports this module
+
+    git = which_without_cwd("git")
+    if git is None:
+        raise FileNotFoundError("git was not found on PATH")
+    return [git, "-c", "core.fsmonitor=false", "-c", f"core.hooksPath={os.devnull}", "-C", str(repo), *args]
 
 
 def discovery_path_is_contained(path: Path, workspace: Path) -> bool:

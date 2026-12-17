@@ -70,6 +70,10 @@ def _stopped(label: str, stage: Any = None) -> Dict[str, Any]:
     return result
 
 
+def _recorded(run: ActiveRun) -> bool:
+    return run.tracker is not None and run.tracker.recorded
+
+
 def _execute(run: ActiveRun, work: Callable[[], Dict[str, Any]]) -> None:
     """Publish completion and release capacity even if tracking the run itself fails."""
     try:
@@ -80,8 +84,14 @@ def _execute(run: ActiveRun, work: Callable[[], Dict[str, Any]]) -> None:
             key = _key(run.directory)
             _RUNS[key] = _RUNS.pop(key)
             completed = [key for key, other in _RUNS.items() if other is run or other.done.is_set()]
-            for old in completed[:-MAX_COMPLETED_RUNS]:
-                del _RUNS[old]
+            excess = len(completed) - MAX_COMPLETED_RUNS
+            if excess > 0:
+                # Forget runs whose own record is on disk first. One that ended before it held
+                # its label left none, so its label would read as an earlier run's result.
+                on_disk = [key for key in completed if _recorded(_RUNS[key])]
+                in_memory_only = [key for key in completed if key not in on_disk]
+                for old in (on_disk + in_memory_only)[:excess]:
+                    del _RUNS[old]
             run.done.set()
 
 

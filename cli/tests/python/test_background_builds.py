@@ -1283,3 +1283,25 @@ def test_completed_run_retention_falls_back_to_disk(tmp_path: Path, monkeypatch)
     assert len(background_runs._RUNS) == 2
     assert background_runs.find(first) is None
     assert background_runs.status(first)["details"] == "saved"
+
+
+def test_retention_keeps_a_failure_that_left_no_record_of_its_own(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(background_runs, "MAX_COMPLETED_RUNS", 2, raising=False)
+
+    def succeeds():
+        run_status.report_stage("compiling")
+        return {"ok": True, "status": "COMPILED"}
+
+    def refused_before_any_stage():
+        return {"ok": False, "error": "a session is already running"}
+
+    reused = _run_dir(tmp_path, "reused")
+    assert background_runs._start(reused, "reused", "gm_compile", succeeds).done.wait(5)
+    # The label's earlier success stays on disk; this failure never claims the directory.
+    assert background_runs._start(reused, "reused", "gm_game_start", refused_before_any_stage).done.wait(5)
+    for label in ("second", "third"):
+        assert background_runs._start(_run_dir(tmp_path, label), label, "gm_compile", succeeds).done.wait(5)
+
+    assert len(background_runs._RUNS) == 2
+    kept = background_runs.find(reused)
+    assert kept is not None and kept.result == {"ok": False, "error": "a session is already running"}

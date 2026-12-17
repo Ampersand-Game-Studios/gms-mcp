@@ -1379,7 +1379,7 @@ class TestChecksWithoutInstalledLauncher(unittest.TestCase):
     def _run(self, argv: list[str]) -> tuple[int, str]:
         buffer = io.StringIO()
         with (
-            patch("gms_mcp.install_support.common._which_without_cwd", return_value=None),
+            patch("gms_mcp.install_support.common.which_without_cwd", return_value=None),
             patch("gms_mcp.install_support.common._installed_console_script", return_value=None),
             redirect_stdout(buffer),
         ):
