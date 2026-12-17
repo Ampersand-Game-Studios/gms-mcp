@@ -16,7 +16,8 @@ from gms_mcp.install_support.client_configs import _make_codex_mcp_config
 
 AUDIT = PROJECT_ROOT / "scripts" / "audit_codex_workspace_mcp.sh"
 
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash")
+# A POSIX shell tool; on Windows `bash` is usually the WSL launcher, not a shell that can run it.
+pytestmark = pytest.mark.skipif(sys.platform == "win32" or shutil.which("bash") is None, reason="needs a POSIX bash")
 
 
 def _repo_with_project(tmp_path: Path) -> tuple[Path, Path]:

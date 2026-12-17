@@ -193,8 +193,12 @@ class TestResourceToolValidation(unittest.TestCase):
         self.assertEqual(darwin_cmd, ["/usr/bin/sandbox-exec", "-f", str(profile_path), *inner_cmd])
         profile_text = profile_path.read_text(encoding="utf-8")
         self.assertIn("(deny network*)", profile_text)
-        self.assertIn(f'(deny file-read* (subpath "{self.project}"))', profile_text)
-        self.assertIn(f'(deny file-write* (require-not (subpath "{temp_root}")))', profile_text)
+
+        def quoted(path: Path) -> str:  # the profile escapes backslashes, as in Windows-style paths
+            return str(path).replace("\\", "\\\\").replace('"', '\\"')
+
+        self.assertIn(f'(deny file-read* (subpath "{quoted(self.project)}"))', profile_text)
+        self.assertIn(f'(deny file-write* (require-not (subpath "{quoted(temp_root)}")))', profile_text)
 
         with (
             patch("gms_mcp.resourcetool_validation.platform.system", return_value="Linux"),
