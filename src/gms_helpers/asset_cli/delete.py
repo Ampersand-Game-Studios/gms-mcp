@@ -114,7 +114,7 @@ def delete_asset(args):
 
         files_to_delete = []
         if disk_path.is_dir():
-            files_to_delete = [disk_path, *(item for item in disk_path.rglob("*") if item.is_file())]
+            files_to_delete = [disk_path, *sorted(item for item in disk_path.rglob("*") if item.is_file())]
 
         if args.dry_run:
             would_change = [
