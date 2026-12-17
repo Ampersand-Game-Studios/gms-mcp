@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 from .ci_detection import is_ci_environment
+from .server.child_environment import child_environment
 from .update_notifier import get_current_version
 
 SCHEMA_VERSION = 1
@@ -474,12 +475,12 @@ def resolve_state(cli_override: str | None = None) -> TelemetryState:
         source = "config"
         enabled = False
 
-    endpoint = os.environ.get("GMS_MCP_TELEMETRY_ENDPOINT", "").strip() or DEFAULT_ENDPOINT
+    # One spool serves every workspace. A launch environment cannot change its destination.
     return TelemetryState(
         enabled=enabled,
         decision_made=config.consent in _STATE_VALUES,
         source=source,
-        endpoint=endpoint,
+        endpoint=DEFAULT_ENDPOINT,
         interactive=interactive,
         ci=ci,
         test_env=test_env,
@@ -648,20 +649,9 @@ def emit_consent_changed(action: str, *, cli_override: str | None = None) -> Non
     if action != "enable":
         return
     # A per-run "off" (CLI flag or GMS_MCP_TELEMETRY) still wins over the saved consent.
-    if not resolve_state(cli_override).enabled:
+    state = resolve_state(cli_override)
+    if not state.enabled:
         return
-    config = load_config()
-    state = TelemetryState(
-        enabled=action == "enable",
-        decision_made=True,
-        source="config",
-        endpoint=os.environ.get("GMS_MCP_TELEMETRY_ENDPOINT", "").strip() or DEFAULT_ENDPOINT,
-        interactive=_interactive_stdin(),
-        ci=_ci_enabled(),
-        test_env=_test_env_enabled(),
-        include_install_hash=bool(config.include_install_hash and config.install_hash),
-        install_hash=config.install_hash if config.include_install_hash else None,
-    )
     queue_event(
         state=state,
         surface="cli",
@@ -889,8 +879,8 @@ def _delete_spool_paths(paths: list[Path]) -> None:
         _fsync_directory(paths[0].parent)
 
 
-def flush_spool(*, force: bool = False) -> FlushResult:
-    state = resolve_state()
+def flush_spool(*, force: bool = False, cli_override: str | None = None) -> FlushResult:
+    state = resolve_state(cli_override)
     if state.ci or state.test_env:
         return FlushResult(False, 0, 0, count_spool_events(), "Telemetry is disabled in CI/test environments.")
     if not state.enabled:
@@ -960,7 +950,8 @@ def maybe_start_background_flush(*, force: bool = False, cli_override: str | Non
     if not force and (now - _LAST_BACKGROUND_FLUSH_AT) < BACKGROUND_FLUSH_COOLDOWN_SECONDS:
         return False
 
-    env = os.environ.copy()
+    # The flush may start before the HTTP entry point has removed its bearer token.
+    env = child_environment()
     env.setdefault("PYTHONUNBUFFERED", "1")
     env["PYTHONSAFEPATH"] = "1"
     env["PYTHONPATH"] = str(Path(__file__).resolve().parents[1])

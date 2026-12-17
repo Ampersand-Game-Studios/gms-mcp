@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable
 
+from gms_helpers.run_status import ensure_state_directory
 from gms_helpers.transactions import compile_verify_project
 from gms_helpers.utils import atomic_write_text, load_json_loose
 
@@ -180,7 +181,7 @@ def _load_state(project_root: Path) -> Dict[str, Any]:
 
 def _write_state(project_root: Path, state: Dict[str, Any]) -> None:
     path = _state_path(project_root)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_state_directory(path.parent)
     atomic_write_text(path, json.dumps(state, indent=2, sort_keys=True) + "\n")
 
 

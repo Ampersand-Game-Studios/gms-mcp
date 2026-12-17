@@ -13,6 +13,8 @@ from __future__ import annotations
 import os
 import sys
 
+from gms_helpers.operation_policy import read_only_mode_enabled
+
 from .server.debug import _dbg
 from .server.results import expose_host_diagnostics_from_environment
 from .telemetry import maybe_start_background_flush, queue_event, resolve_state
@@ -41,9 +43,8 @@ def main() -> int:
     try:
         from .gamemaker_mcp_server import main as server_main
 
-        state = resolve_state()
-        if queue_event(
-            state=state,
+        if not read_only_mode_enabled() and queue_event(
+            state=resolve_state(),
             surface="mcp",
             event_type="mcp.server_start",
             action="bootstrap.start",

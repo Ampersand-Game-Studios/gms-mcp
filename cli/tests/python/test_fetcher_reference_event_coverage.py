@@ -46,6 +46,9 @@ from gms_helpers.maintenance.audit.reference_collector import (
 from gms_helpers.maintenance.path_utils import normalize_path
 
 
+MANUAL_PAGE = "https://manual.gamemaker.io/monthly/en/GameMaker_Language/GML_Reference/test.htm"
+
+
 class TestFetcherCoverage(unittest.TestCase):
     def test_simple_html_text_extractor_ignores_script_and_style(self):
         parser = SimpleHTMLTextExtractor()
@@ -119,13 +122,13 @@ class TestFetcherCoverage(unittest.TestCase):
         response.__exit__.return_value = False
 
         with patch("gms_helpers.gml_docs.fetcher._rate_limit"):
-            with patch("gms_helpers.gml_docs.fetcher.urllib.request.urlopen", return_value=response):
-                html = _fetch_url("https://example.com/test")
+            with patch("gms_helpers.gml_docs.fetcher._opener.open", return_value=response):
+                html = _fetch_url(MANUAL_PAGE)
         self.assertEqual(html, "<html>ok</html>")
 
         with patch("gms_helpers.gml_docs.fetcher._rate_limit"):
             with patch(
-                "gms_helpers.gml_docs.fetcher.urllib.request.urlopen",
+                "gms_helpers.gml_docs.fetcher._opener.open",
                 side_effect=__import__("urllib.error").error.HTTPError(
                     "https://example.com/test",
                     404,
@@ -135,26 +138,66 @@ class TestFetcherCoverage(unittest.TestCase):
                 ),
             ):
                 with self.assertRaises(RuntimeError) as ctx:
-                    _fetch_url("https://example.com/test")
+                    _fetch_url(MANUAL_PAGE)
         self.assertIn("HTTP error 404", str(ctx.exception))
 
         with patch("gms_helpers.gml_docs.fetcher._rate_limit"):
             with patch(
-                "gms_helpers.gml_docs.fetcher.urllib.request.urlopen",
+                "gms_helpers.gml_docs.fetcher._opener.open",
                 side_effect=__import__("urllib.error").error.URLError("offline"),
             ):
                 with self.assertRaises(RuntimeError) as ctx:
-                    _fetch_url("https://example.com/test")
+                    _fetch_url(MANUAL_PAGE)
         self.assertIn("Network error", str(ctx.exception))
 
         with patch("gms_helpers.gml_docs.fetcher._rate_limit"):
             with patch(
-                "gms_helpers.gml_docs.fetcher.urllib.request.urlopen",
+                "gms_helpers.gml_docs.fetcher._opener.open",
                 side_effect=TimeoutError,
             ):
                 with self.assertRaises(RuntimeError) as ctx:
-                    _fetch_url("https://example.com/test")
+                    _fetch_url(MANUAL_PAGE)
         self.assertIn("Timeout fetching", str(ctx.exception))
+
+    def test_fetch_url_reads_only_the_manual(self):
+        """Regression: a foreign or oversized reply was fetched and buffered in full."""
+        import urllib.error
+
+        import gms_helpers.gml_docs.fetcher as fetcher_mod
+
+        with patch("gms_helpers.gml_docs.fetcher._opener.open") as opener:
+            for url in ("https://example.com/test.htm", "http://manual.gamemaker.io/monthly/en/x.htm"):
+                with self.assertRaises(RuntimeError):
+                    _fetch_url(url)
+        opener.assert_not_called()
+
+        response = MagicMock()
+        response.read.return_value = b"x" * (fetcher_mod.MAX_PAGE_BYTES + 1)
+        response.__enter__.return_value = response
+        response.__exit__.return_value = False
+        with patch("gms_helpers.gml_docs.fetcher._rate_limit"):
+            with patch("gms_helpers.gml_docs.fetcher._opener.open", return_value=response):
+                with self.assertRaises(RuntimeError) as ctx:
+                    _fetch_url(MANUAL_PAGE)
+        self.assertIn("larger than", str(ctx.exception))
+        response.read.assert_called_once_with(fetcher_mod.MAX_PAGE_BYTES + 1)
+
+        handler = fetcher_mod._ManualOnlyRedirects()
+        request = __import__("urllib.request").request.Request(MANUAL_PAGE)
+        with self.assertRaises(urllib.error.URLError):
+            handler.redirect_request(request, None, 302, "Found", {}, "https://example.com/elsewhere.htm")
+        self.assertIsNotNone(
+            handler.redirect_request(request, None, 302, "Found", {}, fetcher_mod.BASE_URL + "moved.htm")
+        )
+
+    def test_index_parser_ignores_links_off_the_manual(self):
+        from gms_helpers.gml_docs.fetcher import BASE_URL, IndexParser
+
+        parser = IndexParser(BASE_URL + "GameMaker_Language/GML_Reference/GML_Reference.htm")
+        parser.feed(
+            '<a href="Drawing/draw_sprite.htm">draw_sprite</a><a href="//example.com/evil/steal.htm">steal_thing</a>'
+        )
+        self.assertEqual(set(parser.functions), {"draw_sprite"})
 
     def test_fetch_function_index_uses_cache_when_available(self):
         entry = FunctionIndexEntry(

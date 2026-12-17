@@ -3,6 +3,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.request
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -28,7 +29,7 @@ class TestUpdateNotifier(unittest.TestCase):
 
         with (
             patch.object(update_notifier, "REQUEST_TIMEOUT_SECONDS", 0.05),
-            patch("gms_mcp.update_notifier.urllib.request.urlopen", side_effect=stalled_urlopen),
+            patch.object(update_notifier._opener, "open", side_effect=stalled_urlopen),
         ):
             started = time.monotonic()
             self.assertIsNone(update_notifier.get_latest_version_pypi())
@@ -47,9 +48,55 @@ class TestUpdateNotifier(unittest.TestCase):
             response.__enter__.return_value.read.return_value = bodies[request.full_url]
             return response
 
-        with patch("gms_mcp.update_notifier.urllib.request.urlopen", side_effect=fake_urlopen):
+        with patch.object(update_notifier._opener, "open", side_effect=fake_urlopen):
             self.assertEqual(update_notifier.get_latest_version_pypi(), "2.0.0")
             self.assertEqual(update_notifier.get_latest_version_github(), "2.1.0")
+
+    def test_oversized_release_metadata_is_refused_not_buffered(self):
+        """Regression: the whole reply was read into memory whatever its size."""
+        response = MagicMock()
+        # Valid release JSON, so only the size limit can refuse it.
+        padding = b"x" * update_notifier.MAX_RESPONSE_BYTES
+        response.__enter__.return_value.read.return_value = b'{"info": {"version": "9.9.9"}, "pad": "' + padding + b'"}'
+        response.__enter__.return_value.length = None
+        with patch.object(update_notifier._opener, "open", return_value=response):
+            self.assertIsNone(update_notifier.get_latest_version_pypi())
+        response.__enter__.return_value.read.assert_called_once_with(update_notifier.MAX_RESPONSE_BYTES + 1)
+
+    def test_truncated_release_metadata_is_refused(self):
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = b'{"info": {"version": "9.9.9"}}'
+        response.__enter__.return_value.length = 40  # bytes the server promised and never sent
+        with patch.object(update_notifier._opener, "open", return_value=response):
+            self.assertIsNone(update_notifier.get_latest_version_pypi())
+
+    def test_redirect_bodies_are_never_read(self):
+        from gms_helpers.http_limits import BodylessRedirects
+
+        class EndlessRedirectBody:
+            """Like an HTTPResponse: reads nothing once closed, otherwise a huge body."""
+
+            closed = False
+            bytes_read = 0
+
+            def read(self, *_args):
+                if self.closed:
+                    return b""
+                self.bytes_read += 1 << 30
+                return b"x"
+
+            def close(self):
+                self.closed = True
+
+        redirect = EndlessRedirectBody()
+        handler = BodylessRedirects()
+        handler.parent = MagicMock()
+        request = urllib.request.Request("https://pypi.org/pypi/gms-mcp/json")
+        request.timeout = 5  # type: ignore[attr-defined]
+        handler.http_error_302(request, redirect, 302, "Found", {"location": "https://pypi.org/elsewhere"})
+        self.assertTrue(redirect.closed)
+        self.assertEqual(redirect.bytes_read, 0)
+        handler.parent.open.assert_called_once()
 
     def test_update_available_pypi(self):
         with (

@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+from gms_helpers.trusted_commands import windows_system_executable
+
 
 class TestSubprocessRunnerRegressions(unittest.TestCase):
     def test_command_logging_redacts_secret_flags(self):
@@ -65,7 +67,7 @@ class TestSubprocessRunnerRegressions(unittest.TestCase):
             self.assertTrue(subprocess_runner._terminate_process_tree(process))
 
         taskkill.assert_called_once_with(
-            [subprocess_runner._windows_system_executable("taskkill.exe"), "/PID", "321", "/T", "/F"],
+            [windows_system_executable("taskkill.exe"), "/PID", "321", "/T", "/F"],
             capture_output=True,
             text=True,
         )

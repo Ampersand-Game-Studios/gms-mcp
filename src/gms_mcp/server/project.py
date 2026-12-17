@@ -11,6 +11,7 @@ from ..project_detection import (
     _list_yyp_files as _shared_list_yyp_files,
     _search_upwards_for_gamemaker_yyp as _shared_search_upwards_for_gamemaker_yyp,
     _search_upwards_for_yyp as _shared_search_upwards_for_yyp,
+    discovery_path_is_contained,
     find_yyp_name,
     resolve_project_directory,
 )
@@ -59,7 +60,11 @@ def configured_project_root() -> tuple[Path, str | None]:
         if unexpanded
         else "GM_PROJECT_ROOT names a folder that does not exist"
     )
-    if inside_workspace is not None and inside_workspace.is_dir():
+    if (
+        inside_workspace is not None
+        and inside_workspace.is_dir()
+        and discovery_path_is_contained(inside_workspace, _SERVER_START_DIRECTORY)
+    ):
         return inside_workspace, (
             f"{reason}; using `{Path(remainder).as_posix()}` inside the folder the server was started in. "
             f"{_NOTICE_NO_ACTION}"
