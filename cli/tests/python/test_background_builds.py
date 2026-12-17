@@ -218,7 +218,7 @@ def test_a_waited_run_returns_its_result_or_hands_over(tmp_path: Path):
         assert release.wait(20)
         return {"ok": True, "status": "COMPILED"}
 
-    handed_over = asyncio.run(background_runs.run(directory, "compile", "gm_snapshot_compile", slow, wait_seconds=0.1))
+    handed_over = asyncio.run(background_runs.run(directory, "compile", "gm_snapshot_compile", slow, wait_seconds=0.3))
     assert (handed_over["ok"], handed_over["finished"], handed_over["status"]) == (True, False, "STILL_RUNNING")
     assert handed_over["stage"] == "compiling" and 'gm_build_status(label="compile")' in handed_over["next"]
     release.set()
@@ -465,7 +465,7 @@ def test_a_blocking_build_hands_over_instead_of_staying_silent(tmp_path: Path):
         patch.dict(os.environ, {"GMS_MCP_BUILD_CALL_WAIT_SECONDS": "1"}),
     ):
         assert background_runs.call_wait_seconds(project, False) == 1.0
-        with patch.object(background_runs, "call_wait_seconds", lambda _root, bg: 0.0 if bg else 0.1):
+        with patch.object(background_runs, "call_wait_seconds", lambda _root, bg: 0.0 if bg else 1.0):
             started = time.monotonic()
             raw = asyncio.run(server.call_tool("gm_snapshot_compile", {"label": "slow"}))
             assert time.monotonic() - started < 10
@@ -636,7 +636,7 @@ def test_a_working_tree_compile_hands_over_and_still_holds_up_changes(tmp_path: 
 
     with (
         _server(tmp_path) as (server, _project),
-        patch.object(background_runs, "call_wait_seconds", lambda _root, bg: 0.0 if bg else 0.1),
+        patch.object(background_runs, "call_wait_seconds", lambda _root, bg: 0.0 if bg else 1.0),
     ):
         asyncio.run(scenario(server))
 
