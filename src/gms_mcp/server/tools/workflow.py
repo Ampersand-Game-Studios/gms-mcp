@@ -65,7 +65,8 @@ def _public_safe_delete(result: Dict[str, Any], *, dry_run: bool) -> Dict[str, A
     if result.get("blocked"):
         advice = (
             "Remove what refers to it first (a room placement: gm_room_instance_remove; code: edit it), "
-            "or pass force=true, which deletes the asset and leaves those references pointing at nothing."
+            "or pass force=true, which also removes its room placements and collision events (with their code) "
+            "and leaves GML code that names it unresolved; preview force=true first to see each change."
         )
         # `next` says what the blocked-deletion warning said.
         public["warnings"] = [w for w in public.get("warnings", []) if not str(w).startswith("Deletion blocked")]
@@ -136,8 +137,10 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         asset whose data or code names this one, and `room_instances` each room's placements of an
         object. `dry_run=false` deletes it and its registration when nothing refers to it, and is
         refused while something does. Remove those references first (a room placement with
-        gm_room_instance_remove), or pass `force=true` to delete anyway: that rewrites nothing, so
-        the remaining references are left pointing at an asset that no longer exists.
+        gm_room_instance_remove), or pass `force=true` to delete anyway: that removes its room
+        placements and collision events with their code files and clears optional sprite and parent
+        fields (a forced preview lists them in `detached_references` and `deleted_code_files`); GML
+        code that names it is not rewritten.
         """
         _ = ctx
         repo_root = _resolve_repo_root(project_root)

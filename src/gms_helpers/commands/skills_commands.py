@@ -1,9 +1,10 @@
 """Skills command implementations for installing agent skills."""
 
 import json
-import shutil
 from pathlib import Path
 from typing import Dict, Any, List, Optional
+
+from gms_mcp.install_support.common import _validate_config_destination, _write_asset_atomic
 
 from ..bundle_assets import bundled_skills_dir
 
@@ -63,9 +64,9 @@ def _read_install_manifest(target_dir: Path) -> Optional[List[str]]:
     return files
 
 
-def _write_install_manifest(target_dir: Path, files: List[str]) -> None:
+def _write_install_manifest(target_dir: Path, files: List[str], *, base: Path) -> None:
     payload = {"installer": "gms-mcp skills install", "files": sorted(set(files))}
-    (target_dir / INSTALL_MANIFEST_NAME).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _write_asset_atomic(target_dir / INSTALL_MANIFEST_NAME, (json.dumps(payload, indent=2) + "\n").encode(), base=base)
 
 
 def _manifest_file_path(target_dir: Path, relative: str) -> Optional[Path]:
@@ -94,38 +95,38 @@ def handle_skills_install(args) -> Dict[str, Any]:
         print(f"[ERROR] Skills source directory not found: {source_dir}")
         return {"success": False, "error": "Skills source not found"}
 
-    if _overlaps(target_dir, source_dir):
-        message = f"Install target {target_dir} overlaps the bundled skills source {source_dir}"
-        print(f"[ERROR] {message}")
-        return {"success": False, "error": message}
-
-    # Create target directory structure
-    target_dir.mkdir(parents=True, exist_ok=True)
-
+    base = Path.cwd() if project else Path.home()
     copied = []
     skipped = []
+    try:
+        _validate_config_destination(target_dir / INSTALL_MANIFEST_NAME, base)
+        if _overlaps(target_dir, source_dir):
+            raise ValueError(f"Install target {target_dir} overlaps the bundled skills source {source_dir}")
+        previous = _read_install_manifest(target_dir) or []
+        # Validate the entire set before replacing even the first file.
+        files = []
+        for source_file in source_dir.rglob("*"):
+            if source_file.is_symlink():
+                raise ValueError("Refusing to copy bundled skill symlink")
+            if source_file.is_file():
+                relative = source_file.relative_to(source_dir)
+                target_file = _validate_config_destination(target_dir / relative, base)
+                files.append((source_file, target_file, relative.as_posix()))
 
-    # Copy all files from source to target
-    for source_file in source_dir.rglob("*"):
-        if source_file.is_file():
-            relative_path = source_file.relative_to(source_dir)
-            target_file = target_dir / relative_path
-
-            # Create parent directories if needed
-            target_file.parent.mkdir(parents=True, exist_ok=True)
-
+        for source_file, target_file, name in files:
             if target_file.exists() and not force:
-                skipped.append(relative_path.as_posix())
+                skipped.append(name)
             else:
-                shutil.copy2(source_file, target_file)
-                copied.append(relative_path.as_posix())
+                _write_asset_atomic(target_file, source_file.read_bytes(), base=base, mode=source_file.stat().st_mode)
+                copied.append(name)
 
-    # Record what this installer owns. Skipped files stay owned only if an earlier
-    # install recorded them; a pre-existing user file never becomes removable.
-    previous = _read_install_manifest(target_dir) or []
-    owned = copied + [path for path in skipped if path in previous]
-    if owned:
-        _write_install_manifest(target_dir, owned + [path for path in previous if path not in owned])
+        # Skipped user files must not become removable on uninstall.
+        owned = copied + [path for path in skipped if path in previous]
+        if owned:
+            _write_install_manifest(target_dir, owned + previous, base=base)
+    except (ValueError, OSError) as exc:
+        print(f"[ERROR] Skills installation failed: {exc}")
+        return {"success": False, "error": str(exc)}
 
     # Report results
     if copied:

@@ -47,6 +47,7 @@ from .mac_runtime import prepare_mac_runtime, project_run_lock
 from .exceptions import ValidationError
 from .project_config import project_setting
 from gms_mcp.project_detection import safe_git_command
+from gms_mcp.server.child_environment import child_environment
 from .path_safety import private_directory, project_file_path, project_relative_path, validate_git_ref
 from .utils import _read_text_preserving_newlines, find_yyp
 
@@ -312,7 +313,7 @@ def _read_git_tree(repo: Path, sha: str, staging: Path, prefix: str) -> None:
     # A checkout from a private index applies the repository's smudge filters (Git LFS included)
     # and end-of-line conversion, so the snapshot matches what checking out this revision gives.
     index_dir = Path(tempfile.mkdtemp(prefix="gms-mcp-index-", dir=staging.parent))
-    environment = {**os.environ, "GIT_INDEX_FILE": str(index_dir / "index")}
+    environment = child_environment({"GIT_INDEX_FILE": str(index_dir / "index")})
     try:
         if _git(repo, "read-tree", sha, env=environment).returncode:
             raise SnapshotError("git could not read the snapshot tree into an index")
@@ -876,7 +877,7 @@ def _default_run_igor(command: list[str], log_path: Path, timeout_seconds: float
             command,
             stdout=log,
             stderr=subprocess.STDOUT,
-            env={**os.environ, "DOTNET_PROCESSOR_COUNT": os.environ.get("DOTNET_PROCESSOR_COUNT", "1")},
+            env=child_environment({"DOTNET_PROCESSOR_COUNT": os.environ.get("DOTNET_PROCESSOR_COUNT", "1")}),
             # A run this process tracks is stopped by signalling Igor's own group, which also ends the
             # tools Igor starts. An untracked build is a command someone else started (gm_compile
             # runs it that way) and stops by ending that command's group: Igor has to stay in it, or
@@ -1012,7 +1013,7 @@ def compile_snapshot(
     run_status.report_stage("reading the build result")
     if build_log is not None and log_path.is_file() and Path(build_log) != log_path:
         try:
-            Path(build_log).parent.mkdir(parents=True, exist_ok=True)
+            run_status.ensure_state_directory(Path(build_log).parent)
             copy_artifact(log_path, Path(build_log))
         except OSError as exc:
             error = SnapshotError(
@@ -1358,14 +1359,14 @@ def launch_mac_runner(
 ) -> tuple[subprocess.Popen, Path]:
     """Start the game. Returns (process, the game's log file)."""
     debug_log = staging / "debug.txt"
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_status.ensure_state_directory(run_dir)
     with artifact_writer(run_dir / "runner_stderr.log") as stderr_log:
         process = subprocess.Popen(
             [str(runner), "-game", mac_game_path(game_file), "-debugoutput", "debug.txt", "-output", "debug.txt"],
             cwd=str(staging),
             stdout=stderr_log,
             stderr=subprocess.STDOUT,
-            env={**os.environ, **(environment or {}), "GMS_MUTE": "1"},
+            env=child_environment({**(environment or {}), "GMS_MUTE": "1"}),
         )
     return process, debug_log
 
@@ -1402,7 +1403,7 @@ def collect_screenshots(shots_dir: Path, screenshot_prefix: str, started_wall: f
     """Move screenshots the game saved (screen_save writes to its save directory) next to the run log."""
     if shots_dir.is_symlink():
         raise SnapshotError("The screenshot destination must not be a symlink.")
-    shots_dir.mkdir(parents=True, exist_ok=True)
+    run_status.ensure_state_directory(shots_dir)
     collected: list[Path] = []
     for shot in screenshot_files(screenshot_prefix, save_dir):
         if shot.stat().st_mtime >= started_wall - 1.0:
@@ -1444,7 +1445,7 @@ def run_game_archive(
     A project lease protects saves; waiting does not count towards ``timeout_seconds``.
     """
     runner = require_mac_runner(toolchain)
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_status.ensure_state_directory(run_dir)
     shots_dir = run_dir / "shots"
     if shots_dir.exists():
         shutil.rmtree(shots_dir)
@@ -1566,7 +1567,7 @@ def snapshot_compile(
     root = Path(project_root).resolve()
     label = safe_label(label)
     run_dir = runs_directory(root, label)
-    run_dir.mkdir(parents=True, exist_ok=True)
+    run_status.ensure_state_directory(run_dir)
     # Unique per invocation: tools run on threads, so two calls in one process can share a label,
     # and two projects can share a folder name.
     work = Path(tempfile.mkdtemp(prefix=f"{safe_label(root.name)}_{label}_", dir=_work_root()))

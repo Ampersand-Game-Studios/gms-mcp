@@ -13,6 +13,7 @@ from dataclasses import dataclass, asdict
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 from .path_safety import assert_project_tree_contained
+from .run_status import ensure_state_directory
 from .transactions import transactional_unlink
 from .utils import atomic_write_text
 
@@ -310,7 +311,7 @@ class RuntimeManager:
 
         assert_project_tree_contained(self.project_root)
         config_dir = self.project_root / self.CONFIG_DIR
-        config_dir.mkdir(parents=True, exist_ok=True)
+        ensure_state_directory(config_dir)
 
         config_path = config_dir / self.CONFIG_FILE
         data = {"pinned_version": version, "pinned_at": datetime.now().isoformat(), "pinned_by": "gms-mcp"}

@@ -241,6 +241,9 @@ not an assumed centered origin or nominal sprite width/height.
 `GMS_MCP_SNAPSHOT_WORK_DIR` moves the snapshot and compiler cache, but labelled logs still
 publish to the project's `.gms_mcp/runs/` directory. If publication fails (for example ENOSPC),
 the tool reports the retained compiler-log path and preserves that work directory for recovery.
+Saved results there omit host paths, and the first write to `.gms_mcp/` creates `.gms_mcp/.gitignore`
+so the folder is never committed. A server runs at most 8 background builds and runs at once
+(waiting ones included; more return `AT_CAPACITY`) and keeps the 16 latest finished results in memory.
 
 ## Configuration Resolution Order
 
@@ -366,7 +369,7 @@ gms-mcp server \
 | `--port` | `8000` | Integer from 1 through 65535 |
 | `--path` | `/mcp` | Absolute URL path with no whitespace |
 
-Streamable HTTP is stateless, bearer-authenticated, and local-only. Before startup, set `GMS_MCP_HTTP_BEARER_TOKEN` to a secret containing 32–4096 ASCII bearer-token characters; `openssl rand -hex 32` produces a suitable value. The server fails before binding when the token is absent or invalid. Configure the client to send the same value as `Authorization: Bearer <token>`. Keep the token out of command-line arguments, logs, and committed configuration.
+Streamable HTTP is stateless, bearer-authenticated, and local-only. Before startup, set `GMS_MCP_HTTP_BEARER_TOKEN` to a secret containing 32–4096 ASCII bearer-token characters; `openssl rand -hex 32` produces a suitable value. The server fails before binding when the token is absent or invalid. Configure the client to send the same value as `Authorization: Bearer <token>`. Keep the token out of command-line arguments, logs, and committed configuration. The server removes the variable from its own environment at startup, so no child process (CLI helpers, Igor, the game) inherits it.
 
 The server must not be exposed through `0.0.0.0`, a LAN address, a public interface, or a reverse proxy. It enables DNS-rebinding protection, accepts only the configured loopback Host and Origin values, validates `Mcp-Param-*` routing headers through the MCP SDK, and returns HTTP `413` before JSON parsing when a request body exceeds 1 MiB.
 
