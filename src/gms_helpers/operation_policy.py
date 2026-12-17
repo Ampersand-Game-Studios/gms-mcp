@@ -224,7 +224,10 @@ def validate_project_operation(project_root: str | Path, args: Any) -> Path:
         "parent_object",
         "sprite_id",
     ):
-        if values.get(field):
+        if field == "asset_name" and values.get("asset_type") == "folder" and "/" in str(values.get(field) or ""):
+            # A folder may be named by its path, such as folders/Art/Enemies.yy.
+            project_relative_path(values[field], project_root=root, kind="folder path")
+        elif values.get(field):
             validate_resource_name(values[field], field)
     # Texture-group explicit asset selections may contain relative YY paths.
     assets = values.get("assets")

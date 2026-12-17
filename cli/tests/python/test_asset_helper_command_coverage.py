@@ -21,6 +21,8 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from gms_helpers import asset_helper
+from gms_helpers.auto_maintenance import MaintenanceResult
+from gms_helpers.synthetic_project import create_synthetic_project
 from gms_helpers.exceptions import AssetNotFoundError, GMSError, ProjectNotFoundError
 
 
@@ -31,8 +33,10 @@ def _capture_output(func, *args, **kwargs):
     return result, buffer.getvalue()
 
 
-def _maintenance_result(has_errors: bool = False):
-    return SimpleNamespace(has_errors=has_errors)
+def _maintenance_result(missing_assets=()):
+    result = MaintenanceResult()
+    result.set_orphan_data([], list(missing_assets))
+    return result
 
 
 def _create_args(name: str, **overrides):
@@ -362,18 +366,84 @@ class TestCreateCommands(unittest.TestCase):
         self.assertFalse(result)
         self.assertIn("Failed to update .yyp file for sprite 'spr_fail'", output)
 
-    def test_create_wrapper_returns_maintenance_failure_when_precheck_fails(self):
-        args = _create_args("o_guard")
-        with (
-            patch("gms_helpers.asset_cli.create.validate_asset_directory_structure", return_value=Path("/tmp/project")),
-            patch("gms_helpers.asset_creation_flow.run_auto_maintenance", return_value=_maintenance_result()),
-            patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=False),
-            patch("gms_helpers.asset_creation_flow.handle_maintenance_failure", return_value=False) as failure_handler,
+    def test_create_wrapper_fails_only_for_maintenance_issues_it_introduced(self):
+        already_missing = ("scr_gone", "scripts/scr_gone/scr_gone.yy")
+        for post_missing, expected in (
+            ([already_missing], True),
+            ([already_missing, ("o_x", "objects/o_x/o_x.yy")], False),
         ):
-            result = asset_helper.create_object(args)
+            with self.subTest(post_missing=post_missing), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                create_synthetic_project(root, project_name="demo", ide_version="2026.1.1.34")
+                args = _create_args("o_guard", parent_path="", project_root=str(root))
+                with (
+                    patch(
+                        "gms_helpers.asset_creation_flow.run_auto_maintenance",
+                        side_effect=[_maintenance_result([already_missing]), _maintenance_result(post_missing)],
+                    ),
+                    patch("gms_helpers.asset_creation_flow.handle_maintenance_failure", return_value=False) as failure,
+                ):
+                    result, output = _capture_output(asset_helper.create_object, args)
 
-        self.assertFalse(result)
-        failure_handler.assert_called_once()
+                self.assertIs(result, expected)
+                self.assertIn("they do not block this change", output)
+                self.assertTrue((root / "objects/o_guard/o_guard.yy").exists())
+                self.assertEqual(failure.called, not expected)
+
+
+class TestCreateThroughCli(unittest.TestCase):
+    """`gms asset create` accepts the forms agents send and is not blocked by older project problems."""
+
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory()
+        self.root = Path(self._temp.name)
+        create_synthetic_project(self.root, project_name="demo", ide_version="2026.1.1.34")
+
+    def tearDown(self):
+        self._temp.cleanup()
+
+    def _gms(self, *argv: str) -> tuple[bool, str]:
+        from gms_helpers import gms
+
+        output = io.StringIO()
+        with (
+            patch.object(sys, "argv", ["gms", "--project-root", str(self.root), "asset", "create", *argv]),
+            patch.dict(os.environ, {"GMS_MCP_TELEMETRY": "off"}),
+            redirect_stdout(output),
+        ):
+            try:
+                ok = gms.main()
+            except (GMSError, SystemExit):
+                ok = False
+        return bool(ok), output.getvalue()
+
+    def _folder_paths(self) -> set[str]:
+        project = json.loads((self.root / "demo.yyp").read_text(encoding="utf-8"))
+        return {folder["folderPath"] for folder in project["Folders"]}
+
+    def test_folder_needs_only_a_name_and_takes_a_windows_parent_path(self):
+        self.assertTrue(self._gms("folder", "World")[0])
+        self.assertTrue(self._gms("folder", "Levels", "--parent-path", "folders\\World.yy")[0])
+        self.assertLessEqual({"folders/World.yy", "folders/World/Levels.yy"}, self._folder_paths())
+
+        ok, output = self._gms("room", "rm_level1", "--parent-path", "folders\\World\\Levels.yy")
+        self.assertTrue(ok, output)
+        self.assertTrue((self.root / "rooms/rm_level1/rm_level1.yy").exists())
+
+    def test_obj_prefixed_object_is_accepted(self):
+        ok, output = self._gms("object", "obj_player")
+        self.assertTrue(ok, output)
+        self.assertTrue((self.root / "objects/obj_player/obj_player.yy").exists())
+
+    def test_a_missing_asset_the_project_already_had_does_not_block_creation(self):
+        self.assertTrue(self._gms("script", "scr_gone")[0])
+        (self.root / "scripts/scr_gone/scr_gone.yy").unlink()
+
+        ok, output = self._gms("script", "scr_three")
+
+        self.assertTrue(ok, output)
+        self.assertIn("they do not block this change", output)
+        self.assertTrue((self.root / "scripts/scr_three/scr_three.yy").exists())
 
 
 class TestDeleteAndMain(unittest.TestCase):

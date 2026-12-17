@@ -17,7 +17,10 @@ from gms_helpers.sprite_import import import_strip_to_sprite
 from gms_helpers import transactions as transactions_module
 from gms_helpers.exceptions import ValidationError
 from gms_helpers.transactions import (
+    CompileVerificationFailed,
     GameMakerProjectTransaction,
+    TransactionValidationError,
+    settle_compile_failure,
     ProjectValidationResult,
     mark_transaction_path_owned,
     mark_transaction_tree_owned,
@@ -788,6 +791,122 @@ class TestTransactionRecoveryAndCoordination(unittest.TestCase):
                 result = transactions_module._probe_gamemaker_ide(root)
         self.assertTrue(result["project_open"])
         self.assertEqual(result["pids"], [88])
+
+
+class TestCompileVerificationBaseline(unittest.TestCase):
+    """A change is refused for compile errors it causes, not for ones the project already had."""
+
+    OLD_ERROR = "scripts/scr_old/scr_old.gml:3: unexpected symbol"
+
+    def setUp(self):
+        self._temp = tempfile.TemporaryDirectory()
+        self.root = TestGameMakerProjectTransactions._project(None, Path(self._temp.name))
+
+    def tearDown(self):
+        self._temp.cleanup()
+
+    @staticmethod
+    def _failed(*lines: str) -> dict:
+        return {"ok": False, "error_lines": list(lines)}
+
+    def _write(self, relative: str, *compile_results: dict) -> dict:
+        tx = GameMakerProjectTransaction(self.root, "compile-baseline-test")
+        tx.begin()
+        try:
+            path = self.root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("changed", encoding="utf-8")
+            mark_transaction_path_owned(path)
+            with patch.object(transactions_module, "compile_verify_project", side_effect=list(compile_results)):
+                return tx.commit(verify_compile=True)
+        finally:
+            tx.cleanup()
+
+    def _settle(self, failure: CompileVerificationFailed, baseline: dict) -> None:
+        with patch.object(transactions_module, "compile_verify_project", return_value=baseline):
+            settle_compile_failure(self.root, failure)
+
+    def _record_failing_baseline(self) -> None:
+        broken = self._failed(self.OLD_ERROR)
+        with self.assertRaises(CompileVerificationFailed) as raised:
+            self._write("notes/first.txt", broken)
+        self._settle(raised.exception, broken)
+        self._write("notes/first.txt", broken)
+
+    def test_a_failure_the_project_already_had_keeps_the_change_with_a_warning(self):
+        self._record_failing_baseline()
+
+        result = self._write("notes/second.txt", self._failed(self.OLD_ERROR))
+
+        self.assertTrue((self.root / "notes/second.txt").exists())
+        self.assertTrue(any("failed to compile before this change" in warning for warning in result["warnings"]))
+
+    def test_a_new_compile_error_rolls_the_change_back_and_names_it(self):
+        self._record_failing_baseline()
+        new_error = "scripts/scr_new/scr_new.gml:1: unexpected symbol"
+
+        with self.assertRaises(TransactionValidationError) as raised:
+            self._write("notes/second.txt", self._failed(self.OLD_ERROR, new_error))
+
+        self.assertNotIsInstance(raised.exception, CompileVerificationFailed)
+        self.assertIn(new_error, str(raised.exception))
+        self.assertNotIn(self.OLD_ERROR, str(raised.exception))
+        self.assertFalse((self.root / "notes/second.txt").exists())
+
+    def test_an_error_in_a_file_the_change_wrote_fails_without_a_baseline_compile(self):
+        error = "scripts/scr_new/scr_new.gml:1: unexpected symbol"
+
+        with self.assertRaises(CompileVerificationFailed) as raised:
+            self._write("scripts/scr_new/scr_new.gml", self._failed(error))
+
+        self.assertFalse(raised.exception.baseline_unknown)
+        self.assertFalse((self.root / "scripts/scr_new/scr_new.gml").exists())
+        with patch.object(transactions_module, "compile_verify_project") as compile_check:
+            with self.assertRaises(CompileVerificationFailed):
+                settle_compile_failure(self.root, raised.exception)
+        compile_check.assert_not_called()
+
+    def test_an_unrecorded_baseline_is_compiled_once_and_the_retry_commits(self):
+        broken = self._failed(self.OLD_ERROR)
+        with self.assertRaises(CompileVerificationFailed) as raised:
+            self._write("notes/first.txt", broken)
+        self.assertTrue(raised.exception.baseline_unknown)
+        self.assertFalse((self.root / "notes/first.txt").exists())
+
+        with patch.object(transactions_module, "compile_verify_project", return_value=broken) as compile_check:
+            settle_compile_failure(self.root, raised.exception)
+        compile_check.assert_called_once()
+
+        result = self._write("notes/first.txt", broken)
+        self.assertTrue((self.root / "notes/first.txt").exists())
+        self.assertEqual(result["compile_verification"]["preexisting_errors"], [self.OLD_ERROR])
+
+    def test_a_compiler_that_already_failed_the_same_way_does_not_block_changes(self):
+        crashed = self._failed("compile exited with code 1")
+        with self.assertRaises(CompileVerificationFailed) as raised:
+            self._write("notes/first.txt", crashed)
+        self._settle(raised.exception, crashed)
+
+        self._write("notes/first.txt", crashed)
+        self.assertTrue((self.root / "notes/first.txt").exists())
+
+    def test_a_project_that_compiled_before_does_not_excuse_the_failure(self):
+        with self.assertRaises(CompileVerificationFailed) as raised:
+            self._write("notes/first.txt", self._failed("compile exited with code 1"))
+
+        with self.assertRaises(TransactionValidationError) as settled:
+            self._settle(raised.exception, {"ok": True})
+        self.assertIn("compile exited with code 1", str(settled.exception))
+        with self.assertRaises(TransactionValidationError):
+            self._write("notes/first.txt", self._failed("compile exited with code 1"))
+
+    def test_strict_validation_never_keeps_a_failing_change(self):
+        self._record_failing_baseline()
+        with patch.dict(os.environ, {transactions_module._STRICT_VALIDATION_ENV: "1"}):
+            with self.assertRaises(TransactionValidationError) as raised:
+                self._write("notes/second.txt", self._failed(self.OLD_ERROR))
+        self.assertFalse(getattr(raised.exception, "baseline_unknown", False))
+        self.assertFalse((self.root / "notes/second.txt").exists())
 
 
 if __name__ == "__main__":

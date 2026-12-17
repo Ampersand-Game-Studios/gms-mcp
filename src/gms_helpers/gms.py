@@ -18,6 +18,7 @@ from gms_mcp.star_cta import HELP_EPILOG
 from gms_mcp.telemetry import (
     cli_telemetry_suppressed,
     classify_error_family,
+    classify_returned_failure,
     extract_cli_override,
     maybe_start_background_flush,
     queue_event,
@@ -335,7 +336,7 @@ def setup_script_parser(subparsers):
 def setup_object_parser(subparsers):
     """Set up object creation parser."""
     parser = subparsers.add_parser("object", help="Create an object asset")
-    parser.add_argument("name", help="Object name (o_ prefix)")
+    parser.add_argument("name", help="Object name (o_ or obj_ prefix)")
     parser.add_argument(
         "--parent-path",
         default="",
@@ -379,7 +380,7 @@ def setup_sprite_parser(subparsers):
 def setup_room_parser(subparsers):
     """Set up room creation parser."""
     parser = subparsers.add_parser("room", help="Create a room asset")
-    parser.add_argument("name", help="Room name (r_ prefix)")
+    parser.add_argument("name", help="Room name (r_, rm_ or room_ prefix)")
     parser.add_argument(
         "--parent-path",
         default="",
@@ -402,7 +403,10 @@ def setup_folder_parser(subparsers):
     """Set up folder creation parser."""
     parser = subparsers.add_parser("folder", help="Create a folder asset")
     parser.add_argument("name", help="Folder name")
-    parser.add_argument("--path", required=True, help='Folder path (e.g., "folders/My Folder.yy")')
+    parser.add_argument(
+        "--path", default="", help='The folder\'s own path (e.g., "folders/UI/My Folder.yy"); default: top level'
+    )
+    parser.add_argument("--parent-path", default="", help='Existing folder to create it in (e.g., "folders/UI.yy")')
     parser.add_argument("--skip-maintenance", action="store_true", help="Skip pre/post validation")
     parser.add_argument("--no-auto-fix", action="store_true", help="Do not automatically fix issues")
     parser.add_argument(
@@ -869,6 +873,9 @@ def setup_sprite_commands(subparsers):
     import_parser.add_argument("--frame-width", type=int, help="Frame width in pixels")
     import_parser.add_argument("--frame-height", type=int, help="Frame height in pixels")
     import_parser.add_argument("--columns", type=int, help="Number of columns (for grid layout)")
+    import_parser.add_argument(
+        "--frame-count", type=int, help="Number of frames (a strip is divided into this many equal frames)"
+    )
     import_parser.set_defaults(func=handle_sprite_import_strip)
 
     # Get frame count
@@ -1469,6 +1476,9 @@ def _execute_project_command(args: argparse.Namespace):
         return {"ok": False, "error": f"Invalid arguments: {details}", "validation_errors": argument_errors}
     if not is_project_mutation(tool_name, args):
         return args.func(args)
+    from gms_mcp.server.validation import normalize_mcp_tool_arguments
+
+    normalize_mcp_tool_arguments(tool_name, vars(args))
     root = validate_project_operation(args.project_root, args)
     # MCP CLI fallback already owns the same project lock and write journal.
     # Reuse it instead of attempting to recursively acquire that lock.
@@ -1612,7 +1622,8 @@ def main():
                 tool_name=tool_name,
                 tool_family="meta",
                 result="ok" if code == 0 else "error",
-                error_family=None if code == 0 else "system_exit",
+                # Help exits non-zero only when argparse rejects the command line around it.
+                error_family=None if code == 0 else "validation",
                 duration_ms=duration_ms,
             )
             if json_output and code != 0:
@@ -1652,6 +1663,7 @@ def main():
                     tool_name=tool_name,
                     tool_family=tool_family,
                     result="ok" if ok else "error",
+                    error_family=None if ok else classify_returned_failure(result),
                     duration_ms=duration_ms,
                     arguments=args,
                 )
@@ -1753,6 +1765,7 @@ def main():
                 tool_name=tool_name,
                 tool_family=tool_family,
                 result="ok" if ok else "error",
+                error_family=None if ok else classify_returned_failure(result),
                 duration_ms=duration_ms,
                 arguments=args,
             )

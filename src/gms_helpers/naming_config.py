@@ -41,9 +41,9 @@ def _get_factory_defaults() -> Dict[str, Any]:
             "enabled": True,
             "rules": {
                 "object": {
-                    "prefix": "o_",
-                    "pattern": "^o_[a-z0-9_]*$",
-                    "description": "Objects should start with o_ prefix",
+                    "prefix": ["o_", "obj_"],
+                    "pattern": "^(o_|obj_)[a-z0-9_]*$",
+                    "description": "Objects should start with o_ or obj_ prefix",
                 },
                 "sprite": {
                     "prefix": "spr_",
@@ -57,9 +57,9 @@ def _get_factory_defaults() -> Dict[str, Any]:
                     "description": "Scripts should be snake_case (constructors can be PascalCase)",
                 },
                 "room": {
-                    "prefix": "r_",
-                    "pattern": "^r_[a-z0-9_]*$",
-                    "description": "Rooms should start with r_ prefix",
+                    "prefix": ["r_", "rm_", "room_"],
+                    "pattern": "^(r_|rm_|room_)[a-z0-9_]*$",
+                    "description": "Rooms should start with r_, rm_ or room_ prefix",
                 },
                 "font": {
                     "prefix": "fnt_",
@@ -108,8 +108,8 @@ def _get_factory_defaults() -> Dict[str, Any]:
                 },
                 "folder": {
                     "prefix": "",
-                    "pattern": "^[a-zA-Z0-9_/ ]+$",
-                    "description": "Folders can contain letters, numbers, underscores, slashes, and spaces",
+                    "pattern": "^[a-zA-Z0-9_/ -]+$",
+                    "description": "Folders can contain letters, numbers, underscores, hyphens, slashes, and spaces",
                 },
             },
         },

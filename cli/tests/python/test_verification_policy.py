@@ -76,6 +76,14 @@ class TestVerificationPolicy(unittest.TestCase):
         self.assertEqual(batchable.mode, "smart")
         self.assertEqual(batchable.action, "defer")
 
+    def test_folder_and_order_changes_are_batched_not_compiled(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("GMS_MCP_POST_MUTATION_VERIFY", None)
+            os.environ.pop("GMS_MCP_VERIFY_COMPILE_AFTER_MUTATION", None)
+            for tool_name in ("gm_create_folder", "gm_yyp_normalize_order", "gm_asset_move"):
+                with self.subTest(tool_name=tool_name):
+                    self.assertEqual(decide_mutation_verification(tool_name).action, "defer")
+
     def test_pending_compile_state_round_trips_and_clears(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -122,6 +130,17 @@ class TestVerificationPolicy(unittest.TestCase):
         self.assertTrue(result["compile_stage_ok"])
         self.assertTrue(result["accepted_compile_stage_success"])
         self.assertEqual(result["exit_code"], 1)
+
+    def test_compile_verify_child_files_no_cli_telemetry_of_its_own(self):
+        completed = subprocess.CompletedProcess(args=["gms"], returncode=0, stdout="", stderr="")
+
+        with (
+            tempfile.TemporaryDirectory() as temp_dir,
+            patch(CHILD, return_value=_finished(completed)) as child,
+        ):
+            compile_verify_project(temp_dir, platform="Windows", runtime="VM", timeout_seconds=1)
+
+        self.assertEqual(child.call_args.kwargs["env"]["GMS_MCP_TELEMETRY_SUPPRESS_CLI"], "1")
 
     def test_compile_verify_can_require_process_success(self):
         completed = subprocess.CompletedProcess(

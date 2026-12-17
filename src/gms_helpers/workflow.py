@@ -26,7 +26,7 @@ import re
 import shutil
 import sys
 import time
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Dict, Any, List, Tuple, Optional
 
 # Direct imports - no complex fallbacks needed
@@ -138,6 +138,27 @@ def _asset_from_path(project_root: Path, asset_path: str):
             f"Invalid asset path '{asset_path}'. Resolved path escapes the project root."
         ) from exc
     return asset_type, folder_path, asset_name
+
+
+def _require_asset_file(asset_yy: Path, asset_path: str) -> None:
+    """Refuse an asset path whose .yy file is missing, before anything tries to read it."""
+    if not asset_yy.is_file():
+        raise AssetNotFoundError(
+            f"No asset at '{asset_path}'. Pass the registered .yy path shown by gm_list_assets "
+            "(for example sprites/spr_player/spr_player.yy)."
+        )
+
+
+def rename_target_problem(old_name: str, new_name: str) -> Optional[str]:
+    """Why renaming ``old_name`` to ``new_name`` cannot work, or None when it can."""
+    if new_name == old_name:
+        return f"'{old_name}' already has that name; nothing to rename."
+    if new_name.casefold() == old_name.casefold():
+        return (
+            f"Renaming '{old_name}' to '{new_name}' only changes letter case, which GameMaker treats as the same "
+            f"name. Rename it to a different name first (for example {new_name}_tmp), then to '{new_name}'."
+        )
+    return None
 
 
 def _validate_asset_name(name: str, asset_type: str) -> str:
@@ -528,6 +549,7 @@ def duplicate_asset(project_root: Path, asset_path: str, new_name: str, *, yes: 
     new_name = _validate_asset_name(new_name, asset_type)
     if asset_type == "folder":
         raise InvalidAssetTypeError("Folder resources cannot be duplicated with the asset workflow.")
+    _require_asset_file(src_folder / f"{old_name}.yy", asset_path)
     asset_dir = _asset_directory(asset_type)
 
     require_asset_destination_available(
@@ -649,6 +671,10 @@ def rename_asset(project_root: Path, asset_path: str, new_name: str) -> AssetRes
     new_name = _validate_asset_name(new_name, asset_type)
     if asset_type == "folder":
         raise InvalidAssetTypeError("Folder resources cannot be renamed with the asset workflow.")
+    _require_asset_file(src_folder / f"{old_name}.yy", asset_path)
+    same_name = rename_target_problem(old_name, new_name)
+    if same_name:
+        raise ValidationError(same_name)
     asset_dir = _asset_directory(asset_type)
 
     require_asset_destination_available(
@@ -1041,6 +1067,130 @@ def _resolve_asset_path(project_root: Path, asset_type: str, asset_name: str) ->
     return None
 
 
+def _asset_not_found_message(project_root: Path, asset_type: str, asset_name: str) -> str:
+    """Say an asset is missing, naming the asset the caller most likely meant."""
+    from .introspection import list_assets_by_type
+
+    message = f"Asset '{asset_name}' of type '{asset_type}' was not found."
+    assets = list_assets_by_type(project_root, include_included_files=False)
+    other_types = sorted(kind for kind, items in assets.items() if any(a.get("name") == asset_name for a in items))
+    if other_types:
+        return f"{message} A {other_types[0]} has that name: pass asset_type='{other_types[0]}'."
+    same_type = [str(a.get("name")) for a in assets.get(asset_type, [])]
+    case_matches = [name for name in same_type if name.casefold() == asset_name.casefold()]
+    if case_matches:
+        return f"{message} Names are case-sensitive: did you mean '{case_matches[0]}'?"
+    return f"{message} gm_list_assets lists the project's {asset_type} names."
+
+
+def _folder_entries(project_root: Path) -> List[Dict[str, Any]]:
+    yyp_data = load_json_loose(find_yyp(project_root))
+    folders = yyp_data.get("Folders", []) if isinstance(yyp_data, dict) else []
+    return [folder for folder in folders if isinstance(folder, dict) and isinstance(folder.get("folderPath"), str)]
+
+
+def _resolve_folder(project_root: Path, folder: str) -> Tuple[Optional[str], Optional[str]]:
+    """Return (folderPath, error) for a folder given by its name or its ``folders/...yy`` path."""
+    candidate = folder.strip().replace("\\", "/")
+    entries = _folder_entries(project_root)
+    paths = {entry["folderPath"] for entry in entries}
+    for path in (candidate, f"folders/{candidate}.yy"):
+        if path in paths:
+            return path, None
+    named = sorted(entry["folderPath"] for entry in entries if entry.get("name") == candidate)
+    if len(named) == 1:
+        return named[0], None
+    if named:
+        return None, f"More than one folder is called '{candidate}'; pass one of their paths: {', '.join(named)}."
+    return None, f"Folder '{candidate}' was not found. Pass its name or its path, such as folders/Sprites.yy."
+
+
+def _folder_contents(project_root: Path, folder_path: str) -> List[Dict[str, Any]]:
+    """Subfolders and assets inside a folder, listed the way safe delete lists dependencies."""
+    from .reference_scanner import load_project_json
+
+    subtree = folder_path[: -len(".yy")] + "/"
+    directory_types = {directory: asset_type for asset_type, directory in _ASSET_DIRECTORIES.items()}
+    contents: List[Dict[str, Any]] = [
+        {"asset_name": entry.get("name", ""), "asset_type": "folder", "asset_path": entry["folderPath"]}
+        for entry in _folder_entries(project_root)
+        if entry["folderPath"].startswith(subtree)
+    ]
+    for asset_name, asset_path in _registered_owners(project_root).values():
+        try:
+            yy_path = project_child_path(asset_path, project_root=project_root)
+            if not yy_path.is_file():
+                continue
+            data = load_project_json(yy_path)
+        except Exception:
+            data = None
+        parent = data.get("parent") if isinstance(data, dict) else None
+        parent_path = str(parent.get("path", "")) if isinstance(parent, dict) else None
+        # An asset that cannot be read might be in this folder; never guess that it is not.
+        if parent_path is None or parent_path == folder_path or parent_path.startswith(subtree):
+            asset_type = directory_types.get(asset_path.split("/")[0], "unknown")
+            contents.append({"asset_name": asset_name, "asset_type": asset_type, "asset_path": asset_path})
+    for item in contents:
+        item["relation"] = "in_folder"
+    return sorted(contents, key=lambda d: (d["asset_type"], d["asset_path"]))
+
+
+def _folder_delete_preflight(root: Path, asset_name: str, force: bool) -> Dict[str, Any]:
+    folder_path, error = _resolve_folder(root, asset_name)
+    contents = _folder_contents(root, folder_path) if folder_path else []
+    if folder_path and contents:
+        error = (
+            f"Folder '{folder_path}' is not empty: it holds {len(contents)} assets or subfolders. "
+            "Move or delete them first (force does not delete a folder's contents)."
+        )
+    return {
+        "ok": error is None,
+        "ready": error is None,
+        "blocked": False,
+        "asset_type": "folder",
+        "asset_name": asset_name,
+        "asset_path": folder_path,
+        "dependencies": contents,
+        "dependency_count": len(contents),
+        "force": force,
+        **({"error": error} if error else {}),
+    }
+
+
+def _safe_delete_folder(project_root: Path, preflight: Dict[str, Any], *, dry_run: bool) -> Dict[str, Any]:
+    """Remove an empty folder from the project's folder list."""
+    folder_path = str(preflight["asset_path"])
+    if not dry_run:
+        # Contents may have changed since the preview; check again right before the write.
+        preflight = _folder_delete_preflight(project_root, folder_path, bool(preflight.get("force")))
+    if preflight.get("error"):
+        return {**preflight, "dry_run": dry_run, "deleted": False, "warnings": []}
+    if dry_run:
+        message = f"[SAFE DELETE] Dry-run for empty folder '{folder_path}'."
+        print(_c(message, "yellow"))
+        return {**preflight, "dry_run": True, "deleted": False, "warnings": [], "message": message}
+    yyp_path = find_yyp(project_root)
+    yyp_data = load_json_loose(yyp_path)
+    if not isinstance(yyp_data, dict):
+        raise JSONParseError(f"Could not load {yyp_path} for updating")
+    yyp_data["Folders"] = [
+        entry
+        for entry in yyp_data.get("Folders", [])
+        if not (isinstance(entry, dict) and entry.get("folderPath") == folder_path)
+    ]
+    save_pretty_json_gm(yyp_path, yyp_data)
+    message = f"Deleted empty folder '{folder_path}'"
+    print(_c(message, "red"))
+    return {
+        **preflight,
+        "dry_run": False,
+        "deleted": True,
+        "warnings": [],
+        "message": message,
+        "final_validation": {"asset_absent": _resolve_folder(project_root, folder_path)[0] is None, "deleted": True},
+    }
+
+
 def _collect_incoming_dependencies(
     project_root: Path, asset_name: str, graph: Dict[str, Any] | None = None
 ) -> List[Dict[str, Any]]:
@@ -1172,6 +1322,11 @@ def safe_delete_preflight(
             "force": force,
             "error": f"Unsupported safe-delete asset type '{asset_type}'. Supported types: {', '.join(ASSET_TYPES)}.",
         }
+    if asset_type == "folder":
+        return _folder_delete_preflight(root, asset_name, force)
+    if asset_name.endswith(".yy") or "/" in asset_name or "\\" in asset_name:
+        # An asset's .yy path names the asset too: sprites/spr_player/spr_player.yy is spr_player.
+        asset_name = PurePosixPath(asset_name.replace("\\", "/")).stem
     asset_path = _resolve_asset_path(root, asset_type, asset_name)
     if not asset_path:
         return {
@@ -1184,7 +1339,7 @@ def safe_delete_preflight(
             "dependencies": [],
             "dependency_count": 0,
             "force": force,
-            "error": f"Asset '{asset_name}' of type '{asset_type}' was not found.",
+            "error": _asset_not_found_message(root, asset_type, asset_name),
         }
 
     dependencies = _collect_incoming_dependencies(root, asset_name)
@@ -1220,6 +1375,7 @@ def safe_delete_asset(
     project_root = Path(project_root).resolve()
     if preflight is None:
         preflight = safe_delete_preflight(project_root, asset_type, asset_name, force=force)
+    asset_name = str(preflight.get("asset_name") or asset_name)
     asset_path = preflight.get("asset_path")
     if not asset_path:
         return {
@@ -1228,6 +1384,8 @@ def safe_delete_asset(
             "deleted": False,
             "warnings": [],
         }
+    if asset_type == "folder":
+        return _safe_delete_folder(project_root, preflight, dry_run=dry_run)
 
     dependencies = preflight["dependencies"]
     blocked = bool(preflight["blocked"])
@@ -1357,7 +1515,7 @@ def swap_sprite_png(
     # Validate frame_index
     frame_count = len(yy_data["frames"])
     if frame_index < 0 or frame_index >= frame_count:
-        raise ValueError(
+        raise ValidationError(
             f"Invalid frame_index {frame_index}: sprite '{sprite_name}' has "
             f"{frame_count} frame(s) (valid: 0-{frame_count - 1})"
         )

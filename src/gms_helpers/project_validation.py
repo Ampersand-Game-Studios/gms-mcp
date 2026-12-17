@@ -208,6 +208,34 @@ def safe_project_path(root: Path, value: Any, *, resolved_root: Path | None = No
     return target
 
 
+def _similar_registered_names(resources: list[Any], name: str, expected_type: str) -> str:
+    """Name the registered assets of the type an unknown name was probably meant to be.
+
+    Asset names are case-sensitive, so "room1" does not find "Room1"; a small project lists them all.
+    """
+    import difflib
+
+    names = sorted(
+        entry["id"]["name"]
+        for entry in resources
+        if isinstance(entry, dict)
+        and isinstance(entry.get("id"), dict)
+        and isinstance(entry["id"].get("name"), str)
+        and ASSET_RESOURCE_TYPES.get(str(entry["id"].get("path", "")).replace("\\", "/").split("/")[0]) == expected_type
+    )
+    close = [candidate for candidate in names if candidate.lower() == name.lower()]
+    close += [
+        candidate for candidate in difflib.get_close_matches(name, names, n=3, cutoff=0.6) if candidate not in close
+    ]
+    if close:
+        return ". Did you mean " + " or ".join(f"'{candidate}'" for candidate in close[:3]) + "?"
+    if not names:
+        return f". The project has no {expected_type} assets."
+    if len(names) <= 10:
+        return ". Registered: " + ", ".join(names) + "."
+    return ""
+
+
 def resolve_asset_reference(project_root: str | Path, name: str, expected_type: str) -> dict[str, str]:
     """Resolve the registered spelling/path rather than guessing a disk slug."""
     root = Path(project_root).resolve()
@@ -226,7 +254,10 @@ def resolve_asset_reference(project_root: str | Path, name: str, expected_type: 
         if isinstance(entry, dict) and isinstance(entry.get("id"), dict) and entry["id"].get("name") == name
     ]
     if not matches:
-        raise AssetNotFoundError(f"Reference '{name}' is not a registered {expected_type}")
+        raise AssetNotFoundError(
+            f"Reference '{name}' is not a registered {expected_type}"
+            + _similar_registered_names(project.get("resources", []), name, expected_type)
+        )
     if len(matches) != 1:
         raise ValidationError(f"Reference '{name}' must identify exactly one registered {expected_type}")
     reference = matches[0]
@@ -1104,6 +1135,9 @@ def validate_asset_metadata_references(project_root: str | Path, relative_path: 
     result = ProjectValidationResult(True, yyp=yyp.name)
     graph = _ProjectGraph(root, project, result)
     graph.index()
+    # Problems elsewhere in the project are not this asset's: post-mutation validation compares
+    # them with the project before the change. Only findings about the new metadata count here.
+    preexisting = len(result.errors)
     graph.assets[relative_path] = data
     # An omitted logical parent is assigned after metadata preflight. All other
     # references, including self-owned sprite frames, must already be valid.
@@ -1117,5 +1151,5 @@ def validate_asset_metadata_references(project_root: str | Path, relative_path: 
         graph.events(data, relative_path, check_files=False)
     if data.get("resourceType") == "GMTimeline":
         graph.timeline(data, relative_path, check_files=False)
-    if result.errors:
-        raise ValidationError("Invalid asset metadata: " + "; ".join(result.errors))
+    if result.errors[preexisting:]:
+        raise ValidationError("Invalid asset metadata: " + "; ".join(result.errors[preexisting:]))

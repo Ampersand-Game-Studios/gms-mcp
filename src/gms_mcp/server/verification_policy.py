@@ -47,6 +47,10 @@ _HIGH_RISK_TOOL_PREFIXES = (
     "gm_room_layer_",
 )
 _BATCHABLE_TOOL_NAMES = {
+    # Asset-browser folders and the .yyp's order are not compiled: nothing to check straight away.
+    "gm_asset_move",
+    "gm_create_folder",
+    "gm_yyp_normalize_order",
     "gm_event_add",
     "gm_event_duplicate",
     "gm_event_fix",

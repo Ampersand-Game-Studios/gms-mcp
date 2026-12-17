@@ -673,10 +673,140 @@ from .project_validation import (
 
 _STRICT_VALIDATION_ENV = "GMS_MCP_STRICT_PROJECT_VALIDATION"
 _VALIDATION_BASELINE_FILE = "validation-baseline.json"
+_COMPILE_BASELINE_FILE = "compile-baseline.json"
+# What `gms run compile` prints when this machine has no GameMaker runtime or licence to compile with.
+_TOOLCHAIN_MISSING_MARKERS = (
+    "No GameMaker runtime with Igor was found",
+    "No GameMaker licence file was found",
+    "GameMaker runtime not found",
+    "GameMaker license file not found",
+)
+_LOCATED_COMPILE_ERROR = re.compile(r"^[^\s\[][^:]*\.(?:gml|yy):\d+: ")
 
 
 class TransactionValidationError(ValidationError):
     """Raised when a project mutation was rolled back after validation failed."""
+
+
+class CompileVerificationFailed(TransactionValidationError):
+    """A mutation was rolled back because the project failed to compile after it.
+
+    ``errors`` are the compiler's error lines. ``baseline_unknown`` means nobody has yet compiled the
+    project as it was before the mutation, so the errors may not be the mutation's doing.
+    """
+
+    def __init__(self, message: str, *, errors: List[str], baseline_unknown: bool, details: Dict[str, Any]):
+        super().__init__(message, details=details)
+        self.errors = errors
+        self.baseline_unknown = baseline_unknown
+
+
+def _baseline_cache_file(project_root: Path, filename: str) -> Path:
+    return project_root / ".gms_mcp" / "cache" / filename
+
+
+def _state_digest(state: Dict[str, str]) -> str:
+    return hashlib.sha256(json.dumps(state, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _load_cached_errors(project_root: Path, filename: str, state: Dict[str, str]) -> List[str] | None:
+    """The errors recorded for the project in exactly this state, if any."""
+    try:
+        cached = json.loads(_baseline_cache_file(project_root, filename).read_text(encoding="utf-8"))
+        if (
+            isinstance(cached, dict)
+            and cached.get("state_digest") == _state_digest(state)
+            and isinstance(cached.get("errors"), list)
+            and all(isinstance(error, str) for error in cached["errors"])
+        ):
+            return list(cached["errors"])
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _store_cached_errors(project_root: Path, filename: str, state: Dict[str, str], errors: List[str]) -> None:
+    cache_path = _baseline_cache_file(project_root, filename)
+    try:
+        _assert_plain_infrastructure(project_root, cache_path.parent)
+        _assert_plain_infrastructure(project_root, cache_path)
+        ensure_state_directory(cache_path.parent)
+        temporary = cache_path.with_name(f".{cache_path.name}.{os.getpid()}.tmp")
+        temporary.write_text(
+            json.dumps({"state_digest": _state_digest(state), "errors": errors}, sort_keys=True),
+            encoding="utf-8",
+        )
+        os.replace(temporary, cache_path)
+    except (OSError, ValidationError):
+        # The cache only saves time; a failure to write it must never fail a commit.
+        pass
+
+
+def record_compile_baseline(project_root: str | Path) -> List[str]:
+    """Compile the project as it stands and record its errors for the next mutation's verification.
+
+    Returns the compiler's error lines (empty when it compiles). Files the compile writes are restored.
+    """
+    root = Path(project_root).resolve()
+    tx = GameMakerProjectTransaction(root, "compile-baseline")
+    tx.begin()
+    try:
+        verification = compile_verify_project(root)
+        tx.capture_mutation_state()
+        tx.rollback()
+    finally:
+        tx.cleanup()
+    errors = [] if verification.get("ok") else list(verification.get("error_lines") or [])
+    if verification.get("ok") or errors:
+        _store_cached_errors(root, _COMPILE_BASELINE_FILE, _snapshot_state(root), errors)
+    return errors
+
+
+def explain_compile_failure(error: CompileVerificationFailed, baseline: List[str]) -> TransactionValidationError:
+    """The failure to report once the project's own compile errors are known."""
+    introduced = [line for line in error.errors if line not in set(baseline)]
+    message = "Compile verification failed after mutation; changes were rolled back."
+    if introduced:
+        message += " Errors this change introduced: " + "; ".join(introduced[:5])
+    return TransactionValidationError(message, details=error.details)
+
+
+def settle_compile_failure(project_root: str | Path, error: CompileVerificationFailed) -> None:
+    """Return when a rolled-back mutation failed only on compile errors the project already had.
+
+    Those errors are then on record, so running the same mutation again keeps it. Otherwise this
+    raises the failure, naming the errors the mutation introduced.
+    """
+    if not error.baseline_unknown:
+        raise error
+    baseline = record_compile_baseline(project_root)
+    if not (error.errors and set(error.errors) <= set(baseline)):
+        raise explain_compile_failure(error, baseline)
+
+
+def _compile_error_files(errors: List[str]) -> set[str]:
+    """Project-relative files named by located compiler errors ("scripts/foo/foo.gml:12: ...")."""
+    files = set()
+    for line in errors:
+        if _LOCATED_COMPILE_ERROR.match(line):
+            files.add(line.split(":", 1)[0].replace("\\", "/"))
+    return files
+
+
+def _compile_error_lines(text: str, exit_code: int, timed_out: bool) -> List[str]:
+    """The compiler's error lines in a compile log, for comparing two compiles of one project.
+
+    A failure that printed none (a crash, a timeout, a compiler that cannot start) is described by
+    how it ended, so a project that already failed that way can be recognised.
+    """
+    from .snapshot_build import classify_build_log
+
+    errors, _warnings, _packaging = classify_build_log(text)
+    located = [line.strip() for line in text.splitlines() if _LOCATED_COMPILE_ERROR.match(line.strip())]
+    lines = sorted({*errors, *located})
+    if lines:
+        return lines
+    return ["compile timed out" if timed_out else f"compile exited with code {exit_code}"]
 
 
 def _is_ignored_path(path: Path) -> bool:
@@ -1033,6 +1163,9 @@ def transactional_rename(source: str | Path, destination: str | Path) -> Path:
     return renamed
 
 
+_WINDOWS = os.name == "nt"
+
+
 def transactional_replace(
     source: str | Path, destination: str | Path, *, expected_fingerprint: tuple[Any, ...] | None = None
 ) -> Path:
@@ -1042,7 +1175,18 @@ def transactional_replace(
     expected = _path_fingerprint(source_path) if expected_fingerprint is None else expected_fingerprint
     if _path_fingerprint(source_path) != expected:
         raise ValidationError("Replacement source changed before its transaction-owned output could be written")
-    replaced = source_path.replace(destination_path)
+    deadline = time.monotonic() + 0.5
+    while True:
+        try:
+            replaced = source_path.replace(destination_path)
+            break
+        except PermissionError:
+            # Windows refuses to replace a file while the IDE or antivirus briefly reads it.
+            if not _WINDOWS or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+            if _path_fingerprint(source_path) != expected:
+                raise ValidationError("Replacement source changed before its transaction-owned output could be written")
     mark_transaction_path_owned(source_path, expected_fingerprint=("absent",))
     mark_transaction_path_owned(destination_path, expected_fingerprint=expected)
     return replaced
@@ -1410,8 +1554,13 @@ def _compile_verify_project_locked(
         if transaction_env
         else [sys.executable, "-P", "-B", "-u", "-m", "gms_helpers.gms", *cli_arguments]
     )
+    from gms_mcp.telemetry import SUPPRESS_CLI_TELEMETRY_ENV_VAR
+
     child_env = os.environ.copy()
     child_env.update(transaction_env)
+    # The mutation's own event records this check's outcome; as a CLI event of its own it counted an
+    # accepted check (code compiled, packaging failed) as a failed `run.compile` nobody had called.
+    child_env[SUPPRESS_CLI_TELEMETRY_ENV_VAR] = "1"
     attempt_limit = _compile_verify_attempt_limit()
     attempts: List[Dict[str, Any]] = []
     retried_infrastructure_failure = False
@@ -1455,8 +1604,11 @@ def _compile_verify_project_locked(
         retried_infrastructure_failure = True
 
     elapsed = time.monotonic() - started
+    output = f"{completed.stdout or ''}\n{completed.stderr or ''}"
     return {
         "ok": ok,
+        "toolchain_missing": not ok and any(marker in output for marker in _TOOLCHAIN_MISSING_MARKERS),
+        "error_lines": [] if ok else _compile_error_lines(output, completed.returncode, timed_out),
         "mode": "compile",
         "platform": selected_platform,
         "runtime": selected_runtime,
@@ -1832,49 +1984,19 @@ class GameMakerProjectTransaction:
         """Old behaviour: any validation error blocks, including ones that predate the mutation."""
         return _env_truthy(_STRICT_VALIDATION_ENV)
 
-    @staticmethod
-    def _state_digest(state: Dict[str, str]) -> str:
-        return hashlib.sha256(json.dumps(state, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
-
-    def _baseline_cache_path(self) -> Path:
-        return self.project_root / ".gms_mcp" / "cache" / _VALIDATION_BASELINE_FILE
-
     def _load_baseline_errors(self) -> List[str]:
         """Return the findings the project already had before this mutation started.
 
         The result of the previous commit is reused while the project is byte-for-byte
         unchanged; any external edit invalidates it and costs one extra validation.
         """
-        digest = self._state_digest(self._before_state)
-        cache_path = self._baseline_cache_path()
-        try:
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            if (
-                isinstance(cached, dict)
-                and cached.get("state_digest") == digest
-                and isinstance(cached.get("errors"), list)
-                and all(isinstance(error, str) for error in cached["errors"])
-            ):
-                return list(cached["errors"])
-        except (OSError, ValueError):
-            pass
+        cached = _load_cached_errors(self.project_root, _VALIDATION_BASELINE_FILE, self._before_state)
+        if cached is not None:
+            return cached
         return list(validate_project_after_mutation(self.project_root).errors)
 
     def _store_baseline_errors(self, state: Dict[str, str], errors: List[str]) -> None:
-        cache_path = self._baseline_cache_path()
-        try:
-            _assert_plain_infrastructure(self.project_root, cache_path.parent)
-            _assert_plain_infrastructure(self.project_root, cache_path)
-            ensure_state_directory(cache_path.parent)
-            temporary = cache_path.with_name(f".{cache_path.name}.{os.getpid()}.tmp")
-            temporary.write_text(
-                json.dumps({"state_digest": self._state_digest(state), "errors": errors}, sort_keys=True),
-                encoding="utf-8",
-            )
-            os.replace(temporary, cache_path)
-        except (OSError, ValidationError):
-            # The cache only saves time; a failure to write it must never fail a commit.
-            pass
+        _store_cached_errors(self.project_root, _VALIDATION_BASELINE_FILE, state, errors)
 
     def _validate_after_mutation(self) -> ProjectValidationResult:
         validation = validate_project_after_mutation(self.project_root)
@@ -2210,20 +2332,14 @@ class GameMakerProjectTransaction:
                 # their exact owned states even when verification fails.
                 self._mutation_state_captured = False
                 self.capture_mutation_state()
-            if not self.compile_verification.get("ok"):
-                rollback_complete = self.rollback()
-                raise TransactionValidationError(
-                    (
-                        "Compile verification failed after mutation; changes were rolled back."
-                        if rollback_complete
-                        else "Compile verification failed and safe rollback could not restore every journaled path."
-                    ),
-                    details={
-                        "validation": self.validation.to_dict(),
-                        "compile_verification": self.compile_verification,
-                        "transaction": self.to_dict(),
-                    },
+            if self.compile_verification.get("toolchain_missing"):
+                # Without a runtime or licence nothing here can compile, so the check is owed, not failed.
+                self.warnings.append(
+                    "Compile verification could not run: this machine has no GameMaker runtime or licence to "
+                    "compile with. The change was kept unverified; run gm_verification_flush once GameMaker is set up."
                 )
+            elif not self.compile_verification.get("ok"):
+                self._handle_failed_compile_verification()
 
         self._after_state = _snapshot_state(self.project_root)
         try:
@@ -2247,7 +2363,52 @@ class GameMakerProjectTransaction:
                 self._after_state,
                 [*self.validation.preexisting_errors, *self.validation.errors],
             )
+        verification = self.compile_verification or {}
+        if verify_compile and (verification.get("ok") or verification.get("preexisting_errors")):
+            # The next mutation's compile is then judged against this one's errors, without a compile of its own.
+            _store_cached_errors(
+                self.project_root, _COMPILE_BASELINE_FILE, self._after_state, verification.get("preexisting_errors", [])
+            )
         return self.to_dict()
+
+    def _handle_failed_compile_verification(self) -> None:
+        """Keep a change whose compile errors the project already had; otherwise roll it back and raise."""
+        verification = self.compile_verification or {}
+        errors = list(verification.get("error_lines") or [])
+        strict = self._strict_validation()
+        baseline = (
+            None if strict else _load_cached_errors(self.project_root, _COMPILE_BASELINE_FILE, self._before_state)
+        )
+        if errors and baseline is not None and set(errors) <= set(baseline):
+            verification["preexisting_errors"] = errors
+            self.warnings.append(
+                "The project failed to compile before this change with these same errors, so the change was kept. "
+                "Fix them before building: " + "; ".join(errors[:5]) + ("; ..." if len(errors) > 5 else "")
+            )
+            return
+        # An error in a file this change wrote is the change's own: no baseline compile can excuse it.
+        changed = _changed_project_paths(self._before_state, _snapshot_state(self.project_root))
+        in_changed_files = bool(_compile_error_files(errors) & changed)
+        rollback_complete = self.rollback()
+        details = {
+            "validation": self.validation.to_dict() if self.validation else None,
+            "compile_verification": verification,
+            "transaction": self.to_dict(),
+        }
+        if not rollback_complete:
+            raise TransactionValidationError(
+                "Compile verification failed and safe rollback could not restore every journaled path.",
+                details=details,
+            )
+        failure = CompileVerificationFailed(
+            "Compile verification failed after mutation; changes were rolled back.",
+            errors=errors,
+            baseline_unknown=bool(errors) and baseline is None and not in_changed_files and not strict,
+            details=details,
+        )
+        if baseline is not None:
+            raise explain_compile_failure(failure, baseline)
+        raise failure
 
     async def commit_async(
         self,
