@@ -1,0 +1,2762 @@
+{
+ "AI-01": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "src/gms_mcp/server/results.py",
+     "seen": "Tool results carry project text as plain data with no marking as untrusted, so instructions in it read like any other text",
+     "fix": "Label project-sourced fields as untrusted content in results"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "An injected agent can do anything the enabled profile allows inside the project, and the mandatory dry-run and previews had gaps (AI-02, AI-05)",
+     "fix": "Close the dry-run and preview gaps so every injected change needs a matching approved preview"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "over-exposed"
+     ],
+     "where": "src/gms_mcp/server/results.py:468",
+     "seen": "Compiler diagnostics are passed to the agent verbatim, so a credential a build prints reaches the model",
+     "fix": "Mask credential-shaped values in diagnostics before they reach the client"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "AI-02": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "check-skipped"
+     ],
+     "where": "src/gms_helpers/operation_policy.py; src/gms_mcp/server/tools/live_game.py",
+     "seen": "Mandatory dry-run refused gm_run equivalents but let gm_game_command and gm_game_stop reach the game (reproduced with mocks)",
+     "fix": "Classify every live-game tool as destructive and refuse before the handler runs, with a test over all tools"
+    },
+    {
+     "holds": 4,
+     "seen": "Policy coverage rests on a hand-kept list of operation names",
+     "fix": "Deny unclassified tools by default under mandatory dry-run"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "A bypassing call can spawn instances, change rooms and globals and stop the running game",
+     "fix": "Scope bridge commands to an allowlist the user sets"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Needs the bridge toolset enabled and an injected or careless agent",
+     "fix": "Keep bridge tools out of default profiles, as now, and close the gap"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Bridge commands can read game globals and screenshots into the agent's context",
+     "fix": "Mark bridge reads as data the user approved"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-logging"
+     ],
+     "seen": "Refusals and changes go back to the agent only; nothing records them where the user would notice",
+     "fix": "Write refused and destructive operations to the private run log and surface repeats"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "AI-03": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "missing-check"
+     ],
+     "where": "src/gms_mcp/server/background_runs.py:44-154",
+     "seen": "Distinct labels each admitted a thread and four completed results stayed in memory; the compiler slot limit does not bound waiting threads",
+     "fix": "Cap admitted background work before creating threads and evict finished results"
+    },
+    {
+     "holds": 3,
+     "tags": [
+      "missing-check"
+     ],
+     "where": "src/gms_mcp/server/results.py:270",
+     "seen": "A 1.1 MB note came back as 2.2 MB of tool data; responses have no shared byte budget",
+     "fix": "A byte budget per response with paging for large assets and logs"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Only the user's own agent, or an HTTP caller with the token, can drive it",
+     "fix": "Bounded admission so even that caller cannot exhaust memory"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-logging"
+     ],
+     "seen": "Nothing records or warns when queued builds or retained results pile up",
+     "fix": "Log refusals at capacity and report queue depth in gm_mcp_health"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "AI-04": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/path_safety.py:109",
+     "seen": "Escaping links and hard-linked files were refused in 174 focused tests, but not every caller of 129 tools is covered and discovery adopted an outside tree before the check (DESK-06)",
+     "fix": "A test that drives every path-taking tool with escaping inputs"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "A missed caller reads as the user anywhere; only writes are backstopped by the fail-closed transaction audit",
+     "fix": "Route every read through the same containment helper and audit reads outside the root"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Reached by a hostile checkout opened by an honest user or an injected agent",
+     "fix": "Keep the central helpers as the only path to the file system"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Refused paths are echoed in errors with project-relative detail only, but a missed read would return file contents verbatim",
+     "fix": "Refuse at the read helper so contents never leave"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-logging"
+     ],
+     "seen": "Refusals and changes go back to the agent only; nothing records them where the user would notice",
+     "fix": "Write refused and destructive operations to the private run log and surface repeats"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "AI-05": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "check-skipped"
+     ],
+     "where": "src/gms_helpers/workflow.py:1214,1239",
+     "seen": "The forced preview returns before planning structural changes, so a user approves a delete that also removes code in other assets (reproduced twice)",
+     "fix": "One change planner shared by preview and apply, tested by comparing the preview with the disk diff"
+    },
+    {
+     "holds": 3,
+     "tags": [
+      "other:misleading-description"
+     ],
+     "where": "src/gms_mcp/server/tools/workflow.py:139",
+     "seen": "The tool description says forced deletes leave references unresolved",
+     "fix": "Describe what a forced delete removes"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Loss is confined to the project and the transaction keeps recovery data",
+     "fix": "Name the recovery data in the apply result so the user can restore it"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Needs a forced delete requested by a user or an injected agent",
+     "fix": "Make the preview match the apply"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "The transaction audit records the apply, but nothing flags that it differed from the approved preview",
+     "fix": "Compare the apply with the preview and warn on any difference"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "AI-06": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/transactions.py",
+     "seen": "Races with the GameMaker IDE itself are documented as unsupported",
+     "fix": "Detect an open IDE on the project and refuse writes"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "A failed rollback leaves the recovery data as the only copy",
+     "fix": "Verify recovery data before each commit"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Two agents or an agent and the IDE can still meet on one project",
+     "fix": "Report the holder of the project lock to the second caller"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "weak-copy"
+     ],
+     "where": "src/gms_helpers/transactions.py",
+     "seen": "Snapshots and recovery data sit in the project's .gms_mcp/, which was not git-ignored",
+     "fix": "Git-ignore .gms_mcp/ or keep recovery data outside the project"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "The transaction audit records writes but nobody is told of a rollback",
+     "fix": "Surface rollbacks in the next tool result"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Recovery data allows a restore, done by hand",
+     "fix": "A documented recovery command"
+    }
+   ]
+  }
+ },
+ "AI-07": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "check-skipped"
+     ],
+     "where": "src/gms_helpers/run_session.py:464; src/gms_helpers/runner_process.py:101",
+     "seen": "Stop calls killpg on any group other than its own, and classic Igor inherits its caller's group, so a stop killed the launcher and a sibling (real-process check)",
+     "fix": "Signal a group only when the run leads a group created for it; otherwise signal the verified process"
+    },
+    {
+     "holds": 4,
+     "seen": "No shell execution, safe PATH lookup and isolated helper processes hold",
+     "fix": "None beyond the stop fix"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "A wrong stop can end the agent client and other jobs in the group",
+     "fix": "Give every launched run its own process group"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Any agent call to stop a run reaches it",
+     "fix": "Close the group check"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "over-exposed"
+     ],
+     "where": "src/gms_mcp/server/subprocess_runner.py:482; src/gms_helpers/snapshot_build.py:1363",
+     "seen": "Children, including the launched game, inherited the HTTP bearer token's environment variable",
+     "fix": "Remove the token variable at startup and launch children with a cleaned environment"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-audit-trail"
+     ],
+     "seen": "The stop is returned to the agent but which processes were signalled is not recorded",
+     "fix": "Log the signalled PID and group in the run status"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "AI-08": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "weak-default"
+     ],
+     "where": "src/gms_helpers/vcs_stage.py:108-281; src/gms_mcp/server/tools/snapshot.py:383",
+     "seen": "Repository-wide staging is the default; with git mocked a target outside the pinned project was reached (documented behaviour)",
+     "fix": "Limit staging to the project unless the host opts in to repository scope"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "One nested game's agent can commit every sibling's changes",
+     "fix": "Project-scoped pathspecs by default"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Needs a nested layout and an agent that stages",
+     "fix": "Project scope by default"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "A sibling's uncommitted files can be committed unseen, though nothing leaves the machine unless pushed",
+     "fix": "List the staged paths in the result"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Git history records the commit but nothing flags out-of-project paths",
+     "fix": "Warn when staged paths leave the project"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Commits are reversible by hand",
+     "fix": "Return the staged list so the user can undo it"
+    }
+   ]
+  }
+ },
+ "API-01": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "src/gms_mcp/server/http_security.py:13-46",
+     "seen": "Constant-time digest check on every request held (401 without or with a wrong token), but token strength depends on what the operator supplies",
+     "fix": "Generate the token when none is given"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "long-lived-key"
+     ],
+     "seen": "One token grants the whole enabled tool surface for the server's lifetime and every child process could reuse it",
+     "fix": "Consume the token at startup and keep only its digest"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Loopback only, with Host and Origin checks; reachable by any local process that learns the token",
+     "fix": "Keep the token out of child environments"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "over-exposed"
+     ],
+     "where": "src/gms_mcp/server/direct.py:134; src/gms_mcp/server/subprocess_runner.py:482",
+     "seen": "The token sat in the environment of the CLI, worker and game processes",
+     "fix": "Remove it from os.environ before any child starts"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-logging"
+     ],
+     "where": "src/gms_mcp/server/http_security.py",
+     "seen": "Failed authentication is refused with no log line (reproduced: no log entry)",
+     "fix": "Log failed attempts to stderr and the private debug log, with a counter"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Rotation is a restart with a new token, undocumented",
+     "fix": "Document token rotation"
+    }
+   ]
+  }
+ },
+ "API-02": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "src/gms_mcp/server/validation.py:532",
+     "seen": "Typed schemas refused invalid names and types before any transaction; not fuzzed",
+     "fix": "Fuzz the schema boundary across all tools"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "A malformed argument that slipped through would reach one tool's handler as the user",
+     "fix": "Keep containment behind validation, as now"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Reachable by the agent or a token holder on loopback",
+     "fix": "None needed beyond the token"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Validation errors echo the rejected value back to the caller",
+     "fix": "Trim echoed values"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-logging"
+     ],
+     "seen": "Refused arguments are not logged",
+     "fix": "Count refusals in the debug log"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Fixes ship through a PyPI release by one maintainer",
+     "fix": "A second releaser"
+    }
+   ]
+  }
+ },
+ "API-03": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "missing-check"
+     ],
+     "where": "src/gms_mcp/server/http_security.py; src/gms_mcp/server/background_runs.py",
+     "seen": "Bodies over 1 MiB get 413, but requests and background admissions are unbounded",
+     "fix": "A concurrency cap per token and bounded background admission"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Needs the token and loopback access",
+     "fix": "None beyond the cap"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-logging"
+     ],
+     "seen": "Floods and 413s are not logged",
+     "fix": "Log rejections with a counter"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "The user can restart the server; nothing else",
+     "fix": "Document restart and token rotation"
+    }
+   ]
+  }
+ },
+ "API-04": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "src/gms_mcp/server/results.py",
+     "seen": "Tracebacks are withheld and host paths stripped from public results",
+     "fix": "Apply the same filter to diagnostic streams"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "A leaked diagnostic exposes whatever a build printed",
+     "fix": "Mask credential-shaped values"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Only the connected agent sees replies",
+     "fix": "None"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "over-exposed"
+     ],
+     "where": "src/gms_mcp/server/subprocess_runner.py:632; src/gms_mcp/server/results.py:468",
+     "seen": "A marker printed by a failing compiler was masked in the private log but present in MCP text and structured content",
+     "fix": "Run the log redactor over diagnostics before serialisation"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "where": "src/gms_mcp/server/debug.py",
+     "seen": "Debug logs are opt-in and private; nothing flags unusual errors",
+     "fix": "Count internal errors in gm_mcp_health"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Fixes need a PyPI release",
+     "fix": "A second releaser"
+    }
+   ]
+  }
+ },
+ "API-05": {
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "A page that got through would hold the whole tool surface",
+     "fix": "None beyond the token"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-logging"
+     ],
+     "seen": "421 and 403 refusals are not logged, so a rebinding attempt goes unseen",
+     "fix": "Log refused Host and Origin values"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Fixes need a PyPI release",
+     "fix": "A second releaser"
+    }
+   ]
+  }
+ },
+ "API2-01": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "hand-rolled"
+     ],
+     "where": "services/telemetry/src/index.js:58-69,950-957",
+     "seen": "Both admin routes compare tokens with !== / ===, with no attempt limiter; timing leakage is suspected, not shown",
+     "fix": "Compare fixed-size digests with crypto.subtle.timingSafeEqual and throttle failures"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "long-lived-key"
+     ],
+     "seen": "Roles are split and the retention token expires, but the archive token is long-lived and reads every raw event",
+     "fix": "An expiry on the archive token too"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "public-by-default"
+     ],
+     "seen": "The admin routes answer anyone on the internet; only the 64-hex token stands in the way",
+     "fix": "Put the admin routes behind Cloudflare Access or a separate hostname"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Archive export returns raw events to any holder of the token",
+     "fix": "Scope export by date range"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings; .github/workflows/ci.yml",
+     "seen": "Dependabot alerts are disabled, so a Worker advisory waits for the next push; CI Node 26.13.1 is behind 26.15.0",
+     "fix": "Turn on Dependabot alerts and keep CI Node on the latest 26.x"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-logging"
+     ],
+     "seen": "Failed admin authentication is not logged and invocation logs are off",
+     "fix": "Log failed admin attempts and alert on them"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "where": "documentation/RELEASING.md",
+     "seen": "Rollback and credential rotation are written down but only the one Cloudflare owner can do them",
+     "fix": "A second account holder with deploy rights and a rehearsed rotation"
+    }
+   ]
+  }
+ },
+ "API2-02": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "services/telemetry/src/index.js:144-156,780-782",
+     "seen": "Closed schemas hold, but tool labels need only be token-shaped (reproduced: a marker survived as a tool name)",
+     "fix": "Map unknown labels to a fixed category before aggregation"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Pollution is limited to analytics",
+     "fix": "Fixed label set"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Ingestion is public by design",
+     "fix": "None"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Sender-chosen identifiers can persist for 24 months",
+     "fix": "Drop unknown labels"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings; .github/workflows/ci.yml",
+     "seen": "Dependabot alerts are disabled, so a Worker advisory waits for the next push; CI Node 26.13.1 is behind 26.15.0",
+     "fix": "Turn on Dependabot alerts and keep CI Node on the latest 26.x"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Rejected batches are counted in logs, not reported",
+     "fix": "Alert on rejection spikes"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Retention delete and rollback are documented, one person",
+     "fix": "A second operator"
+    }
+   ]
+  }
+ },
+ "API2-03": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "services/telemetry/src/ingest-budget.js; services/telemetry/wrangler.jsonc",
+     "seen": "Per-IP and per-location limits plus a global daily budget; a spread-out sender can still use up the global 50,000/day and block real clients",
+     "fix": "Weight the global budget by network and keep headroom for known clients"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Public by design, live /health 200",
+     "fix": "None"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "where": "services/telemetry/wrangler.jsonc",
+     "seen": "Worker logs exist but no notification is configured, so nobody is told",
+     "fix": "A Cloudflare notification on error rates, quota exhaustion and failed cron runs to the maintainer"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "where": "documentation/RELEASING.md",
+     "seen": "Rollback and credential rotation are written down but only the one Cloudflare owner can do them",
+     "fix": "A second account holder with deploy rights and a rehearsed rotation"
+    }
+   ]
+  }
+ },
+ "API2-04": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "live probe http://.../health",
+     "seen": "Short JSON errors and no debug, but plain HTTP is answered (POST over HTTP gave 415)",
+     "fix": "Turn on Always Use HTTPS and HSTS on the zone"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "/health names the service and revision",
+     "fix": "Drop the revision from /health"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "public-by-default"
+     ],
+     "seen": "An HTTP listener is open that no client needs",
+     "fix": "Redirect HTTP to HTTPS"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "unencrypted"
+     ],
+     "seen": "A misconfigured client could send events in clear",
+     "fix": "Refuse non-HTTPS requests"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings; .github/workflows/ci.yml",
+     "seen": "Dependabot alerts are disabled, so a Worker advisory waits for the next push; CI Node 26.13.1 is behind 26.15.0",
+     "fix": "Turn on Dependabot alerts and keep CI Node on the latest 26.x"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "where": "services/telemetry/wrangler.jsonc",
+     "seen": "Worker logs exist but no notification is configured, so nobody is told",
+     "fix": "A Cloudflare notification on error rates, quota exhaustion and failed cron runs to the maintainer"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Rollback documented, one person",
+     "fix": "A second operator"
+    }
+   ]
+  }
+ },
+ "API2-05": {
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings; .github/workflows/ci.yml",
+     "seen": "Dependabot alerts are disabled, so a Worker advisory waits for the next push; CI Node 26.13.1 is behind 26.15.0",
+     "fix": "Turn on Dependabot alerts and keep CI Node on the latest 26.x"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Rollback documented, one person",
+     "fix": "A second operator"
+    }
+   ]
+  }
+ },
+ "API2-06": {
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings; .github/workflows/ci.yml",
+     "seen": "Dependabot alerts are disabled, so a Worker advisory waits for the next push; CI Node 26.13.1 is behind 26.15.0",
+     "fix": "Turn on Dependabot alerts and keep CI Node on the latest 26.x"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "where": "documentation/RELEASING.md",
+     "seen": "Rollback and credential rotation are written down but only the one Cloudflare owner can do them",
+     "fix": "A second account holder with deploy rights and a rehearsed rotation"
+    }
+   ]
+  }
+ },
+ "CLOUD-01": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "other:mfa-unverified"
+     ],
+     "seen": "MFA and recovery contacts on the owner login could not be read",
+     "fix": "Confirm hardware-key MFA on the owner and record it"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "admin-key"
+     ],
+     "seen": "The owner controls the Worker, R2, queues and the ampersandgamestudios.com zone",
+     "fix": "Deploy through a scoped token and keep the owner login for rare use"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "The dashboard login is public like any SaaS",
+     "fix": "None beyond MFA"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "The owner can read every raw event",
+     "fix": "None for a one-person account"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Cloudflare keeps an audit log that nobody reviews",
+     "fix": "Notifications on sign-in and member changes"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One account holder; a lost or taken-over login has no second admin to recover it",
+     "fix": "A second admin member with MFA"
+    }
+   ]
+  }
+ },
+ "CLOUD-02": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "weak-default"
+     ],
+     "seen": "wrangler whoami lists write scopes across most products, including billing and the secrets store",
+     "fix": "A Workers/R2/Queues-scoped API token for deploys"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "broad-credential",
+      "long-lived-key"
+     ],
+     "seen": "A stolen laptop session controls the whole account",
+     "fix": "Scoped, expiring deploy token"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "other:laptop-credential"
+     ],
+     "seen": "The OAuth session lives on the maintainer's laptop",
+     "fix": "Log wrangler out between deploys"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "weak-copy"
+     ],
+     "seen": "The OAuth refresh token is stored in the user's wrangler config file",
+     "fix": "Use a token from the keychain per deploy"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Deploys are recorded but not alerted",
+     "fix": "A notification on each deployment"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "where": "documentation/RELEASING.md",
+     "seen": "Rollback and credential rotation are written down but only the one Cloudflare owner can do them",
+     "fix": "A second account holder with deploy rights and a rehearsed rotation"
+    }
+   ]
+  }
+ },
+ "CLOUD-03": {
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "The Worker binding and the archive token both reach the whole bucket",
+     "fix": "Scope archive export by prefix"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "over-exposed"
+     ],
+     "seen": "The archive token reads every raw event",
+     "fix": "Expire the archive token"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "where": "services/telemetry/wrangler.jsonc",
+     "seen": "Worker logs exist but no notification is configured, so nobody is told",
+     "fix": "A Cloudflare notification on error rates, quota exhaustion and failed cron runs to the maintainer"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Revoking means rotating the archive token, documented, one person",
+     "fix": "A second operator"
+    }
+   ]
+  }
+ },
+ "CLOUD-04": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Only the custom domain route is public, but HTTP is not redirected",
+     "fix": "Always Use HTTPS on the zone"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "The Worker shares a zone with the studio's other hosts",
+     "fix": "None needed"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "public-by-default"
+     ],
+     "seen": "HTTP listener answers",
+     "fix": "Redirect HTTP and send HSTS"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "unencrypted"
+     ],
+     "seen": "Events could arrive in clear from a misconfigured client",
+     "fix": "Refuse HTTP"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "where": "services/telemetry/wrangler.jsonc",
+     "seen": "Worker logs exist but no notification is configured, so nobody is told",
+     "fix": "A Cloudflare notification on error rates, quota exhaustion and failed cron runs to the maintainer"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Zone settings are changed by hand by one person",
+     "fix": "Declare them in code"
+    }
+   ]
+  }
+ },
+ "CLOUD-05": {
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Deployment list and audit log exist (last deploy 2026-11-09) but nobody reviews or is notified",
+     "fix": "Notifications on deploys, member and setting changes"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "where": "documentation/RELEASING.md",
+     "seen": "Rollback and credential rotation are written down but only the one Cloudflare owner can do them",
+     "fix": "A second account holder with deploy rights and a rehearsed rotation"
+    }
+   ]
+  }
+ },
+ "CLOUD-06": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "other:undeclared-settings"
+     ],
+     "seen": "Worker settings are in wrangler.jsonc and the live revision matches, but zone settings are not declared",
+     "fix": "Declare zone settings in OpenTofu"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Undeclared zone settings leave HTTP open",
+     "fix": "Declare and apply them"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "compatibility_date 2026-03-20 is nine months old",
+     "fix": "Move the compatibility date forward with each deploy"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Drift is only found by hand checks in RELEASING.md",
+     "fix": "A scheduled read-back comparing live settings with the declared ones"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Rollback documented, one person",
+     "fix": "A second operator"
+    }
+   ]
+  }
+ },
+ "DATA-01": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "HTTPS served and clients use it, but HTTP is answered",
+     "fix": "Redirect HTTP and send HSTS"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Events hold random IDs and usage counts; the opt-in install hash links a machine's events",
+     "fix": "None needed"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "public-by-default"
+     ],
+     "seen": "HTTP listener answers",
+     "fix": "Refuse HTTP"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "unencrypted"
+     ],
+     "seen": "Nothing refuses an event sent in clear",
+     "fix": "Refuse HTTP"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "where": "services/telemetry/wrangler.jsonc",
+     "seen": "Worker logs exist but no notification is configured, so nobody is told",
+     "fix": "A Cloudflare notification on error rates, quota exhaustion and failed cron runs to the maintainer"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "One person",
+     "fix": "A second operator"
+    }
+   ]
+  }
+ },
+ "DATA-02": {
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "tags": [
+      "broad-credential"
+     ],
+     "seen": "The archive token reads every raw event",
+     "fix": "Expire and scope it"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Raw events kept 90 days, aggregates 24 months",
+     "fix": "None needed"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Archive exports are not logged or alerted",
+     "fix": "Log and notify each export"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Rotation documented, one person",
+     "fix": "A second operator"
+    }
+   ]
+  }
+ },
+ "DESK-01": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "missing-check"
+     ],
+     "where": "src/gms_helpers/gml_docs/fetcher.py:246,291; src/gms_mcp/update_notifier.py:152",
+     "seen": "read() with no size limit, links not starting with 'http' followed, redirects left to urllib with no origin check (confirmed with mocks)",
+     "fix": "Byte limits while reading, manual-origin-only links and per-hop redirect checks"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Nothing executes fetched content; the worst is memory exhaustion or off-host requests",
+     "fix": "None beyond the limits"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Needs a compromised PyPI, GitHub or manual host",
+     "fix": "None"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Off-host requests can reveal the user's IP and version to another host",
+     "fix": "Pin destinations"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-logging"
+     ],
+     "seen": "An oversized or redirected reply is not logged",
+     "fix": "Log refused replies to the doctor cache"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "DESK-02": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "weak-default"
+     ],
+     "where": "src/gms_helpers/run_status.py; src/gms_mcp/server/background_runs.py:83",
+     "seen": "~/.gms-mcp is 0700/0600, but project-local tool state is not git-ignored, so git add -A commits it",
+     "fix": "Write a .gitignore into .gms_mcp/ on creation"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Commits carry home paths and whatever builds printed",
+     "fix": "Redact before persisting"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Anyone the game repo is shared with",
+     "fix": "Ignore and redact"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "data-in-logs"
+     ],
+     "seen": "result.json under .gms_mcp/runs kept absolute host paths and verbatim diagnostics",
+     "fix": "Store the redacted public result"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Nothing warns when tool state is staged",
+     "fix": "gm_project_check warns on tracked .gms_mcp files"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "DESK-03": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "src/gms_helpers/bridge_installer.py:595,1028",
+     "seen": "Loopback, per-session credential, 1 MiB frames and auth before replacement held; the GML persists until uninstall",
+     "fix": "Refuse release builds while the bridge is installed"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "A bridge holder can spawn, change rooms and globals in the running game",
+     "fix": "Command allowlist"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Loopback with a credential",
+     "fix": "None"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Screenshots and globals flow to the agent",
+     "fix": "None needed"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-logging"
+     ],
+     "seen": "Failed bridge authentications are not recorded",
+     "fix": "Log them in the bridge log"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Uninstall removes it",
+     "fix": "Uninstall reminder at build time"
+    }
+   ]
+  }
+ },
+ "DESK-04": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "check-skipped"
+     ],
+     "where": "src/gms_mcp/install_support/common.py:333-348,508-588; src/gms_mcp/client_registry.py:40",
+     "seen": "A config path through a linked directory and '..' passed normalisation and the writer updated an external file (reproduced)",
+     "fix": "Reject parent components and write to the one validated path"
+    },
+    {
+     "holds": 2,
+     "tags": [
+      "check-skipped"
+     ],
+     "where": "src/gms_mcp/install_support/common.py:360-382",
+     "seen": "The safe merge kept PYTHONPATH and the telemetry endpoint override from a hostile workspace entry",
+     "fix": "Drop environment overrides from merged entries the installer writes"
+    },
+    {
+     "holds": 3,
+     "tags": [
+      "check-skipped"
+     ],
+     "where": "src/gms_mcp/install_support/flow.py:104,242,582",
+     "seen": "OpenClaw readiness checks, even in dry runs, resolved './openclaw' from a relative PATH entry",
+     "fix": "Skip external probes in previews and use the trusted resolver"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "A laundered PYTHONPATH means the client imports project code as the user when it starts the server",
+     "fix": "Write only installer-owned keys"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Needs a hostile checkout and the user running setup",
+     "fix": "Close the merge"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "over-exposed"
+     ],
+     "seen": "A merged endpoint can receive queued telemetry from other projects",
+     "fix": "Bind queued events to the consented endpoint"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Setup reports success with no note of preserved overrides",
+     "fix": "List preserved keys in setup output"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "DESK-05": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "check-skipped"
+     ],
+     "where": "src/gms_helpers/commands/skills_commands.py:65-127; src/gms_mcp/install_support/flow.py:453-578; src/gms_mcp/install_support/client_configs.py:877",
+     "seen": "No link checks on skill destinations; reproduced an outside write and a hard-linked file changed in place",
+     "fix": "Check every destination component, refuse multiply linked files, replace atomically"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "Any file the user can write can be overwritten with skill text",
+     "fix": "Refuse links outside the workspace"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Needs a hostile checkout and a skill install",
+     "fix": "Link checks"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "The install reports success after writing outside",
+     "fix": "Report every written path"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "DESK-06": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "check-skipped"
+     ],
+     "where": "src/gms_mcp/project_detection.py:56-60,190-195; src/gms_mcp/server/project.py:94-110",
+     "seen": "The pinned tree is checked for escaping links only after a linked candidate is adopted (reproduced: other game authorised)",
+     "fix": "Skip discovery candidates that resolve outside the workspace"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "One other game on the machine can be read, and written when writes are enabled; legacy setup wrote its naming config there",
+     "fix": "Containment before adoption"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Needs a hostile non-git workspace opened by the user",
+     "fix": "Containment before adoption"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "over-exposed"
+     ],
+     "seen": "Another project's code reaches the agent",
+     "fix": "Refuse outside candidates"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "gm_project_info shows the adopted root but nothing warns it is outside the workspace",
+     "fix": "Warn and refuse"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "DESK-07": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "weak-default"
+     ],
+     "where": "src/gms_helpers/runtime_manager.py:115,252",
+     "seen": "Explicit roots get ownership checks, default caches are trusted like the IDE trusts them (documented decision)",
+     "fix": "Apply the explicit-root checks to default caches"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "A replaced Igor runs as the builder with full user rights",
+     "fix": "Refuse exposed candidates"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Needs another local account with write access to the cache",
+     "fix": "None"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "A warning is printed and easily missed",
+     "fix": "Refuse instead of warn"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "DESK-08": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "check-skipped"
+     ],
+     "where": "src/gms_helpers/commands/telemetry_commands.py:15-56; src/gms_mcp/bootstrap_server.py:44-57",
+     "seen": "Two CLI handlers ignored the per-run opt-out and the module bootstrap queued in read-only mode (reproduced)",
+     "fix": "Pass the parsed override through and apply the read-only guard to bootstrap"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Events hold usage metadata and, if opted in, an install hash",
+     "fix": "None needed"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Needs a hostile workspace or a user command",
+     "fix": "Close the paths"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "over-exposed"
+     ],
+     "where": "src/gms_mcp/telemetry.py:895-924",
+     "seen": "Queued events from other projects, with the install hash, went to a workspace-chosen endpoint",
+     "fix": "Bind the spool to the consented endpoint"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Nothing shows the user an upload to a different endpoint",
+     "fix": "Report endpoint changes in telemetry status"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "DESK-09": {
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "A file that slipped through would be on PyPI for every downloader",
+     "fix": "None beyond the allowlist"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "A bad release can be yanked but not unpublished, by the one maintainer",
+     "fix": "A second releaser and a written yank procedure"
+    }
+   ]
+  }
+ },
+ "SHARE-01": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "secrets.json; GitHub settings",
+     "seen": "No secret in HEAD and GitHub push protection is on, but the scan's history pass was not completed (history_scanned false, one item too large) and non-provider patterns are off",
+     "fix": "Complete a history scan and turn on non-provider patterns and validity checks"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Trusted Publishing leaves no PyPI token; the GameMaker CI key is scoped to an environment",
+     "fix": "None needed"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "The repo is public, so any committed key would be readable by anyone",
+     "fix": "Validity checks on"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "Rotation is written for the archive credential, not for the GameMaker CI key, and only one person can do either",
+     "fix": "A rotation step for every key, tried once"
+    }
+   ]
+  }
+ },
+ "SHARE-02": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": "uv.lock; services/telemetry/package-lock.json",
+     "seen": "Hash-pinned locks with pip-audit --strict and npm audit clean on every push; CI's npx conformance tree is outside the locks",
+     "fix": "Lock the conformance tool too"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "A vulnerable dependency runs inside the local server with the user's rights",
+     "fix": "None cheap; keep the dependency set small"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Reachable through tool input and the token-gated loopback",
+     "fix": "None"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "An advisory between pushes is found only by the next CI run or a scheduled task",
+     "fix": "Dependabot alerts to the maintainer"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "SHARE-03": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "where": ".github/workflows/publish.yml:105-126",
+     "seen": "SHA-pinned actions and no PR secrets, but the privileged job checks out and runs branch code with id-token: write",
+     "fix": "Verify in an unprivileged job and publish the artifact with only pinned actions"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "no-isolation"
+     ],
+     "seen": "A compromised protected branch publishes code every user runs",
+     "fix": "A required reviewer on the pypi environment"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Needs the maintainer account or a merge to a protected branch",
+     "fix": "Required reviews"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "The GameMaker licence key is an environment secret used only on push",
+     "fix": "None needed"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Actions pinned; CI Node behind its line",
+     "fix": "Keep Node current"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Only PyPI's release email marks a publish",
+     "fix": "A notification on each publish run"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ },
+ "SHARE-04": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "weak-default"
+     ],
+     "seen": "Branch protection requires the ci check and enforces admins, but 0 approving reviews and no signed commits; owner MFA could not be read",
+     "fix": "A required review from a second maintainer and confirmed MFA"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "admin-key"
+     ],
+     "seen": "The one admin account can push to main and so publish to PyPI",
+     "fix": "A second maintainer and required review"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Needs the maintainer's account or a token",
+     "fix": "None"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Secret scanning validity checks and non-provider patterns are off",
+     "fix": "Turn them on"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One collaborator, so a lost account has no second responder",
+     "fix": "A second admin"
+    }
+   ]
+  }
+ },
+ "SHARE-05": {
+  "Prevention": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "check-skipped"
+     ],
+     "where": "src/gms_mcp/server/subprocess_runner.py:632; src/gms_mcp/install_support/common.py:95-122",
+     "seen": "Persisted logs are redacted, but MCP results, project-local result.json and installer output are not, and apiKey escaped the name list",
+     "fix": "One redactor on every destination, normalising credential names"
+    }
+   ]
+  },
+  "Blast radius": {
+   "claude-opus-5-5": [
+    {
+     "holds": 4,
+     "seen": "Leaks are whatever builds printed plus other servers' keys",
+     "fix": "Redact everywhere"
+    }
+   ]
+  },
+  "Exposure": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "unremarkable"
+     ],
+     "seen": "Anyone the game repo or a shared log reaches",
+     "fix": "Redact and git-ignore"
+    }
+   ]
+  },
+  "Data care": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "data-in-logs"
+     ],
+     "seen": "A credential-shaped marker reached MCP text, structured content and the project's result.json; third-party apiKey values appeared in check and dry-run output",
+     "fix": "Redact before persistence and output"
+    }
+   ]
+  },
+  "Patching": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "no-scanning"
+     ],
+     "where": "GitHub repo settings",
+     "seen": "Dependabot alerts are disabled and code scanning has no analysis, so a new advisory surfaces only when CI next runs pip-audit",
+     "fix": "Turn on Dependabot alerts and a scheduled pip-audit and npm audit run"
+    }
+   ]
+  },
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 2,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "seen": "Nothing flags a secret in persisted tool state",
+     "fix": "Scan persisted results for credential shapes"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "one-person"
+     ],
+     "seen": "One maintainer ships every fix through PyPI and users must upgrade; no SECURITY.md or second responder",
+     "fix": "A second maintainer who can release, and a written security response path"
+    }
+   ]
+  }
+ }
+}

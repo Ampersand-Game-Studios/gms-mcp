@@ -1,0 +1,557 @@
+{
+ "AI-01": {
+  "Blast radius": [
+   "no-isolation"
+  ],
+  "Data care": [
+   "over-exposed"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "AI-02": {
+  "Prevention": [
+   "check-skipped"
+  ],
+  "Blast radius": [
+   "no-isolation"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "no-logging"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "AI-03": {
+  "Prevention": [
+   "missing-check"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Detection": [
+   "no-logging"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "AI-04": {
+  "Blast radius": [
+   "no-isolation"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "no-logging"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "AI-05": {
+  "Prevention": [
+   "check-skipped",
+   "other:misleading-description"
+  ],
+  "Blast radius": [
+   "unremarkable"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "AI-06": {
+  "Data care": [
+   "weak-copy"
+  ],
+  "Patching": [
+   "no-scanning"
+  ]
+ },
+ "AI-07": {
+  "Prevention": [
+   "check-skipped"
+  ],
+  "Blast radius": [
+   "no-isolation"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Data care": [
+   "over-exposed"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "no-audit-trail"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "AI-08": {
+  "Prevention": [
+   "weak-default"
+  ],
+  "Blast radius": [
+   "no-isolation"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Patching": [
+   "no-scanning"
+  ]
+ },
+ "API-01": {
+  "Blast radius": [
+   "long-lived-key"
+  ],
+  "Data care": [
+   "over-exposed"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "no-logging"
+  ]
+ },
+ "API-02": {
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "no-logging"
+  ]
+ },
+ "API-03": {
+  "Prevention": [
+   "missing-check"
+  ],
+  "Detection": [
+   "no-logging"
+  ]
+ },
+ "API-04": {
+  "Data care": [
+   "over-exposed"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ]
+ },
+ "API-05": {
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "no-logging"
+  ]
+ },
+ "API2-01": {
+  "Prevention": [
+   "hand-rolled"
+  ],
+  "Blast radius": [
+   "long-lived-key"
+  ],
+  "Exposure": [
+   "public-by-default"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "no-logging"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "API2-02": {
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ]
+ },
+ "API2-03": {
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "API2-04": {
+  "Exposure": [
+   "public-by-default"
+  ],
+  "Data care": [
+   "unencrypted"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ]
+ },
+ "API2-05": {
+  "Patching": [
+   "no-scanning"
+  ]
+ },
+ "API2-06": {
+  "Patching": [
+   "no-scanning"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "CLOUD-01": {
+  "Prevention": [
+   "other:mfa-unverified"
+  ],
+  "Blast radius": [
+   "admin-key"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "CLOUD-02": {
+  "Prevention": [
+   "weak-default"
+  ],
+  "Blast radius": [
+   "broad-credential",
+   "long-lived-key"
+  ],
+  "Exposure": [
+   "other:laptop-credential"
+  ],
+  "Data care": [
+   "weak-copy"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "CLOUD-03": {
+  "Data care": [
+   "over-exposed"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ]
+ },
+ "CLOUD-04": {
+  "Exposure": [
+   "public-by-default"
+  ],
+  "Data care": [
+   "unencrypted"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ]
+ },
+ "CLOUD-05": {
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "CLOUD-06": {
+  "Prevention": [
+   "other:undeclared-settings"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ]
+ },
+ "DATA-01": {
+  "Exposure": [
+   "public-by-default"
+  ],
+  "Data care": [
+   "unencrypted"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ]
+ },
+ "DATA-02": {
+  "Blast radius": [
+   "broad-credential"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ]
+ },
+ "DESK-01": {
+  "Prevention": [
+   "missing-check"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "no-logging"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "DESK-02": {
+  "Prevention": [
+   "weak-default"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Data care": [
+   "data-in-logs"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "DESK-03": {
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "no-logging"
+  ]
+ },
+ "DESK-04": {
+  "Prevention": [
+   "check-skipped"
+  ],
+  "Blast radius": [
+   "no-isolation"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Data care": [
+   "over-exposed"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "DESK-05": {
+  "Prevention": [
+   "check-skipped"
+  ],
+  "Blast radius": [
+   "no-isolation"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "DESK-06": {
+  "Prevention": [
+   "check-skipped"
+  ],
+  "Blast radius": [
+   "no-isolation"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Data care": [
+   "over-exposed"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "DESK-07": {
+  "Prevention": [
+   "weak-default"
+  ],
+  "Blast radius": [
+   "no-isolation"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "DESK-08": {
+  "Prevention": [
+   "check-skipped"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Data care": [
+   "over-exposed"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "DESK-09": {
+  "Response": [
+   "one-person"
+  ]
+ },
+ "SHARE-01": {
+  "Response": [
+   "one-person"
+  ]
+ },
+ "SHARE-02": {
+  "Blast radius": [
+   "no-isolation"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "SHARE-03": {
+  "Blast radius": [
+   "no-isolation"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "SHARE-04": {
+  "Prevention": [
+   "weak-default"
+  ],
+  "Blast radius": [
+   "admin-key"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "SHARE-05": {
+  "Prevention": [
+   "check-skipped"
+  ],
+  "Exposure": [
+   "unremarkable"
+  ],
+  "Data care": [
+   "data-in-logs"
+  ],
+  "Patching": [
+   "no-scanning"
+  ],
+  "Detection": [
+   "nobody-alerted"
+  ],
+  "Response": [
+   "one-person"
+  ]
+ }
+}
