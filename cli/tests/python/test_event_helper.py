@@ -124,6 +124,30 @@ class TestEventHelper(unittest.TestCase):
         data = load_json_loose(self.yy_path)
         self.assertEqual(len(data["eventList"]), 0)
 
+    def test_removing_an_event_by_its_file_name(self):
+        add_event("o_test", "Draw GUI")
+
+        self.assertTrue(remove_event("o_test", "Draw_64"))
+        self.assertFalse((self.test_dir / "objects" / "o_test" / "Draw_64.gml").exists())
+
+    def test_removing_an_absent_event_names_the_objects_events(self):
+        from argparse import Namespace
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from gms_helpers.commands.event_commands import handle_event_remove
+
+        add_event("o_test", "create")
+        add_event("o_test", "collision:o_wall")
+        output = StringIO()
+        with redirect_stdout(output):
+            result = handle_event_remove(Namespace(object="o_test", event="step", keep_file=False))
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.error.code, "event_not_found")
+        self.assertIn("Event 'step' is not on o_test", result.message)
+        self.assertIn("its events are: create:0, collision:o_wall", output.getvalue())
+
     def test_list_events(self):
         """Test listing events."""
         add_event("o_test", "create")

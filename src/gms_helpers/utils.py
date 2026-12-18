@@ -630,13 +630,24 @@ def validate_name(name, asset_type, allow_constructor=False, config=None):
         else:
             prefix_str = ""
 
+        # The convention is the project's choice, so say where to change it.
+        how_to_change = (
+            f" A project with another convention sets naming.rules.{asset_type} (or naming.enabled: false) "
+            "in .gms-mcp.json next to the .yyp."
+        )
         # Use description if available, otherwise build message from prefix
         if description:
-            raise ValueError(f"{asset_type.capitalize()} name '{name}' invalid: {description}")
+            raise ValueError(
+                f"{asset_type.capitalize()} name '{name}' invalid: {description.rstrip('.')}.{how_to_change}"
+            )
         elif prefix_str:
-            raise ValueError(f"{asset_type.capitalize()} name '{name}' must start with {prefix_str} prefix")
+            raise ValueError(
+                f"{asset_type.capitalize()} name '{name}' must start with {prefix_str} prefix.{how_to_change}"
+            )
         else:
-            raise ValueError(f"{asset_type.capitalize()} name '{name}' does not match expected naming pattern")
+            raise ValueError(
+                f"{asset_type.capitalize()} name '{name}' does not match expected naming pattern.{how_to_change}"
+            )
 
 
 def validate_working_directory():

@@ -89,7 +89,7 @@ def handle_doc_lookup(args) -> OperationResult:
             print("\nDid you mean:")
             for suggestion in result["suggestions"]:
                 print(f"  - {suggestion}")
-        return _doc_failure("doc_lookup_failed", result)
+        return _doc_failure(str(result.get("error_code") or "doc_lookup_failed"), result)
 
 
 def handle_doc_search(args) -> OperationResult:

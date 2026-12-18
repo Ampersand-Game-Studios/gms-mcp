@@ -52,12 +52,20 @@ def register(mcp: Any, ContextType: Any) -> None:
         project_directory = _resolve_project_directory_no_deps(project_root)
         manager = RuntimeManager(project_directory)
 
-        success = manager.pin(version)
-
+        pinned = manager.pin(version)
+        if pinned:
+            return {"ok": True, "pinned_version": pinned, "error": None}
+        installed = [runtime.version for runtime in manager.list_installed()]
         return {
-            "ok": success,
-            "pinned_version": version if success else None,
-            "error": None if success else f"Runtime version {version} is not installed or invalid.",
+            "ok": False,
+            "pinned_version": None,
+            "error": f"Runtime version {version} is not installed or invalid.",
+            "installed_versions": installed,
+            "hint": (
+                "Pass one of installed_versions."
+                if installed
+                else "No GameMaker runtime is installed; install one from the GameMaker IDE, then retry."
+            ),
         }
 
     @mcp.tool()
