@@ -20,6 +20,7 @@ on:
       - "main"
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -27,78 +28,168 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    name: Test (${{ matrix.os }}, Py${{ matrix.python-version }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+  preflight:
+    name: Preflight (verified-tree check)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      skip_for_verified_promotion: ${{ steps.check.outputs.verified }}
+      certified_revision: ${{ steps.check.outputs.certified_revision }}
+      upstream_run_id: ${{ steps.check.outputs.upstream_run_id }}
+      upstream_branch: ${{ steps.check.outputs.upstream_branch }}
+      head_tree: ${{ steps.check.outputs.head_tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check whether this promotion matches an already-certified upstream tree
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET_BRANCH: ${{ github.event_name == 'pull_request' && github.base_ref || github.ref_name }}
+          REAL_SMOKE_ENABLED: ${{ vars.GMS_MCP_REAL_SMOKE_ENABLED }}
+        run: |
+          head_tree="$(git rev-parse 'HEAD^{tree}')"
+          echo "head_tree=$head_tree" >> "$GITHUB_OUTPUT"
+
+          # Only pre-release and main promotions are eligible; dev and manual runs always execute full CI.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || { [ "$TARGET_BRANCH" != "pre-release" ] && [ "$TARGET_BRANCH" != "main" ]; }; then
+            echo "verified=false" >> "$GITHUB_OUTPUT"
+            echo "Full CI required for event=$EVENT_NAME target=$TARGET_BRANCH"
+            exit 0
+          fi
+
+          extra_args=()
+          if [ "$EVENT_NAME" = "push" ] && [ "$REAL_SMOKE_ENABLED" = "true" ]; then
+            extra_args+=(--require-certification)
+          fi
+
+          PYTHONPATH=. python3 scripts/verify_promoted_tree.py \
+            --repo "${{ github.repository }}" \
+            --target-branch "$TARGET_BRANCH" \
+            --head-tree "$head_tree" \
+            "${extra_args[@]}"
+
+  test_linux:
+    name: Test (ubuntu-latest, Py${{ matrix.python-version }})
+    needs: [preflight]
+    if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
         python-version: ["3.11", "3.13"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python-version }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
           enable-cache: true
           cache-dependency-glob: uv.lock
-          cache-suffix: py${{ matrix.python-version }}
+          cache-suffix: ubuntu-py${{ matrix.python-version }}
 
       - name: Install dependencies
         run: uv sync --frozen --all-extras --python ${{ matrix.python-version }}
 
-      - name: Run MCP tool smoke (Windows)
-        if: matrix.os == 'windows-latest' && matrix.python-version == '3.13'
-        env:
-          GMS_MCP_POST_MUTATION_VERIFY: "off"
-          GMS_MCP_TOOLSETS: "all"
-          # These projects are disposable CI fixtures, not users' projects.
-          GMS_MCP_EXPOSE_HOST_DIAGNOSTICS: "1"
-        run: uv run --frozen python scripts/run_mcp_tool_smoke.py --init-minimal-base --base-project build/mcp-smoke/base-project --work-root build/mcp-smoke/work --output build/reports/mcp_tool_smoke_report.json --tools gm_safe_delete gm_create_object gm_event_add gm_maintenance_validate_json gm_room_instance_add gm_room_layer_add gm_verification_status gm_list_assets gm_project_info gm_search_references gm_workflow_duplicate gm_sprite_frame_count
-
       - name: Run tests
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
         run: uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q
 
-      - name: Upload MCP smoke diagnostics
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always() && matrix.os == 'windows-latest' && matrix.python-version == '3.13'
-        with:
-          name: mcp-tool-smoke-${{ matrix.os }}-py${{ matrix.python-version }}
-          path: build/reports/mcp_tool_smoke_report.json
-          if-no-files-found: warn
-
-  quality:
-    name: Quality/Coverage (ubuntu-latest, Py3.12)
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+  test_windows:
+    name: Test (windows-latest, Py${{ matrix.python-version }}, shard ${{ matrix.shard }}/2)
+    needs: [preflight]
+    if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
+      - name: Reduce Windows Defender I/O overhead on disposable runner
+        shell: pwsh
+        run: |
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:LOCALAPPDATA\uv", "$env:USERPROFILE\.cache" -ErrorAction SilentlyContinue
+          } catch {}
+
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
           enable-cache: true
           cache-dependency-glob: uv.lock
-          cache-suffix: py3.12
+          cache-suffix: windows-py${{ matrix.python-version }}
 
       - name: Install dependencies
-        run: uv sync --frozen --all-extras --python 3.12
+        env:
+          UV_LINK_MODE: copy
+        run: uv sync --frozen --all-extras --python ${{ matrix.python-version }}
 
-      - name: Build package
-        run: uv run --frozen python scripts/build_release.py --output-dir dist
+      - name: Run sharded tests
+        shell: pwsh
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          $files = @(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 2)
+          if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { exit 1 }
+          uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q @files
 
-      - name: Verify package privacy boundary
-        run: uv run --frozen python scripts/verify_package_artifacts.py dist
+  package_and_smoke:
+    name: Package & MCP Smoke (${{ matrix.os }})
+    needs: [preflight]
+    if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python-version: "3.12"
+            build_package: true
+          - os: windows-latest
+            python-version: "3.13"
+            build_package: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Reduce Windows Defender I/O overhead on disposable runner
+        if: matrix.os == 'windows-latest'
+        shell: pwsh
+        run: |
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:LOCALAPPDATA\uv" -ErrorAction SilentlyContinue
+          } catch {}
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: ${{ matrix.os }}-py${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-extras --python ${{ matrix.python-version }}
+
+      - name: Build and verify reproducible package
+        if: matrix.build_package
+        run: |
+          uv run --frozen python scripts/build_release.py --output-dir dist
+          uv run --frozen python scripts/verify_package_artifacts.py dist
+
+      - name: Run wheel packaging test
+        if: matrix.build_package
+        env:
+          GMS_MCP_PREBUILT_DIST_DIR: ${{ github.workspace }}/dist
+        run: uv run --frozen python -m pytest -m wheel -q
 
       - name: Run MCP tool smoke
         env:
@@ -108,10 +199,94 @@ jobs:
           GMS_MCP_EXPOSE_HOST_DIAGNOSTICS: "1"
         run: uv run --frozen python scripts/run_mcp_tool_smoke.py --init-minimal-base --base-project build/mcp-smoke/base-project --work-root build/mcp-smoke/work --output build/reports/mcp_tool_smoke_report.json --tools gm_safe_delete gm_create_object gm_event_add gm_maintenance_validate_json gm_room_instance_add gm_room_layer_add gm_verification_status gm_list_assets gm_project_info gm_search_references gm_workflow_duplicate gm_sprite_frame_count
 
-      - name: Generate quality reports
+      - name: Upload MCP smoke report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: mcp-tool-smoke-${{ matrix.os }}-py${{ matrix.python-version }}
+          path: build/reports/mcp_tool_smoke_report.json
+          if-no-files-found: warn
+
+  quality_shard:
+    name: Quality/Coverage Shard ${{ matrix.shard }}/2 (Py3.12)
+    needs: [preflight]
+    if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: ubuntu-py3.12
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-extras --python 3.12
+
+      - name: Run sharded coverage suite
         env:
-          GMS_MCP_PREBUILT_DIST_DIR: ${{ github.workspace }}/dist
-        run: uv run --frozen python scripts/generate_quality_reports.py
+          GMS_TEST_SUITE: "1"
+          COVERAGE_FILE: ${{ github.workspace }}/build/quality-shard-${{ matrix.shard }}/.coverage
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          mkdir -p build/quality-shard-${{ matrix.shard }} gamemaker
+          if ! compgen -G "gamemaker/*.yyp" > /dev/null; then
+            printf '{"resources":[], "MetaData":{"name":"minimal"}}\n' > gamemaker/minimal.yyp
+          fi
+          mapfile -t files < <(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 2)
+          uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q \
+            --junit-xml "build/quality-shard-${{ matrix.shard }}/pytest_results-${{ matrix.shard }}.xml" \
+            --cov=src --cov-config pyproject.toml --cov-report= --maxfail=1 \
+            "${files[@]}"
+
+      - name: Upload shard coverage and JUnit artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quality-shard-${{ matrix.shard }}
+          path: build/quality-shard-${{ matrix.shard }}
+          include-hidden-files: true
+          if-no-files-found: error
+
+  quality:
+    name: Quality/Coverage Report (Py3.12)
+    needs: [preflight, quality_shard, package_and_smoke]
+    if: needs.preflight.outputs.skip_for_verified_promotion != 'true' && needs.quality_shard.result == 'success' && needs.package_and_smoke.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+          cache-suffix: ubuntu-py3.12
+
+      - name: Install dependencies
+        run: uv sync --frozen --all-extras --python 3.12
+
+      - name: Download quality shards
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: quality-shard-*
+          path: build/quality-shards
+
+      - name: Download Linux MCP smoke report
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: mcp-tool-smoke-ubuntu-latest-py3.12
+          path: build/reports
+
+      - name: Combine shards and enforce coverage/tool gates
+        run: uv run --frozen python scripts/generate_quality_reports.py --merge-shards-dir build/quality-shards
 
       - name: Generate sanitized compatibility evidence
         run: >-
@@ -144,6 +319,8 @@ jobs:
 
   lint_and_types:
     name: Lint/Types (Py3.12)
+    needs: [preflight]
+    if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -153,7 +330,7 @@ jobs:
           version: "0.14.0"
           enable-cache: true
           cache-dependency-glob: uv.lock
-          cache-suffix: py3.12
+          cache-suffix: ubuntu-py3.12
 
       - name: Install dependencies
         run: uv sync --frozen --all-extras --python 3.12
@@ -171,6 +348,8 @@ jobs:
 
   dependency_audit:
     name: Dependency audit (Py3.12)
+    needs: [preflight]
+    if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -180,7 +359,7 @@ jobs:
           version: "0.14.0"
           enable-cache: true
           cache-dependency-glob: uv.lock
-          cache-suffix: py3.12
+          cache-suffix: ubuntu-py3.12
 
       - name: Install audit tooling from the committed lock
         run: uv sync --frozen --extra dev --python 3.12
@@ -194,6 +373,8 @@ jobs:
 
   telemetry_service:
     name: Telemetry service privacy/retention
+    needs: [preflight]
+    if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -216,6 +397,8 @@ jobs:
 
   mcp_conformance:
     name: MCP 2026-07-28 Conformance
+    needs: [preflight]
+    if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -225,16 +408,23 @@ jobs:
           version: "0.14.0"
           enable-cache: true
           cache-dependency-glob: uv.lock
-          cache-suffix: py3.12
+          cache-suffix: ubuntu-py3.12
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "26.15.1"
 
-      - name: Install server dependencies
-        run: uv sync --frozen --all-extras --python 3.12
+      - name: Install server dependencies and conformance CLI once
+        run: |
+          uv sync --frozen --all-extras --python 3.12 &
+          uv_pid=$!
+          mkdir -p build/conformance-cli
+          npm install --prefix build/conformance-cli --no-save --no-audit --no-fund @modelcontextprotocol/conformance@0.2.0-alpha.11 &
+          npm_pid=$!
+          wait "$uv_pid"
+          wait "$npm_pid"
 
-      - name: Start loopback Streamable HTTP server
+      - name: Start both conformance servers
         env:
           GM_PROJECT_ROOT: ${{ github.workspace }}/cli/tests/fixtures/mcp-conformance
           GMS_MCP_HTTP_BEARER_TOKEN: ci-conformance-bearer-token-2026-09-02
@@ -251,121 +441,111 @@ jobs:
             >build/reports/mcp-conformance/proxy.log 2>&1 &
           proxy_pid=$!
           echo "GMS_MCP_PROXY_PID=$proxy_pid" >> "$GITHUB_ENV"
-          for attempt in {1..30}; do
-            probe_code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-              --max-time 2 --request POST \
-              --header 'Content-Type: application/json' \
-              --header 'Accept: application/json, text/event-stream' \
-              --data '{}' http://127.0.0.1:8765/mcp || true)
-            if [ "$probe_code" = "400" ]; then
-              exit 0
-            fi
-            if ! kill -0 "$server_pid"; then
-              cat build/reports/mcp-conformance/server.log
-              exit 1
-            fi
-            if ! kill -0 "$proxy_pid"; then
-              cat build/reports/mcp-conformance/proxy.log
-              exit 1
-            fi
-            sleep 0.5
-          done
-          cat build/reports/mcp-conformance/server.log
-          cat build/reports/mcp-conformance/proxy.log
-          exit 1
-
-      - name: Run official protocol scenarios
-        run: |
-          scenarios=(
-            server-stateless
-            tools-list
-            tools-call-simple-text
-            tools-call-error
-            server-sse-multiple-streams
-            resources-list
-            sep-2164-resource-not-found
-            prompts-list
-            dns-rebinding-protection
-            caching
-            http-header-validation
-            http-custom-header-server-validation
-            input-required-result-unsupported-methods
-          )
-          for scenario in "${scenarios[@]}"; do
-            npx -y @modelcontextprotocol/conformance@0.2.0-alpha.11 server \
-              --url http://127.0.0.1:8765/mcp \
-              --scenario "$scenario" \
-              --spec-version 2026-07-28 \
-              --expected-failures cli/tests/mcp-conformance-expected-failures.yml \
-              --output-dir build/reports/mcp-conformance
-          done
-
-      - name: Stop conformance server
-        if: always()
-        run: |
-          if kill -0 "$GMS_MCP_PROXY_PID" 2>/dev/null; then
-            kill "$GMS_MCP_PROXY_PID"
-          fi
-          if kill -0 "$GMS_MCP_SERVER_PID" 2>/dev/null; then
-            kill "$GMS_MCP_SERVER_PID"
-          fi
-
-      - name: Start Resolve conformance fixture
-        run: |
           uv run --frozen python3 cli/tests/fixtures/mcp-resolve-conformance/server.py \
             >build/reports/mcp-conformance/resolve-server.log 2>&1 &
           resolve_server_pid=$!
           echo "GMS_MCP_RESOLVE_SERVER_PID=$resolve_server_pid" >> "$GITHUB_ENV"
-          for attempt in {1..30}; do
-            probe_code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
-              --max-time 2 --request POST \
-              --header 'Content-Type: application/json' \
-              --header 'Accept: application/json, text/event-stream' \
-              --data '{}' http://127.0.0.1:8766/mcp || true)
-            if [ "$probe_code" = "400" ]; then
-              exit 0
-            fi
-            if ! kill -0 "$resolve_server_pid"; then
-              cat build/reports/mcp-conformance/resolve-server.log
-              exit 1
-            fi
-            sleep 0.5
-          done
-          cat build/reports/mcp-conformance/resolve-server.log
-          exit 1
 
-      - name: Run official Resolve and input-required scenarios
+          wait_ready() {
+            local port=$1
+            for attempt in {1..40}; do
+              probe_code=$(curl --silent --output /dev/null --write-out '%{http_code}' \
+                --max-time 2 --request POST \
+                --header 'Content-Type: application/json' \
+                --header 'Accept: application/json, text/event-stream' \
+                --data '{}' "http://127.0.0.1:${port}/mcp" || true)
+              if [ "$probe_code" = "400" ]; then
+                return 0
+              fi
+              sleep 0.25
+            done
+            return 1
+          }
+
+          if ! wait_ready 8765 || ! wait_ready 8766; then
+            cat build/reports/mcp-conformance/server.log || true
+            cat build/reports/mcp-conformance/proxy.log || true
+            cat build/reports/mcp-conformance/resolve-server.log || true
+            exit 1
+          fi
+
+      - name: Run protocol and Resolve conformance suites in parallel
         run: |
-          scenarios=(
-            input-required-result-basic-elicitation
-            input-required-result-basic-sampling
-            input-required-result-basic-list-roots
-            input-required-result-request-state
-            input-required-result-multiple-input-requests
-            input-required-result-multi-round
-            input-required-result-missing-input-response
-            input-required-result-non-tool-request
-            input-required-result-result-type
-            input-required-result-unsupported-methods
-            input-required-result-tampered-state
-            input-required-result-capability-check
-            input-required-result-ignore-extra-params
-            input-required-result-validate-input
-          )
-          for scenario in "${scenarios[@]}"; do
-            npx -y @modelcontextprotocol/conformance@0.2.0-alpha.11 server \
-              --url http://127.0.0.1:8766/mcp \
-              --scenario "$scenario" \
-              --spec-version 2026-07-28 \
-              --output-dir build/reports/mcp-conformance
-          done
+          conformance_bin="$(find build/conformance-cli/node_modules/.bin -maxdepth 1 -type f -o -type l | head -n 1)"
+          if [ -z "$conformance_bin" ]; then
+            echo "Conformance binary not found in build/conformance-cli/node_modules/.bin"
+            exit 1
+          fi
 
-      - name: Stop Resolve conformance fixture
+          run_server_suite() {
+            local scenarios=(
+              server-stateless
+              tools-list
+              tools-call-simple-text
+              tools-call-error
+              server-sse-multiple-streams
+              resources-list
+              sep-2164-resource-not-found
+              prompts-list
+              dns-rebinding-protection
+              caching
+              http-header-validation
+              http-custom-header-server-validation
+              input-required-result-unsupported-methods
+            )
+            for scenario in "${scenarios[@]}"; do
+              "$conformance_bin" server \
+                --url http://127.0.0.1:8765/mcp \
+                --scenario "$scenario" \
+                --spec-version 2026-07-28 \
+                --expected-failures cli/tests/mcp-conformance-expected-failures.yml \
+                --output-dir build/reports/mcp-conformance
+            done
+          }
+
+          run_resolve_suite() {
+            local scenarios=(
+              input-required-result-basic-elicitation
+              input-required-result-basic-sampling
+              input-required-result-basic-list-roots
+              input-required-result-request-state
+              input-required-result-multiple-input-requests
+              input-required-result-multi-round
+              input-required-result-missing-input-response
+              input-required-result-non-tool-request
+              input-required-result-result-type
+              input-required-result-unsupported-methods
+              input-required-result-tampered-state
+              input-required-result-capability-check
+              input-required-result-ignore-extra-params
+              input-required-result-validate-input
+            )
+            for scenario in "${scenarios[@]}"; do
+              "$conformance_bin" server \
+                --url http://127.0.0.1:8766/mcp \
+                --scenario "$scenario" \
+                --spec-version 2026-07-28 \
+                --output-dir build/reports/mcp-conformance
+            done
+          }
+
+          run_server_suite &
+          server_suite_pid=$!
+          run_resolve_suite &
+          resolve_suite_pid=$!
+          rc=0
+          wait "$server_suite_pid" || rc=1
+          wait "$resolve_suite_pid" || rc=1
+          exit "$rc"
+
+      - name: Stop conformance servers
         if: always()
         run: |
-          if kill -0 "$GMS_MCP_RESOLVE_SERVER_PID" 2>/dev/null; then
-            kill "$GMS_MCP_RESOLVE_SERVER_PID"
-          fi
+          for pid in "$GMS_MCP_PROXY_PID" "$GMS_MCP_SERVER_PID" "$GMS_MCP_RESOLVE_SERVER_PID"; do
+            if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+              kill "$pid"
+            fi
+          done
 
       - name: Upload conformance reports
         if: always()
@@ -376,97 +556,105 @@ jobs:
           if-no-files-found: error
 
   mac_runner_session:
-    name: macOS Runner/Session (Py${{ matrix.python-version }})
-    runs-on: macos-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12", "3.13"]
+    name: macOS Runner/Session (Py3.11, 3.12, 3.13)
+    needs: [preflight]
+    if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
+    runs-on: macos-15
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python-version }}
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
           enable-cache: true
           cache-dependency-glob: uv.lock
-          cache-suffix: py${{ matrix.python-version }}
+          cache-suffix: macos-all-py
 
-      - name: Install dependencies
-        run: uv sync --frozen --all-extras --python ${{ matrix.python-version }}
+      - name: Install Python 3.11, 3.12, and 3.13 environments
+        run: |
+          UV_PROJECT_ENVIRONMENT=.venv-3.12 uv sync --frozen --all-extras --python 3.12
+          UV_PROJECT_ENVIRONMENT=.venv-3.11 uv sync --frozen --all-extras --python 3.11
+          UV_PROJECT_ENVIRONMENT=.venv-3.13 uv sync --frozen --all-extras --python 3.13
 
       - name: Run full macOS suite (Py3.12)
-        if: matrix.python-version == '3.12'
+        env:
+          UV_PROJECT_ENVIRONMENT: .venv-3.12
+          PYTHONDONTWRITEBYTECODE: "1"
         run: uv run --frozen python3 cli/tests/python/run_all_tests.py -m "not wheel"
 
-      - name: Run macOS runner, session, and process-safety tests
-        if: matrix.python-version != '3.12'
-        run: >-
-          uv run --frozen python3 -m pytest -n auto --dist=worksteal -q
-          cli/tests/python/test_runner_macos_ownership.py
-          cli/tests/python/test_runner_session_integration.py
-          cli/tests/python/test_run_session.py
-          cli/tests/python/test_parallel_runtime.py
-          cli/tests/python/test_subprocess_runner_regressions.py
-          cli/tests/python/test_background_builds.py
-          cli/tests/python/test_igor_platform_mapping.py
-          cli/tests/python/test_runtime_manager.py
-          cli/tests/python/test_verification_policy.py
-          cli/tests/python/test_security_process_install.py
+      - name: Run macOS runner, session, and process-safety tests (Py3.11 & Py3.13)
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          suite=(
+            cli/tests/python/test_runner_macos_ownership.py
+            cli/tests/python/test_runner_session_integration.py
+            cli/tests/python/test_run_session.py
+            cli/tests/python/test_parallel_runtime.py
+            cli/tests/python/test_subprocess_runner_regressions.py
+            cli/tests/python/test_background_builds.py
+            cli/tests/python/test_igor_platform_mapping.py
+            cli/tests/python/test_runtime_manager.py
+            cli/tests/python/test_verification_policy.py
+            cli/tests/python/test_security_process_install.py
+          )
+          UV_PROJECT_ENVIRONMENT=.venv-3.11 uv run --frozen python3 -m pytest -n auto --dist=worksteal -q "${suite[@]}" &
+          p311=$!
+          UV_PROJECT_ENVIRONMENT=.venv-3.13 uv run --frozen python3 -m pytest -n auto --dist=worksteal -q "${suite[@]}" &
+          p313=$!
+          rc=0
+          wait "$p311" || rc=1
+          wait "$p313" || rc=1
+          exit "$rc"
 
   real_gamemaker_smoke:
-    name: Real GameMaker Smoke (${{ matrix.host_platform }}, ${{ matrix.fixture_name }})
+    name: Real GameMaker Smoke (${{ matrix.host_platform }})
     # The gamemaker-ci environment admits only dev, pre-release, and main.
     # Licensed jobs run on disposable GitHub-hosted VMs, never studio machines.
+    needs: [preflight]
     if: >-
-      (github.event_name == 'push' && vars.GMS_MCP_REAL_SMOKE_ENABLED == 'true') ||
-      (github.event_name == 'workflow_dispatch' && inputs.run_real_gamemaker_smoke)
+      (
+        (github.event_name == 'push' && vars.GMS_MCP_REAL_SMOKE_ENABLED == 'true') ||
+        (github.event_name == 'workflow_dispatch' && inputs.run_real_gamemaker_smoke)
+      ) && needs.preflight.outputs.skip_for_verified_promotion != 'true'
     environment: gamemaker-ci
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
-      max-parallel: 3
       matrix:
         include:
           - host_platform: linux
             runner: ubuntu-24.04
-            fixture_name: gm-2024
-            expected_runtime: 2024.14.4.268
-          - host_platform: linux
-            runner: ubuntu-24.04
-            fixture_name: gm-2026-lts
-            expected_runtime: 2026.1.1.30
+            expected_runtime_2024: 2024.14.4.268
+            expected_runtime_2026_lts: 2026.1.1.30
           - host_platform: windows
             runner: windows-2025
-            fixture_name: gm-2024
-            expected_runtime: 2024.14.4.268
-          - host_platform: windows
-            runner: windows-2025
-            fixture_name: gm-2026-lts
-            expected_runtime: 2026.1.1.30
+            expected_runtime_2024: 2024.14.4.268
+            expected_runtime_2026_lts: 2026.1.1.30
           - host_platform: macos
             runner: macos-15
-            fixture_name: gm-2024
-            expected_runtime: 2024.14.4.268
-          - host_platform: macos
-            runner: macos-15
-            fixture_name: gm-2026-lts
-            expected_runtime: 2026.1.1.30
+            expected_runtime_2024: 2024.14.4.268
+            expected_runtime_2026_lts: 2026.1.1.30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Reduce Windows Defender I/O overhead on disposable runner
+        if: matrix.host_platform == 'windows'
+        shell: pwsh
+        run: |
+          try {
+            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
+            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.gms-mcp-ci" -ErrorAction SilentlyContinue
+          } catch {}
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
           enable-cache: true
           cache-dependency-glob: uv.lock
-          cache-suffix: py3.12
+          cache-suffix: ${{ matrix.host_platform }}-py3.12
 
       - name: Install dependencies
         run: uv sync --frozen --all-extras --python 3.12
@@ -474,42 +662,101 @@ jobs:
       - name: Install official Ubuntu GameMaker prerequisites
         if: matrix.host_platform == 'linux'
         run: >-
-          sudo apt-get update && sudo apt-get install -y
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends
           build-essential clang curl ffmpeg libcurl4-openssl-dev libfuse2
           libgl1-mesa-dev libglu1-mesa-dev libopenal-dev libssl-dev
           libxrandr-dev libxxf86vm-dev openssh-server pulseaudio zlib1g-dev
 
-      - name: Install ephemeral GameMaker runtime and licence
+      - name: Install both ephemeral GameMaker runtimes and licence
         env:
           GAMEMAKER_ACCESS_KEY: ${{ secrets.GAMEMAKER_ACCESS_KEY }}
-        run: uv run --frozen python scripts/setup_gamemaker_ci.py "${{ matrix.expected_runtime }}"
-
-      - name: Run real GameMaker fixture smoke
         run: >-
-          uv run --frozen python scripts/run_real_gamemaker_smoke.py
-          --fixture-name "${{ matrix.fixture_name }}"
-          --expected-runtime-version "${{ matrix.expected_runtime }}"
-          --required
-          --privacy-safe-output
-          --output "build/reports/real_gamemaker_smoke-${{ matrix.host_platform }}-${{ matrix.fixture_name }}.json"
+          uv run --frozen python scripts/setup_gamemaker_ci.py
+          "${{ matrix.expected_runtime_2024 }}"
+          "${{ matrix.expected_runtime_2026_lts }}"
+
+      - name: Run real GameMaker fixture smokes (gm-2024 and gm-2026-lts)
+        shell: bash
+        run: |
+          uv run --frozen python scripts/run_real_gamemaker_smoke.py \
+            --fixture-name gm-2024 \
+            --expected-runtime-version "${{ matrix.expected_runtime_2024 }}" \
+            --required \
+            --privacy-safe-output \
+            --output "build/reports/real_gamemaker_smoke-${{ matrix.host_platform }}-gm-2024.json"
+          uv run --frozen python scripts/run_real_gamemaker_smoke.py \
+            --fixture-name gm-2026-lts \
+            --expected-runtime-version "${{ matrix.expected_runtime_2026_lts }}" \
+            --required \
+            --privacy-safe-output \
+            --output "build/reports/real_gamemaker_smoke-${{ matrix.host_platform }}-gm-2026-lts.json"
 
       - name: Delete ephemeral GameMaker licence
         if: always()
         run: uv run --frozen python scripts/setup_gamemaker_ci.py --cleanup
 
-      - name: Upload real GameMaker smoke report
+      - name: Upload real GameMaker smoke reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: real-gamemaker-smoke-${{ matrix.host_platform }}-${{ matrix.fixture_name }}
-          path: build/reports/real_gamemaker_smoke-${{ matrix.host_platform }}-${{ matrix.fixture_name }}.json
+          name: real-gamemaker-smoke-${{ matrix.host_platform }}
+          path: |
+            build/reports/real_gamemaker_smoke-${{ matrix.host_platform }}-gm-2024.json
+            build/reports/real_gamemaker_smoke-${{ matrix.host_platform }}-gm-2026-lts.json
           if-no-files-found: warn
+
+  reverify_gamemaker_certification:
+    name: Re-verify Promoted GameMaker Certification
+    needs: [preflight]
+    if: >-
+      github.event_name == 'push' &&
+      vars.GMS_MCP_REAL_SMOKE_ENABLED == 'true' &&
+      needs.preflight.outputs.skip_for_verified_promotion == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download and cryptographically re-verify upstream GameMaker certifications
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PYTHONPATH=. python3 scripts/verify_promoted_tree.py \
+            --repo "${{ github.repository }}" \
+            --target-branch "${{ github.ref_name }}" \
+            --head-tree "${{ needs.preflight.outputs.head_tree }}" \
+            --require-certification \
+            --output-dir build/release-certification
+          if [ ! -f build/release-certification/certification_origin.json ]; then
+            echo "Verified-tree promotion did not produce certification_origin.json"
+            exit 1
+          fi
+
+      - name: Upload verified certification bundle for publish workflow
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: real-gamemaker-smoke-promoted
+          path: build/release-certification
+          if-no-files-found: error
 
   # Summary job - this is the ONE check you require in branch protection
   ci:
     name: ci
     runs-on: ubuntu-latest
-    needs: [test, quality, lint_and_types, dependency_audit, telemetry_service, mcp_conformance, mac_runner_session, real_gamemaker_smoke]
+    needs:
+      - preflight
+      - test_linux
+      - test_windows
+      - package_and_smoke
+      - quality_shard
+      - quality
+      - lint_and_types
+      - dependency_audit
+      - telemetry_service
+      - mcp_conformance
+      - mac_runner_session
+      - real_gamemaker_smoke
+      - reverify_gamemaker_certification
     if: always()
     steps:
       - name: Check test results
@@ -518,38 +765,46 @@ jobs:
           MANUAL_REAL_GAMEMAKER_SMOKE_REQUESTED: ${{ inputs.run_real_gamemaker_smoke }}
           REAL_GAMEMAKER_SMOKE_ENABLED: ${{ vars.GMS_MCP_REAL_SMOKE_ENABLED }}
           REAL_GAMEMAKER_SMOKE_RESULT: ${{ needs.real_gamemaker_smoke.result }}
+          REVERIFY_CERT_RESULT: ${{ needs.reverify_gamemaker_certification.result }}
+          PREFLIGHT_RESULT: ${{ needs.preflight.result }}
+          PROMOTION_FAST_PATH: ${{ needs.preflight.outputs.skip_for_verified_promotion }}
         run: |
-          if [ "${{ needs.test.result }}" != "success" ]; then
-            echo "Tests failed or were cancelled"
+          if [ "$PREFLIGHT_RESULT" != "success" ]; then
+            echo "Preflight failed or was cancelled"
             exit 1
           fi
-          if [ "${{ needs.quality.result }}" != "success" ]; then
-            echo "Quality/coverage failed or was cancelled"
-            exit 1
+
+          if [ "$PROMOTION_FAST_PATH" = "true" ]; then
+            echo "Verified-tree promotion fast-path active (certified commit: ${{ needs.preflight.outputs.certified_revision }} from ${{ needs.preflight.outputs.upstream_branch }} run ${{ needs.preflight.outputs.upstream_run_id }})."
+          else
+            for pair in \
+              "test_linux:${{ needs.test_linux.result }}" \
+              "test_windows:${{ needs.test_windows.result }}" \
+              "package_and_smoke:${{ needs.package_and_smoke.result }}" \
+              "quality_shard:${{ needs.quality_shard.result }}" \
+              "quality:${{ needs.quality.result }}" \
+              "lint_and_types:${{ needs.lint_and_types.result }}" \
+              "dependency_audit:${{ needs.dependency_audit.result }}" \
+              "telemetry_service:${{ needs.telemetry_service.result }}" \
+              "mcp_conformance:${{ needs.mcp_conformance.result }}" \
+              "mac_runner_session:${{ needs.mac_runner_session.result }}"; do
+              name="${pair%%:*}"
+              res="${pair#*:}"
+              if [ "$res" != "success" ]; then
+                echo "Job $name failed or was cancelled ($res)"
+                exit 1
+              fi
+            done
           fi
-          if [ "${{ needs.lint_and_types.result }}" != "success" ]; then
-            echo "Lint/types failed or were cancelled"
-            exit 1
-          fi
-          if [ "${{ needs.dependency_audit.result }}" != "success" ]; then
-            echo "Dependency audit failed or was cancelled"
-            exit 1
-          fi
-          if [ "${{ needs.telemetry_service.result }}" != "success" ]; then
-            echo "Telemetry service privacy/retention tests failed or were cancelled"
-            exit 1
-          fi
-          if [ "${{ needs.mcp_conformance.result }}" != "success" ]; then
-            echo "MCP conformance failed or was cancelled"
-            exit 1
-          fi
-          if [ "${{ needs.mac_runner_session.result }}" != "success" ]; then
-            echo "macOS runner/session tests failed or were cancelled"
-            exit 1
-          fi
+
           if { [ "$EVENT_NAME" = "push" ] && [ "$REAL_GAMEMAKER_SMOKE_ENABLED" = "true" ]; } ||
              { [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$MANUAL_REAL_GAMEMAKER_SMOKE_REQUESTED" = "true" ]; }; then
-            if [ "$REAL_GAMEMAKER_SMOKE_RESULT" != "success" ]; then
+            if [ "$PROMOTION_FAST_PATH" = "true" ]; then
+              if [ "$REVERIFY_CERT_RESULT" != "success" ] || [ "$REAL_GAMEMAKER_SMOKE_RESULT" != "skipped" ]; then
+                echo "Verified-tree promotion certification re-verification failed ($REVERIFY_CERT_RESULT)"
+                exit 1
+              fi
+            elif [ "$REAL_GAMEMAKER_SMOKE_RESULT" != "success" ]; then
               echo "Requested real GameMaker smoke matrix failed, was skipped, or was cancelled"
               exit 1
             fi
@@ -557,4 +812,5 @@ jobs:
             echo "Real GameMaker smoke executed without an authorized push or manual request"
             exit 1
           fi
+
           echo "All tests passed!"
