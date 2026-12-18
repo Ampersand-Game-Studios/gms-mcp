@@ -27,6 +27,24 @@ class TestRuntimeManager(unittest.TestCase):
             self.assertTrue(self.manager.pin("2024.1.1.1"))
         self.assertEqual((self.project_root / ".gms_mcp" / ".gitignore").read_bytes(), b"*\n")
 
+    def test_pin_accepts_folder_names_prefixes_and_a_leading_v(self):
+        installed = [
+            RuntimeInfo("2024.13.1.193", "/rt/a", "/rt/a/Igor", True, "stable"),
+            RuntimeInfo("2024.11.0.226", "/rt/b", "/rt/b/Igor", True, "stable"),
+            RuntimeInfo("2024.11.0.227", "/rt/c", "/rt/c/Igor", True, "stable"),
+        ]
+        with mock.patch.object(RuntimeManager, "list_installed", return_value=installed):
+            self.assertEqual(self.manager.resolve_installed_version("runtime-2024.13.1.193"), "2024.13.1.193")
+            self.assertEqual(self.manager.resolve_installed_version(" v2024.13.1.193 "), "2024.13.1.193")
+            self.assertEqual(self.manager.resolve_installed_version("2024.13.1"), "2024.13.1.193")
+            # Ambiguous or unknown names are never guessed.
+            self.assertIsNone(self.manager.resolve_installed_version("2024.11.0"))
+            self.assertIsNone(self.manager.resolve_installed_version("2024.13.1.19"))
+            self.assertEqual(self.manager.pin("runtime-2024.13.1.193"), "2024.13.1.193")
+            self.assertEqual(self.manager.get_pinned(), "2024.13.1.193")
+            self.assertIsNone(self.manager.pin("2024.11.0"))
+            self.assertEqual(self.manager.select("2024.13.1").version, "2024.13.1.193")
+
     def test_pin_unpin(self):
         # Create a dummy runtime so we can pin it
         # Note: RuntimeManager.pin validates version exists via list_installed

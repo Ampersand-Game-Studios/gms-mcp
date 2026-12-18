@@ -84,10 +84,10 @@ class TestFactoryDefaults(TestNamingConfigBase):
             self.assertIn(asset_type, rules, f"Missing rule for {asset_type}")
 
     def test_default_object_prefix(self):
-        """Verify default object prefix is o_."""
+        """Verify default object prefixes are o_ and obj_."""
         defaults = get_factory_defaults()
         object_rule = defaults["naming"]["rules"]["object"]
-        self.assertEqual(object_rule["prefix"], "o_")
+        self.assertEqual(object_rule["prefix"], ["o_", "obj_"])
 
     def test_default_sprite_prefix(self):
         """Verify default sprite prefix is spr_."""
@@ -167,9 +167,9 @@ class TestConfigLoading(TestNamingConfigBase):
         self.assertEqual(font_rule["prefix"], "font_")
 
         # Other rules should still have defaults
-        self.assertEqual(config.get_rule("object")["prefix"], "o_")
+        self.assertEqual(config.get_rule("object")["prefix"], ["o_", "obj_"])
         self.assertEqual(config.get_rule("sprite")["prefix"], "spr_")
-        self.assertEqual(config.get_rule("room")["prefix"], "r_")
+        self.assertEqual(config.get_rule("room")["prefix"], ["r_", "rm_", "room_"])
 
 
 class TestNamingEnabled(TestNamingConfigBase):
@@ -466,7 +466,7 @@ class TestConfigManagerMethods(TestNamingConfigBase):
         config = NamingConfig(self.project_root)
 
         # Initial state - uses defaults
-        self.assertEqual(config.get_rule("object")["prefix"], "o_")
+        self.assertEqual(config.get_rule("object")["prefix"], ["o_", "obj_"])
 
         # Create a config file with different settings
         project_config = {"naming": {"rules": {"object": {"prefix": "obj_"}}}}

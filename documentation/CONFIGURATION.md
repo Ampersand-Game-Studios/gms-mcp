@@ -34,9 +34,9 @@ You can also create the config file manually or by copying the example below.
     "enabled": true,
     "rules": {
       "object": {
-        "prefix": "o_",
-        "pattern": "^o_[a-z0-9_]*$",
-        "description": "Objects should start with o_ prefix"
+        "prefix": ["o_", "obj_"],
+        "pattern": "^(o_|obj_)[a-z0-9_]*$",
+        "description": "Objects should start with o_ or obj_ prefix"
       },
       "sprite": {
         "prefix": "spr_",
@@ -50,9 +50,9 @@ You can also create the config file manually or by copying the example below.
         "description": "Scripts should be snake_case (constructors can be PascalCase)"
       },
       "room": {
-        "prefix": "r_",
-        "pattern": "^r_[a-z0-9_]*$",
-        "description": "Rooms should start with r_ prefix"
+        "prefix": ["r_", "rm_", "room_"],
+        "pattern": "^(r_|rm_|room_)[a-z0-9_]*$",
+        "description": "Rooms should start with r_, rm_ or room_ prefix"
       },
       "font": {
         "prefix": "fnt_",

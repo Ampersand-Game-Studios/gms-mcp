@@ -152,6 +152,33 @@ class RoomAsset(BaseAsset):
         return bool(re.match(pattern, name))
 
 
+def folder_request(name: str, path: str = "", parent_path: str = "") -> tuple[str, str]:
+    """Turn the ways a folder is naturally asked for into its name and ``folders/.../Name.yy`` path.
+
+    ``path`` is the folder's own path ("folders/UI/Menus.yy", "folders/UI/Menus", "UI/Menus") or,
+    when its last part is not the name, the folder to put it in ("folders/UI.yy", "folders/UI/",
+    "folders"). ``parent_path`` is always the folder to put it in. A name with slashes
+    ("UI/Menus") nests under them. Backslashes count as slashes. Empty means the top level.
+    """
+    segments = [part.strip() for part in str(name or "").replace("\\", "/").split("/") if part.strip()]
+    leaf = segments[-1] if segments else str(name or "").strip()
+    nesting = segments[:-1]
+
+    def folder_dir(raw: str) -> str:
+        text = str(raw or "").strip().replace("\\", "/").strip("/")
+        text = text.removesuffix(".yy")
+        parts = [part for part in text.split("/") if part]
+        if parts and parts[0] == "folders":
+            parts = parts[1:]
+        return "/".join(["folders", *parts])
+
+    own = folder_dir(path)
+    if path and own != "folders" and own.rsplit("/", 1)[-1].casefold() == leaf.casefold():
+        return leaf, f"{own.rsplit('/', 1)[0]}/{leaf}.yy"
+    base = folder_dir(parent_path) if parent_path and not path else own
+    return leaf, "/".join([base, *nesting, f"{leaf}.yy"])
+
+
 class FolderAsset(BaseAsset):
     """GameMaker Folder asset."""
 
@@ -262,10 +289,17 @@ class FolderAsset(BaseAsset):
         if safe_project_path(project_root.resolve(), folder_path) is None or not folder_path.startswith("folders/"):
             raise ValueError(f"Unsafe logical folder path: {folder_path}")
         enclosing = Path(folder_path).parent.as_posix()
-        if enclosing != "folders" and not any(
-            isinstance(folder, dict) and folder.get("folderPath") == enclosing + ".yy" for folder in folders
-        ):
-            raise ValueError(f"Missing enclosing folder: {enclosing}.yy")
+        # Like mkdir -p: create the enclosing folders that are not there yet, outermost first.
+        ancestor = "folders"
+        for part in Path(enclosing).parts[1:]:
+            ancestor = f"{ancestor}/{part}"
+            if not any(
+                isinstance(folder, dict)
+                and str(folder.get("folderPath") or "").replace("\\", "/").casefold() == f"{ancestor}.yy".casefold()
+                for folder in folders
+            ):
+                insert_into_folders(folders, part, f"{ancestor}.yy")
+                print(f"[OK] Added enclosing folder '{ancestor}.yy'")
         from ..exceptions import AssetExistsError
 
         # Folder names only need to be unique among siblings that share a parent path.
@@ -282,8 +316,8 @@ class FolderAsset(BaseAsset):
 
         if any(_same_destination(folder) for folder in folders):
             raise AssetExistsError(
-                f"Folder destination collision for '{name}'; provide a replacement name. "
-                "Existing folders are never reused."
+                f"Folder '{folder_path}' already exists. Use it as parent_path for assets that belong in it, or "
+                "choose another name; existing folders are never reused."
             )
         success = insert_into_folders(folders, name, folder_path)
 
@@ -308,7 +342,7 @@ class FolderAsset(BaseAsset):
         rule = config.get_rule("folder")
         if not rule:
             # Fallback to default folder validation
-            allowed_chars = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_/ ")
+            allowed_chars = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_/ -")
             return all(c in allowed_chars for c in name)
         pattern = rule.get("pattern")
         if not pattern:

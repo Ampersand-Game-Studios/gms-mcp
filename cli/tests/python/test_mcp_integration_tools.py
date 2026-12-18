@@ -279,6 +279,83 @@ class TestMCPIntegrationTools(unittest.TestCase):
         self.assertTrue(any(error["field"] == "parent_path" for error in rejected["validation_errors"]))
         self.assertFalse((self.project_root / "objects" / "o_missing_parent").exists())
 
+    def test_folder_forms_agents_send_are_accepted(self):
+        root = str(self.project_root)
+        for arguments in (
+            {"name": "Enemies"},
+            {"name": "Flying", "parent_path": "folders\\Enemies.yy"},
+            {"name": "Ground", "path": "folders/Enemies"},
+            {"name": "Zones", "path": "folders/World/Zones.yy"},
+            {"name": "Boss-Fights", "path": ""},
+        ):
+            with self.subTest(arguments=arguments):
+                created = self._call_tool("gm_create_folder", {**arguments, "project_root": root})
+                self.assertTrue(created.get("ok"), msg=created)
+
+        from gms_helpers.utils import load_json_loose
+
+        project = load_json_loose(self.project_root / "TestProject.yyp")
+        folder_paths = {folder["folderPath"] for folder in project["Folders"]}
+        self.assertLessEqual(
+            {
+                "folders/Enemies.yy",
+                "folders/Enemies/Flying.yy",
+                "folders/Enemies/Ground.yy",
+                "folders/World.yy",
+                "folders/World/Zones.yy",
+                "folders/Boss-Fights.yy",
+            },
+            folder_paths,
+        )
+
+    def test_backslash_parent_path_is_read_as_a_project_path(self):
+        self.assertTrue(
+            self._call_tool("gm_create_folder", {"name": "Actors", "project_root": str(self.project_root)})["ok"]
+        )
+        created = self._call_tool(
+            "gm_create_object",
+            {"name": "obj_actor", "parent_path": "folders\\Actors.yy", "project_root": str(self.project_root)},
+        )
+        self.assertTrue(created.get("ok"), msg=created)
+
+        from gms_helpers.utils import load_json_loose
+
+        object_data = load_json_loose(self.project_root / "objects" / "obj_actor" / "obj_actor.yy")
+        self.assertEqual(object_data["parent"]["path"], "folders/Actors.yy")
+
+    def test_name_the_project_policy_refuses_is_an_invalid_argument(self):
+        result = self._call_tool("gm_create_object", {"name": "o_padded ", "project_root": str(self.project_root)})
+
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "Invalid MCP tool arguments")
+        self.assertIn("whitespace", result["validation_errors"][0]["message"])
+
+    def test_a_project_that_already_fails_to_compile_still_accepts_new_assets(self):
+        broken = {"ok": False, "error_lines": ["scripts/scr_old/scr_old.gml:3: unexpected symbol"]}
+        with (
+            patch.dict(os.environ, {"GMS_MCP_POST_MUTATION_VERIFY": "smart"}),
+            patch("gms_helpers.transactions.compile_verify_project", return_value=broken) as compile_check,
+        ):
+            first = self._call_tool("gm_create_object", {"name": "o_first", "project_root": str(self.project_root)})
+            self.assertEqual(compile_check.call_count, 3)  # the change, the project before it, the retried change
+            second = self._call_tool("gm_create_object", {"name": "o_second", "project_root": str(self.project_root)})
+            self.assertEqual(compile_check.call_count, 4)  # the recorded result is reused
+
+        for result, name in ((first, "o_first"), (second, "o_second")):
+            self.assertTrue(result.get("ok"), msg=result)
+            self.assertTrue(any("failed to compile before this change" in w for w in result["transaction"]["warnings"]))
+            self.assertTrue((self.project_root / "objects" / name / f"{name}.yy").exists())
+
+    def test_an_asset_missing_from_disk_does_not_block_new_assets(self):
+        root = str(self.project_root)
+        self.assertTrue(self._call_tool("gm_create_script", {"name": "scr_gone", "project_root": root})["ok"])
+        (self.project_root / "scripts" / "scr_gone" / "scr_gone.yy").unlink()
+
+        for tool_name, name in (("gm_create_script", "scr_next"), ("gm_create_object", "o_next")):
+            with self.subTest(tool_name=tool_name):
+                created = self._call_tool(tool_name, {"name": name, "project_root": root})
+                self.assertTrue(created.get("ok"), msg=created)
+
     def test_mcp_boundary_rejects_path_like_resource_names(self):
         result = self._call_tool(
             "gm_create_script",

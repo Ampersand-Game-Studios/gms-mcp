@@ -648,3 +648,78 @@ def test_c9_registration_collision_is_atomic_and_same_path_is_idempotent(tmp_pat
     result = yyp_registry.register_assets(root, [original_path])
     assert result["already_registered"] == [original_path]
     assert yyp.read_bytes() == before
+
+
+def test_igor_build_root_validates_gms_mcp_as_ancestor_not_private_leaf(tmp_path, monkeypatch):
+    """~/.gms-mcp is shared with plain-mkdir writers; only build/ should require private=True."""
+    from gms_helpers.runner import GameMakerRunner
+    from gms_helpers.runner_support import igor as igor_mod
+
+    fake_home = tmp_path / "home"
+    (fake_home / ".gms-mcp").mkdir(parents=True)
+    seen: list[Path] = []
+
+    def fake_private_directory(path: Path) -> Path:
+        seen.append(path)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    monkeypatch.setattr(igor_mod.Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setattr(igor_mod, "private_directory", fake_private_directory)
+
+    runner = GameMakerRunner(project(tmp_path))
+    result = runner._system_temp_root()
+
+    assert result == fake_home / ".gms-mcp" / "build"
+    assert seen == [fake_home / ".gms-mcp" / "build"]
+
+
+def test_windows_diagnostic_log_dir_does_not_require_private_dacl_on_gms_mcp_root(tmp_path, monkeypatch):
+    from gms_mcp.server import log_paths
+
+    fake_home = tmp_path / "home"
+    (fake_home / ".gms-mcp").mkdir(parents=True)
+    seen: list[Path] = []
+
+    def fake_make_private(path: Path) -> Path:
+        seen.append(path)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
+
+    monkeypatch.setattr(log_paths, "_WINDOWS", True)
+    monkeypatch.setattr(log_paths.Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setattr(log_paths, "_make_private_directory", fake_make_private)
+
+    proj = project(tmp_path)
+    out = log_paths.diagnostic_log_dir(proj)
+
+    assert out.parent == fake_home / ".gms-mcp" / "logs"
+    assert seen == [out]
+
+
+def test_transactional_replace_retries_windows_sharing_violation(tmp_path, monkeypatch):
+    from gms_helpers import transactions as tx_mod
+
+    src = tmp_path / "source.tmp"
+    dst = tmp_path / "target.yyp"
+    src.write_text("new", encoding="utf-8")
+    dst.write_text("old", encoding="utf-8")
+
+    real_replace = Path.replace
+    attempts = 0
+
+    def flaky_replace(self: Path, target: Path) -> Path:
+        nonlocal attempts
+        attempts += 1
+        if attempts < 3:
+            raise PermissionError("sharing violation")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(tx_mod, "_WINDOWS", True)
+    monkeypatch.setattr(tx_mod.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(Path, "replace", flaky_replace)
+
+    replaced = tx_mod.transactional_replace(src, dst)
+    assert replaced == dst
+    assert attempts == 3
+    assert dst.read_text(encoding="utf-8") == "new"

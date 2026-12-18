@@ -10,7 +10,7 @@ from .update_status import get_update_status
 
 
 def _doctor_usage() -> str:
-    return "usage: gms-mcp [server|doctor|init] ..."
+    return "usage: gms-mcp [server|doctor|init|upgrade] ..."
 
 
 def _print_human(report: dict[str, Any]) -> None:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import PurePosixPath
 from typing import Annotated, Any, Dict
 
 from mcp.server.mcpserver import Resolve
@@ -107,6 +108,12 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         resolver = resolution_runtime.name_collision_resolver(tool_name)
 
         async def resolve_workflow_name(ctx: Context, asset_path: str, new_name: str, project_root: str = "."):
+            if tool_name == "gm_workflow_rename":
+                from gms_helpers.workflow import rename_target_problem
+
+                if rename_target_problem(PurePosixPath(asset_path.replace("\\", "/")).stem, new_name.strip()):
+                    # The asset collides only with itself; argument validation explains why that fails.
+                    return None
             try:
                 return await resolver(new_name, project_root, ctx)
             except ProjectAccessError:
@@ -281,8 +288,8 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         """Replace a sprite frame's PNG source.
 
         Args:
-            asset_path: Sprite .yy path relative to project root
-            png: Project-relative path to replacement PNG file (absolute paths are rejected)
+            asset_path: Sprite name or its .yy path relative to project root
+            png: Replacement PNG inside the project (relative to project root, or absolute)
             frame: Frame index to replace (0-indexed, default: 0)
         """
         repo_root = _resolve_repo_root(project_root)
@@ -322,9 +329,9 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         """Add a frame to an existing sprite.
 
         Args:
-            sprite_path: Sprite .yy path relative to project root
+            sprite_path: Sprite name or its .yy path relative to project root
             position: Insert position (0-indexed, -1 = append at end)
-            source_png: Optional project-relative PNG path (absolute paths are rejected; creates blank if empty)
+            source_png: Optional PNG inside the project, relative or absolute (creates blank if empty)
         """
         repo_root = _resolve_repo_root(project_root)
         _ensure_cli_on_sys_path(repo_root)
@@ -367,7 +374,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         """Remove a frame from an existing sprite.
 
         Args:
-            sprite_path: Sprite .yy path relative to project root
+            sprite_path: Sprite name or its .yy path relative to project root
             position: Frame index to remove (0-indexed)
         """
         repo_root = _resolve_repo_root(project_root)
@@ -404,7 +411,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         """Duplicate an existing frame within a sprite.
 
         Args:
-            sprite_path: Sprite .yy path relative to project root
+            sprite_path: Sprite name or its .yy path relative to project root
             source_position: Frame index to duplicate (0-indexed)
             target_position: Where to insert duplicate (-1 = after source)
         """
@@ -446,6 +453,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         frame_width: int = 0,
         frame_height: int = 0,
         columns: int = 0,
+        frame_count: int = 0,
         project_root: str = ".",
         prefer_cli: bool = False,
         output_mode: OutputMode = "full",
@@ -453,10 +461,13 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         quiet: bool = False,
         ctx: Context | None = None,
     ) -> Dict[str, Any]:
-        """Import a PNG strip or sheet (source, project-relative) as a new sprite called name.
+        """Import a PNG strip or sheet (source, a PNG inside the project) as a new sprite called name.
 
         layout: "horizontal", "vertical" or "grid". frame_width, frame_height and columns (grid
-        only) are detected when 0. parent_path: an existing folder; default the Sprites folder.
+        only) are detected when 0; a strip without them is read as square frames, so pass
+        frame_count (or the frame size) when its frames are not square. On a grid, frame_count
+        keeps only the first frame_count cells. parent_path: an existing folder; default the
+        Sprites folder.
         """
         repo_root = _resolve_repo_root(project_root)
         _ensure_cli_on_sys_path(repo_root)
@@ -470,6 +481,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
             frame_width=frame_width if frame_width > 0 else None,
             frame_height=frame_height if frame_height > 0 else None,
             columns=columns if columns > 0 else None,
+            frame_count=frame_count if frame_count > 0 else None,
             project_root=project_root,
         )
         cli_args = ["sprite-frames", "import-strip", "--parent-path", parent_path, "--layout", layout]
@@ -479,6 +491,8 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
             cli_args.extend(["--frame-height", str(frame_height)])
         if columns > 0:
             cli_args.extend(["--columns", str(columns)])
+        if frame_count > 0:
+            cli_args.extend(["--frame-count", str(frame_count)])
         cli_args.extend(["--", name, source])
 
         return await _run_with_fallback(

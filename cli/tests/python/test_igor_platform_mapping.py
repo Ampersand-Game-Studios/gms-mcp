@@ -163,6 +163,50 @@ class TestRunnerCommandSelection(unittest.TestCase):
             any(str(arg).startswith("--tf=") and str(arg).endswith("test_project.zip") for arg in captured_cmd)
         )
 
+    def test_compile_project_uses_windows_compile_on_runtime_2026(self):
+        runner = GameMakerRunner(self.project_root)
+        captured_cmd = []
+
+        def fake_find_runtime_2026():
+            runner.runtime_path = Path("/fake/runtime-2026.1.1.30")
+            return Path("/fake/Igor.exe")
+
+        def fake_run_igor(cmd, **_kwargs):
+            captured_cmd[:] = cmd
+            return self._fake_process()
+
+        with patch.object(runner, "find_gamemaker_runtime", side_effect=fake_find_runtime_2026):
+            with patch.object(runner, "find_license_file", return_value=Path("/fake/licence.plist")):
+                with patch.object(runner, "get_prefabs_path", return_value=None):
+                    with patch.object(runner, "_run_igor_command", side_effect=fake_run_igor):
+                        ok = runner.compile_project(platform_target="Windows", runtime_type="VM")
+
+        self.assertTrue(ok)
+        self.assertEqual(captured_cmd[-3:], ["--", "Windows", "Compile"])
+        self.assertFalse(any(str(arg).startswith("--tf=") for arg in captured_cmd))
+
+    def test_compile_project_keeps_packagezip_on_windows_runtime_2024(self):
+        runner = GameMakerRunner(self.project_root)
+        captured_cmd = []
+
+        def fake_find_runtime_2024():
+            runner.runtime_path = Path("/fake/runtime-2024.14.2.256")
+            return Path("/fake/Igor.exe")
+
+        def fake_run_igor(cmd, **_kwargs):
+            captured_cmd[:] = cmd
+            return self._fake_process()
+
+        with patch.object(runner, "find_gamemaker_runtime", side_effect=fake_find_runtime_2024):
+            with patch.object(runner, "find_license_file", return_value=Path("/fake/licence.plist")):
+                with patch.object(runner, "get_prefabs_path", return_value=None):
+                    with patch.object(runner, "_run_igor_command", side_effect=fake_run_igor):
+                        ok = runner.compile_project(platform_target="Windows", runtime_type="VM")
+
+        self.assertTrue(ok)
+        self.assertEqual(captured_cmd[-3:], ["--", "Windows", "PackageZip"])
+        self.assertTrue(any(str(arg).startswith("--tf=") for arg in captured_cmd))
+
     _COMPILE_OK_LINES = ["Final Compile finished", "Saving IFF file", "Igor complete."]
     _ZIP_FAILURE_LINES = [
         "at System.IO.File.Move(String source, String destination)",
@@ -232,6 +276,39 @@ class TestRunnerCommandSelection(unittest.TestCase):
             patch.object(runner, "_stream_igor_output", return_value=self._COMPILE_OK_LINES + self._ZIP_FAILURE_LINES),
         ):
             self.assertFalse(runner.compile_project(platform_target="Windows"))
+
+    def _windows_compile_failure_message(self, output_lines):
+        runner = GameMakerRunner(self.project_root)
+        process = self._fake_process()
+        process.returncode = 1
+        with (
+            patch.object(runner, "find_gamemaker_runtime", side_effect=lambda: self._fake_find_runtime(runner)),
+            patch.object(runner, "find_license_file", return_value=Path("/fake/licence.plist")),
+            patch.object(runner, "get_prefabs_path", return_value=None),
+            patch.object(runner, "_run_igor_command", return_value=process),
+            patch.object(runner, "_stream_igor_output", return_value=output_lines),
+        ):
+            self.assertFalse(runner.compile_project(platform_target="Windows"))
+        return runner.last_failure_message
+
+    def test_windows_package_failure_after_compile_says_the_code_compiled(self):
+        message = self._windows_compile_failure_message(
+            self._COMPILE_OK_LINES
+            + ["System.IO.IOException: The process cannot access the file because it is being used"]
+            + self._ZIP_FAILURE_LINES
+        )
+        self.assertIn("The game code compiled", message)
+        self.assertIn("not an error in the game's code", message)
+        self.assertIn("Igor reported: System.IO.IOException", message)
+
+    def test_windows_failure_before_compile_finishes_quotes_igor_and_claims_nothing(self):
+        message = self._windows_compile_failure_message(
+            ["Compile Errors: 0", "Error : gml_Script_scr_move(3) : unexpected symbol"]
+        )
+        self.assertTrue(message.startswith("Package/export step failed with exit code 1."))
+        self.assertIn("Igor reported: Error : gml_Script_scr_move(3)", message)
+        self.assertNotIn("Compile Errors: 0", message)
+        self.assertNotIn("compiled", message)
 
     def test_compile_project_uses_package_on_linux(self):
         runner = GameMakerRunner(self.project_root)
