@@ -13,8 +13,10 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Sequence
 
 
 APPROVED_RUNTIME_FEEDS = {
@@ -204,10 +206,83 @@ def cleanup_ephemeral_license() -> None:
     _append_github_env(github_env, {"GMS_MCP_LICENSE_FILE": ""})
 
 
-def install_runtime(runtime_version: str) -> str:
-    runtime_feed = APPROVED_RUNTIME_FEEDS.get(runtime_version)
-    if runtime_feed is None:
-        raise SetupError(f"refusing to install unapproved GameMaker runtime {runtime_version}")
+def _install_single_runtime(
+    *,
+    host: HostConfig,
+    bootstrap_igor: Path,
+    runtime_root: Path,
+    runtime_version: str,
+    runtime_feed: str,
+    license_file: Path,
+    install_temp_root: Path,
+) -> None:
+    runtime_dir = runtime_root / f"runtime-{runtime_version}"
+    per_runtime_user_dir = install_temp_root / f"user-{runtime_version}"
+    per_runtime_user_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    per_runtime_license = per_runtime_user_dir / "licence.plist"
+    shutil.copy2(license_file, per_runtime_license)
+    if platform.system() != "Windows":
+        per_runtime_license.chmod(0o600)
+
+    _run_private(
+        [
+            str(bootstrap_igor),
+            f"/rp={runtime_root}",
+            f"/ru={runtime_feed}",
+            f"/uf={per_runtime_user_dir}",
+            f"/m={host.modules}",
+            "--",
+            "Runtime",
+            "Install",
+            runtime_version,
+        ],
+        cwd=bootstrap_igor.parent,
+        timeout=900,
+        failure=f"GameMaker failed to install approved runtime {runtime_version}",
+    )
+
+    for relative_script in host.post_install_scripts:
+        post_install = runtime_dir / relative_script
+        if post_install.is_file():
+            post_install.chmod(0o700)
+            _run_private(
+                ["sh", str(post_install)],
+                cwd=runtime_dir,
+                timeout=300,
+                failure=f"GameMaker {host.slug} post-install failed",
+            )
+
+    if host.slug == "linux":
+        # The 2024 vendor script exits while probing uninstalled ARM
+        # directories before it reaches x64. Apply its required operations
+        # only to the x64 module this runner actually installed.
+        _finalize_linux_runtime(runtime_dir)
+
+    runtime_igor = runtime_dir / host.runtime_igor
+    if not (runtime_dir / "receipt.json").is_file():
+        raise SetupError(f"installed GameMaker runtime {runtime_version} has no receipt")
+    if not (runtime_dir / "manifest").is_dir():
+        raise SetupError(f"installed GameMaker runtime {runtime_version} has no manifest")
+    if not runtime_igor.is_file():
+        raise SetupError(f"installed GameMaker runtime {runtime_version} has no Igor executable")
+    if platform.system() != "Windows":
+        runtime_igor.chmod(0o700)
+
+
+def install_runtimes(runtime_versions: Sequence[str]) -> str:
+    unique_versions: list[str] = []
+    for version in runtime_versions:
+        if version not in unique_versions:
+            unique_versions.append(version)
+    if not unique_versions:
+        raise SetupError("at least one approved GameMaker runtime version is required")
+
+    feeds: dict[str, str] = {}
+    for runtime_version in unique_versions:
+        runtime_feed = APPROVED_RUNTIME_FEEDS.get(runtime_version)
+        if runtime_feed is None:
+            raise SetupError(f"refusing to install unapproved GameMaker runtime {runtime_version}")
+        feeds[runtime_version] = runtime_feed
 
     access_key = os.environ.get("GAMEMAKER_ACCESS_KEY")
     if not access_key:
@@ -216,7 +291,6 @@ def install_runtime(runtime_version: str) -> str:
     host = detect_host_config()
     runner_temp, github_env = _github_paths()
     runtime_root = _runtime_root(runner_temp)
-    runtime_dir = runtime_root / f"runtime-{runtime_version}"
     user_dir = runner_temp / "gms-mcp-gamemaker-user"
     license_file = user_dir / "licence.plist"
 
@@ -227,8 +301,9 @@ def install_runtime(runtime_version: str) -> str:
 
     try:
         with tempfile.TemporaryDirectory(prefix="gms-mcp-igor-", dir=runner_temp) as temp_dir:
-            bootstrap_root = Path(temp_dir) / "bootstrap"
-            bootstrap_zip = Path(temp_dir) / "igor.zip"
+            temp_root = Path(temp_dir)
+            bootstrap_root = temp_root / "bootstrap"
+            bootstrap_zip = temp_root / "igor.zip"
             bootstrap_root.mkdir()
             _download_verified(host.bootstrap_url, host.bootstrap_sha256, bootstrap_zip)
             _extract_verified_zip(bootstrap_zip, bootstrap_root)
@@ -260,49 +335,34 @@ def install_runtime(runtime_version: str) -> str:
             if platform.system() != "Windows":
                 license_file.chmod(0o600)
 
-            _run_private(
-                [
-                    str(bootstrap_igor),
-                    f"/rp={runtime_root}",
-                    f"/ru={runtime_feed}",
-                    f"/uf={user_dir}",
-                    f"/m={host.modules}",
-                    "--",
-                    "Runtime",
-                    "Install",
-                    runtime_version,
-                ],
-                cwd=bootstrap_igor.parent,
-                timeout=900,
-                failure=f"GameMaker failed to install approved runtime {runtime_version}",
-            )
-
-        for relative_script in host.post_install_scripts:
-            post_install = runtime_dir / relative_script
-            if post_install.is_file():
-                post_install.chmod(0o700)
-                _run_private(
-                    ["sh", str(post_install)],
-                    cwd=runtime_dir,
-                    timeout=300,
-                    failure=f"GameMaker {host.slug} post-install failed",
+            if len(unique_versions) == 1:
+                version = unique_versions[0]
+                _install_single_runtime(
+                    host=host,
+                    bootstrap_igor=bootstrap_igor,
+                    runtime_root=runtime_root,
+                    runtime_version=version,
+                    runtime_feed=feeds[version],
+                    license_file=license_file,
+                    install_temp_root=temp_root,
                 )
-
-        if host.slug == "linux":
-            # The 2024 vendor script exits while probing uninstalled ARM
-            # directories before it reaches x64. Apply its required operations
-            # only to the x64 module this runner actually installed.
-            _finalize_linux_runtime(runtime_dir)
-
-        runtime_igor = runtime_dir / host.runtime_igor
-        if not (runtime_dir / "receipt.json").is_file():
-            raise SetupError("installed GameMaker runtime has no receipt")
-        if not (runtime_dir / "manifest").is_dir():
-            raise SetupError("installed GameMaker runtime has no manifest")
-        if not runtime_igor.is_file():
-            raise SetupError("installed GameMaker runtime has no Igor executable")
-        if platform.system() != "Windows":
-            runtime_igor.chmod(0o700)
+            else:
+                with ThreadPoolExecutor(max_workers=len(unique_versions)) as pool:
+                    futures = [
+                        pool.submit(
+                            _install_single_runtime,
+                            host=host,
+                            bootstrap_igor=bootstrap_igor,
+                            runtime_root=runtime_root,
+                            runtime_version=version,
+                            runtime_feed=feeds[version],
+                            license_file=license_file,
+                            install_temp_root=temp_root,
+                        )
+                        for version in unique_versions
+                    ]
+                    for future in futures:
+                        future.result()
 
         _append_github_env(
             github_env,
@@ -318,13 +378,17 @@ def install_runtime(runtime_version: str) -> str:
     return host.slug
 
 
+def install_runtime(runtime_version: str) -> str:
+    return install_runtimes([runtime_version])
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("runtime_version", nargs="?", help="Exact approved GameMaker runtime version")
+    parser.add_argument("runtime_versions", nargs="*", help="Exact approved GameMaker runtime version(s)")
     parser.add_argument("--cleanup", action="store_true", help="Delete the ephemeral GameMaker licence")
     args = parser.parse_args()
-    if args.cleanup == bool(args.runtime_version):
-        parser.error("provide either a runtime version or --cleanup")
+    if args.cleanup == bool(args.runtime_versions):
+        parser.error("provide either one or more runtime versions or --cleanup")
     return args
 
 
@@ -335,8 +399,9 @@ def main() -> int:
             cleanup_ephemeral_license()
             print("Deleted the ephemeral GameMaker licence.")
         else:
-            host_slug = install_runtime(str(args.runtime_version))
-            print(f"Installed approved GameMaker runtime {args.runtime_version} on disposable {host_slug} runner.")
+            host_slug = install_runtimes(args.runtime_versions)
+            versions = ", ".join(args.runtime_versions)
+            print(f"Installed approved GameMaker runtime(s) {versions} on disposable {host_slug} runner.")
     except SetupError as exc:
         print(f"GameMaker CI setup failed: {exc}", file=sys.stderr)
         return 1
