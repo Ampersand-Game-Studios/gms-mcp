@@ -346,6 +346,8 @@ class RunSessionManager:
             process_exe=identity[1] if identity else None,
         )
 
+        self._prune_stop_markers()
+
         # Write session to disk
         session_path = self._current_session_path()
         atomic_write_text(session_path, json.dumps(session.to_dict(), indent=2) + "\n")
@@ -393,6 +395,38 @@ class RunSessionManager:
         self._current_session_path().unlink(missing_ok=True)
         print("[SESSION] Cleared current session", file=sys.stderr)
         return True
+
+    def _stop_marker_path(self, run_id: str) -> Path:
+        return self.sessions_dir / f"stop-{run_id}"
+
+    def _mark_stop_requested(self, run_id: str) -> None:
+        """Record that ``run_id`` is being stopped on purpose, before any signal is sent.
+
+        A foreground run waiting on the game reads this to report the stop as a stop rather
+        than as a failed run: a stopped Windows game exits with code 1, like a crash.
+        """
+        self._ensure_sessions_dir()
+        self._stop_marker_path(run_id).touch()
+
+    def _discard_stop_request(self, run_id: str) -> None:
+        self._stop_marker_path(run_id).unlink(missing_ok=True)
+
+    def consume_stop_request(self, run_id: str) -> bool:
+        """True once if ``run_id`` was stopped on purpose; the record is removed."""
+        marker = self._stop_marker_path(run_id)
+        try:
+            marker.unlink()
+        except FileNotFoundError:
+            return False
+        return True
+
+    def _prune_stop_markers(self, max_age_seconds: float = 3600) -> None:
+        # A background run has no waiter to read its marker.
+        cutoff = time.time() - max_age_seconds
+        for marker in self.sessions_dir.glob("stop-*"):
+            with contextlib.suppress(OSError):
+                if marker.stat().st_mtime < cutoff:
+                    marker.unlink()
 
     def owns_process(self, session: RunSession) -> bool:
         """True only while ``session.pid`` is still the process recorded at launch."""
@@ -545,9 +579,11 @@ class RunSessionManager:
         session = self.get_current_session()
 
         if not session:
+            # Nothing is running, which is what a stop asks for (a foreground run clears its own session on exit).
             return {
-                "ok": False,
-                "message": "No game session found",
+                "ok": True,
+                "stopped": False,
+                "message": "No game is running for this project; nothing to stop.",
             }
 
         pid = session.pid
@@ -562,6 +598,7 @@ class RunSessionManager:
 
         # Try graceful termination first
         print(f"[STOP] Stopping game (PID: {pid})...")
+        self._mark_stop_requested(session.run_id)
 
         if self.kill_process(session, force=False):
             # Wait a moment for graceful shutdown
@@ -587,6 +624,7 @@ class RunSessionManager:
             self.clear_session(session.run_id)
             return {"ok": True, "message": f"Game (PID: {pid}) stopped."}
 
+        self._discard_stop_request(session.run_id)
         return {
             "ok": False,
             "message": f"Failed to stop game (PID: {pid}). Process may still be running.",

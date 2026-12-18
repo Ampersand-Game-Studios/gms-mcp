@@ -133,6 +133,11 @@ class RunnerDiscoveryMixin:
             return license_path if license_path.is_file() else None
 
         valid_filenames = ("license.plist", "licence.plist")
+        valid_lower = {name.lower() for name in valid_filenames}
+        # GameMaker stores a bundled Node/npm tree and build caches under the user profile;
+        # walking them with rglob burns seconds per call and can never hold a licence plist.
+        skip_dirs = {"cache", "download", "layouts", "logs", "node", "node_modules", "themes"}
+        max_depth = 3
 
         def _find_in_directory(search_root: Path) -> Optional[Path]:
             if not search_root.is_dir():
@@ -140,60 +145,89 @@ class RunnerDiscoveryMixin:
 
             for filename in valid_filenames:
                 direct_match = search_root / filename
-                if direct_match.exists():
+                if direct_match.is_file():
                     return direct_match
 
-            matches = []
-            for filename in valid_filenames:
-                matches.extend(search_root.rglob(filename))
+            matches: list[Path] = []
+            pending: list[tuple[Path, int]] = [(search_root, 0)]
+            while pending:
+                current, depth = pending.pop()
+                if depth >= max_depth:
+                    continue
+                try:
+                    with os.scandir(current) as entries:
+                        for entry in entries:
+                            name_lower = entry.name.lower()
+                            try:
+                                is_dir = entry.is_dir(follow_symlinks=False)
+                            except OSError:
+                                continue
+                            if is_dir:
+                                if name_lower not in skip_dirs:
+                                    pending.append((Path(entry.path), depth + 1))
+                            elif name_lower in valid_lower:
+                                matches.append(Path(entry.path))
+                except OSError:
+                    continue
 
             if not matches:
                 return None
 
-            matches.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+            matches.sort(key=lambda p: (-p.stat().st_mtime, str(p)))
             return matches[0]
 
         system = platform.system()
         install_root = self._selected_install_root()
         install_family = install_root.name if install_root is not None else ""
+        channel_families = (
+            "GameMakerStudio2",
+            "GameMakerStudio2-LTS2026",
+            "GameMakerStudio2-LTS",
+            "GameMakerStudio2-LTS2022",
+            "GameMakerStudio2-Beta",
+        )
+        ordered_families: list[str] = list(
+            dict.fromkeys([*([install_family] if install_family else []), *channel_families])
+        )
 
         if system == "Windows":
-            base_paths = []
-            if install_family:
-                base_paths.append(
-                    Path(os.environ.get("APPDATA", str(Path.home() / "AppData/Roaming"))) / install_family
-                )
-            base_paths.extend(
-                [
-                    Path.home() / "AppData/Roaming/GameMakerStudio2",
-                    Path("C:/Users") / os.getenv("USERNAME", "") / "AppData/Roaming/GameMakerStudio2",
-                ]
-            )
+            appdata_roots: list[Path] = []
+            if env_appdata := os.environ.get("APPDATA"):
+                appdata_roots.append(Path(env_appdata))
+            appdata_roots.append(Path.home() / "AppData/Roaming")
+            if username := os.getenv("USERNAME", ""):
+                appdata_roots.append(Path("C:/Users") / username / "AppData/Roaming")
+            base_paths = [root / family for family in ordered_families for root in dict.fromkeys(appdata_roots)]
         elif system == "Darwin":
-            base_paths = []
-            if install_family:
-                base_paths.append(Path.home() / "Library/Application Support" / install_family)
-            base_paths.extend(
-                [
-                    Path.home() / "Library/Application Support/GameMakerStudio2",
-                    Path("/Library/Application Support/GameMakerStudio2"),
-                    Path("/Users/Shared/GameMakerStudio2"),
-                ]
-            )
+            mac_roots = [
+                Path.home() / "Library/Application Support",
+                Path("/Library/Application Support"),
+                Path("/Users/Shared"),
+            ]
+            base_paths = [root / family for family in ordered_families for root in mac_roots]
         else:  # Linux
-            base_paths = []
-            if install_family:
-                base_paths.append(Path.home() / ".config" / install_family)
-            base_paths.append(Path.home() / ".config/GameMakerStudio2")
+            base_paths = [Path.home() / ".config" / family for family in ordered_families]
 
+        seen_bases: set[str] = set()
         for base_path in base_paths:
-            if not base_path.exists():
+            key = os.path.normcase(os.path.abspath(base_path))
+            if key in seen_bases or not base_path.exists():
                 continue
+            seen_bases.add(key)
+
+            # Check direct licence files at the base first.
+            for filename in valid_filenames:
+                direct = base_path / filename
+                if direct.is_file():
+                    return direct
 
             # Look for user directories (usually username_number format). With several signed-in
             # accounts, take the most recently written licence (the account GameMaker used last),
             # breaking ties by path, and say which one was chosen.
-            user_dirs = sorted(d for d in base_path.iterdir() if d.is_dir())
+            try:
+                user_dirs = sorted(d for d in base_path.iterdir() if d.is_dir() and d.name.lower() not in skip_dirs)
+            except OSError:
+                continue
             candidates = [found for user_dir in user_dirs if (found := _find_in_directory(user_dir))]
             if candidates:
                 candidates.sort(key=lambda path: (-path.stat().st_mtime, str(path)))
@@ -204,10 +238,5 @@ class RunnerDiscoveryMixin:
                         "Set GMS_MCP_LICENSE_FILE to choose another."
                     )
                 return candidates[0]
-
-            # Some installs store licence directly under the base path or nested subfolder.
-            license_file = _find_in_directory(base_path)
-            if license_file:
-                return license_file
 
         return None

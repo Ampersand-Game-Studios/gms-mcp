@@ -127,7 +127,7 @@ _OPERATION_SCOPES = {
         "read",
     ),
     **dict.fromkeys(
-        "skills-install skills-uninstall telemetry-enable telemetry-disable telemetry-flush telemetry-clear".split(),
+        "skills-install skills-uninstall telemetry-enable telemetry-disable telemetry-flush telemetry-clear upgrade".split(),
         "local-config",
     ),
     **dict.fromkeys(
@@ -148,7 +148,14 @@ def operation_scope(tool_name: str) -> str:
 def is_write_free_operation(tool_name: str, args: Any) -> bool:
     """Readers and honest project previews must not persist execution side effects."""
     scope = operation_scope(tool_name)
-    return scope == "read" or (scope == "project" and not is_project_mutation(tool_name, args))
+    if scope == "read":
+        return True
+    if scope == "project" and not is_project_mutation(tool_name, args):
+        return True
+    if canonical_operation_name(tool_name) == "upgrade":
+        values = _arguments(args)
+        return values.get("dry_run") is True or values.get("check") is True
+    return False
 
 
 def canonical_operation_name(tool_name: str) -> str:
@@ -224,7 +231,10 @@ def validate_project_operation(project_root: str | Path, args: Any) -> Path:
         "parent_object",
         "sprite_id",
     ):
-        if values.get(field):
+        if field == "asset_name" and values.get("asset_type") == "folder" and "/" in str(values.get(field) or ""):
+            # A folder may be named by its path, such as folders/Art/Enemies.yy.
+            project_relative_path(values[field], project_root=root, kind="folder path")
+        elif values.get(field):
             validate_resource_name(values[field], field)
     # Texture-group explicit asset selections may contain relative YY paths.
     assets = values.get("assets")

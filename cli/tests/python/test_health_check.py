@@ -74,6 +74,39 @@ class TestHealthCheck(unittest.TestCase):
         self.assertEqual(checks["dependencies"]["status"], "error")
         self.assertIn("Missing dependencies: mcp", checks["dependencies"]["summary"])
 
+    def test_mcp_health_uses_resolved_server_project_directory(self):
+        """MCP gm_mcp_health must resolve project_root through the server's pinned root."""
+        from gms_mcp.server.tools.project_health import register
+
+        registered = {}
+
+        class FakeMCP:
+            def tool(self):
+                def decorator(fn):
+                    registered[fn.__name__] = fn
+                    return fn
+
+                return decorator
+
+        pinned_root = Path("/resolved/pinned/project")
+        captured = {}
+
+        def fake_health(root):
+            captured["root"] = root
+            return MaintenanceResult(success=True, message="ok", issues_found=0, issues_fixed=0, details=[], data={})
+
+        register(FakeMCP(), {})
+        with (
+            patch(
+                "gms_mcp.server.tools.project_health._resolve_project_directory_no_deps",
+                return_value=pinned_root,
+            ),
+            patch("gms_helpers.health.gm_mcp_health", side_effect=fake_health),
+        ):
+            payload = registered["gm_mcp_health"](".")
+        self.assertTrue(payload["ok"])
+        self.assertEqual(captured["root"], str(pinned_root))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -665,7 +665,7 @@ class TestValidationUtilities(TestUtilsComprehensive):
         invalid_names = [
             "",  # Empty
             "player",  # Missing o_ prefix
-            "obj_player",  # Wrong prefix
+            "object_player",  # Wrong prefix
             "o_invalid space",  # Space
             "o_invalid@symbol",  # Special character
         ]

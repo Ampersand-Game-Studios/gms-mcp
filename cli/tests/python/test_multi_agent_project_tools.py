@@ -475,7 +475,90 @@ def test_named_events_resolve_to_their_numbers():
     assert parse_event_spec("user_event_3").canonical == "other:13"
     assert parse_event_spec("room_start").canonical == "other:4"
     with pytest.raises(ValidationError, match="begin_step"):
-        parse_event_spec("drawgui")
+        parse_event_spec("draw_guy")
+
+
+@pytest.mark.parametrize(
+    ("spec", "canonical"),
+    [
+        # The file names gm_event_list returns.
+        ("Create_0", "create:0"),
+        ("Step_1", "step:1"),
+        ("Draw_64", "draw:64"),
+        ("Alarm_3", "alarm:3"),
+        ("Other_10", "other:10"),
+        ("KeyPress_32", "keypress:32"),
+        ("Collision_o_wall", "collision:o_wall"),
+        ("Step_0.gml", "step:0"),
+        # What the IDE shows and what agents type.
+        ("Create Event", "create:0"),
+        ("Clean Up", "cleanup:0"),
+        ("BeginStep", "step:1"),
+        ("step:end", "step:2"),
+        ("DrawGUI", "draw:64"),
+        ("draw:gui_end", "draw:75"),
+        ("alarm[0]", "alarm:0"),
+        ("Alarm 11", "alarm:11"),
+        ("alarm0", "alarm:0"),
+        ("collision with o_wall", "collision:o_wall"),
+        ("Collision - O_Wall", "collision:O_Wall"),
+        ("keyboard:vk_left", "keyboard:37"),
+        ("Key Press - Space", "keypress:32"),
+        ("keyrelease:A", "keyrelease:65"),
+        ("keypress:F1", "keypress:112"),
+        ("mouse:left_pressed", "mouse:4"),
+        ("global_left_released", "mouse:56"),
+        ("mouse_wheel_down", "mouse:61"),
+        ("Room Start", "other:4"),
+        ("other:room_end", "other:5"),
+        ("UserEvent0", "other:10"),
+        ("user_event:15", "other:25"),
+        ("Async - HTTP", "other:62"),
+        ("outside_view_2", "other:42"),
+        ("gesture:double_tap", "gesture:1"),
+        # GML's event constants.
+        ("ev_step_begin", "step:1"),
+        ("ev_gui", "draw:64"),
+        ("ev_user3", "other:13"),
+        ("ev_left_press", "mouse:4"),
+    ],
+)
+def test_natural_event_names_resolve(spec, canonical):
+    assert parse_event_spec(spec).canonical == canonical
+
+
+def test_every_event_file_name_reads_back_as_its_event():
+    from gms_helpers.event_model import EVENT_TYPE_NAMES, event_filename
+
+    numbers = {2: range(12), 3: range(3), 5: (0, 37, 255), 6: (0, 4, 53, 61), 7: (0, 4, 10, 25, 30, 40, 57, 80)}
+    numbers |= {8: (0, 64, 65, 72, 73, 74, 75, 76, 77), 9: (32,), 10: (65,), 11: (0, 3), 13: (0, 65)}
+    for event_type in EVENT_TYPE_NAMES:
+        if event_type in (-1, 4):
+            continue
+        for number in numbers.get(event_type, (0,)):
+            spec = parse_event_spec(event_filename(event_type, number))
+            assert (spec.event_type, spec.event_num) == (event_type, number)
+
+
+@pytest.mark.parametrize(
+    ("spec", "message"),
+    [
+        ("alarm:12", "alarms are numbered 0-11"),
+        ("step:3", "step:1 \\(begin_step\\)"),
+        ("create:1", "Create events have no number"),
+        ("step:-1", "not negative"),
+        ("draw:1", "draw:64 \\(draw_gui\\)"),
+        ("user_event_16", "numbered 0-15"),
+        ("collision", "collision:o_wall"),
+        ("collision:", "collision:o_wall"),
+        ("keyboard:vk_nothing", "vk_left"),
+        ("precreate", "create event"),
+        ("bogus", "file name \\(Create_0, Step_1"),
+    ],
+)
+def test_unusable_event_names_say_what_to_give(spec, message):
+    with pytest.raises(ValidationError, match=message):
+        parse_event_spec(spec)
 
 
 # ----------------------------------------------------------------------

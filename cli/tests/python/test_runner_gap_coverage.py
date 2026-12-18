@@ -652,6 +652,34 @@ class TestRunnerGapCoverage(unittest.TestCase):
             self.assertEqual(stop_project(str(self.project_root)), {"ok": True})
             self.assertEqual(get_project_status(str(self.project_root)), {"running": False})
 
+    def test_find_license_file_skips_node_modules_and_checks_sibling_channels(self):
+        runner = GameMakerRunner(self.project_root)
+        appdata = self.project_root / "appdata"
+        # LTS2026 profile has a bundled node/node_modules tree and no licence.plist.
+        lts_node = appdata / "GameMakerStudio2-LTS2026" / "unknownUser_unknownUserID" / "node" / "node_modules" / "pkg"
+        lts_node.mkdir(parents=True)
+        (lts_node / "licence.plist").write_text("decoy", encoding="utf-8")
+        # Real licence sits in a sibling channel directory.
+        beta_user = appdata / "GameMakerStudio2-Beta" / "dev_42"
+        beta_user.mkdir(parents=True)
+        expected = beta_user / "licence.plist"
+        expected.write_text("<plist/>", encoding="utf-8")
+
+        fake_runtime = (
+            self.project_root
+            / "ProgramData"
+            / "GameMakerStudio2-LTS2026"
+            / "Cache"
+            / "runtimes"
+            / "runtime-2026.1.1.30"
+        )
+        runner.runtime_path = fake_runtime
+        with patch("gms_helpers.runner_support.discovery.platform.system", return_value="Windows"):
+            with patch.dict(os.environ, {"APPDATA": str(appdata)}, clear=False):
+                with patch("gms_helpers.runner_support.discovery.Path.home", return_value=self.project_root / "nohome"):
+                    found = runner.find_license_file()
+        self.assertEqual(found, expected)
+
 
 if __name__ == "__main__":
     unittest.main()
