@@ -68,21 +68,27 @@ _DASHBOARD_HTML = r"""<!doctype html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>GameMaker project dashboard</title>
   <style>
     :root { color-scheme: light dark; font-family: ui-sans-serif, system-ui, sans-serif; }
-    body { margin: 0; padding: 16px; background: var(--color-background-primary, Canvas); color: var(--color-text-primary, CanvasText); }
+    html { background: transparent; }
+    body { margin: 0; padding: 16px; background: var(--color-background-primary, transparent); color: var(--color-text-primary, CanvasText); transition: opacity .16s ease; }
+    body[data-ready="false"] { opacity: 0; }
     header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
     h1 { margin: 0; font-size: 1.05rem; }
-    #status { color: var(--color-text-secondary, GrayText); font-size: .8rem; }
+    #status { color: var(--color-text-secondary, color-mix(in srgb, var(--color-text-primary, CanvasText) 78%, var(--color-background-primary, Canvas))); font-size: .8rem; min-height: 1.2em; }
     #summary { margin: 12px 0; font-size: .92rem; }
     #counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
-    .card { border: 1px solid color-mix(in srgb, CanvasText 18%, transparent); border-radius: 10px; padding: 10px; background: color-mix(in srgb, Canvas 94%, CanvasText 6%); }
-    .value { display: block; font-size: 1.25rem; font-weight: 650; }
-    .label { display: block; margin-top: 2px; color: var(--color-text-secondary, GrayText); font-size: .75rem; overflow-wrap: anywhere; }
+    .card { border: 1px solid color-mix(in srgb, var(--color-text-primary, CanvasText) 20%, transparent); border-radius: 10px; padding: 10px; background: color-mix(in srgb, var(--color-text-primary, CanvasText) 6%, transparent); transition: opacity .16s ease, transform .16s ease; }
+    .value { display: block; font-size: 1.25rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+    .label { display: block; margin-top: 2px; color: var(--color-text-secondary, color-mix(in srgb, var(--color-text-primary, CanvasText) 78%, var(--color-background-primary, Canvas))); font-size: .75rem; overflow-wrap: anywhere; }
+    @media (prefers-reduced-motion: reduce) {
+      body, .card { transition: none; }
+    }
   </style>
 </head>
-<body>
+<body data-ready="false">
   <header><h1 id="title">GameMaker project</h1><span id="status"></span></header>
   <p id="summary">Waiting for project data.</p>
   <section id="counts" aria-live="polite"></section>
@@ -95,7 +101,13 @@ _DASHBOARD_HTML = r"""<!doctype html>
       const initializeId = "gms-dashboard-initialize";
 
       let reportedSize = null;
+      let revealed = false;
 
+      function reveal() {
+        if (revealed) return;
+        revealed = true;
+        document.body.dataset.ready = "true";
+      }
       function send(message) { window.parent.postMessage(message, "*"); }
       function reportSize() {
         const html = document.documentElement;
@@ -118,6 +130,15 @@ _DASHBOARD_HTML = r"""<!doctype html>
       }
       function applyHostContext(context) {
         if (context && context.theme) document.documentElement.style.colorScheme = context.theme;
+        const vars = context && context.styles && context.styles.variables;
+        if (vars && typeof vars === "object") {
+          for (const [key, value] of Object.entries(vars)) {
+            if (typeof key === "string" && key.startsWith("--") && typeof value === "string") {
+              document.documentElement.style.setProperty(key, value);
+            }
+          }
+        }
+        reveal();
       }
       function toolPayload(result) {
         if (result && result.structuredContent) return result.structuredContent;
@@ -128,6 +149,7 @@ _DASHBOARD_HTML = r"""<!doctype html>
         try { return JSON.parse(text); } catch (_) { return null; }
       }
       function render(result) {
+        reveal();
         const payload = toolPayload(result);
         if (!payload) { status.textContent = "Unavailable"; summary.textContent = "Project data was unavailable."; return; }
         title.textContent = payload.project_name || "GameMaker project";
@@ -146,6 +168,12 @@ _DASHBOARD_HTML = r"""<!doctype html>
           counts.append(card);
         });
         status.textContent = payload.ok === false ? "Unavailable" : "";
+      }
+
+      if (window.parent === window) {
+        reveal();
+      } else {
+        setTimeout(reveal, 2500);
       }
 
       window.addEventListener("message", (event) => {
