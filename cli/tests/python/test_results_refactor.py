@@ -224,6 +224,7 @@ class TestCaptureWithTypedResults(unittest.TestCase):
 
 
 class TestWorkflowResults(unittest.TestCase):
+    @patch("gms_helpers.workflow._require_asset_file")
     @patch("gms_helpers.workflow._asset_from_path")
     @patch("shutil.copytree")
     @patch("pathlib.Path.rename")

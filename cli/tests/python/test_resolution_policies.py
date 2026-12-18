@@ -293,6 +293,26 @@ class ResolutionPolicyTests(unittest.IsolatedAsyncioTestCase):
                 next(group for group in yyp["TextureGroups"] if group["name"] == "Child")["groupParent"], "Default"
             )
 
+    async def test_name_collision_without_form_elicitation_reports_the_existing_asset(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            _minimal_game_project(root)
+            with patch.dict(
+                os.environ,
+                {"GM_PROJECT_ROOT": str(root), "GMS_MCP_TOOLSETS": "all", "GMS_MCP_POST_MUTATION_VERIFY": "off"},
+                clear=False,
+            ):
+                from gms_mcp.gamemaker_mcp_server import build_server
+
+                async with Client(build_server(), mode="2026-07-28") as client:
+                    arguments = {"name": "o_twin", "project_root": str(root)}
+                    first = unwrap_call_tool_result(await client.call_tool("gm_create_object", arguments))
+                    again = unwrap_call_tool_result(await client.call_tool("gm_create_object", arguments))
+
+            self.assertTrue(first["ok"])
+            self.assertFalse(again["ok"])
+            self.assertIn("Object 'o_twin' already exists in this project", again["error"])
+
     async def test_texture_group_preview_takes_the_same_reassignment_branch_as_the_real_call(self):
         from gms_mcp.server.resolution import TextureGroupDecision
 

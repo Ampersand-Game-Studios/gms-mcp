@@ -219,6 +219,7 @@ def register(mcp: Any, ContextType: Any, *, read_only: bool = False) -> None:
     ) -> Dict[str, Any]:
         """
         Build a throwaway copy of the project with a GML test injected, run the game, and return PASS/FAIL.
+        Runs on macOS hosts only; elsewhere gm_snapshot_compile checks the build and gm_run runs the game.
 
         test_code (or a file in test_file) must define `function agent_test_step(_frame) { ... }`,
         called once per frame from frame 1, after Begin Step and before Step: it is NOT a

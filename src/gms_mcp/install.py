@@ -193,9 +193,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--mode",
-        choices=["command", "python-module"],
+        choices=["command", "python-module", "uvx"],
         default="command",
-        help="How configs should launch the server: 'command' (gms-mcp on PATH) or 'python-module'.",
+        help="How configs should launch the server: 'command' (gms-mcp on PATH), 'python-module', or 'uvx' (auto-fresh via uvx).",
     )
     parser.add_argument(
         "--python",

@@ -128,6 +128,43 @@ class TestMaintenancePurge(unittest.TestCase):
         self.assertTrue((self.project_root / "objects" / "obj_orphaned" / "obj_orphaned.yy").exists())
         self.assertTrue((self.project_root / "scripts" / "scr_orphaned.yy").exists())
 
+    def test_clean_orphans_removes_sprite_layer_dirs_and_sound_companions_with_posix_paths(self):
+        import json
+        from gms_helpers.maintenance.orphan_cleanup import _get_companion_files, delete_orphan_files
+
+        # Create an orphan sprite with frame PNG + nested layers/<uuid>/ PNG.
+        frame_uuid = "11111111-1111-1111-1111-111111111111"
+        spr_dir = self.project_root / "sprites" / "spr_orphan"
+        layer_dir = spr_dir / "layers" / frame_uuid
+        layer_dir.mkdir(parents=True)
+        (spr_dir / "spr_orphan.yy").write_text(
+            json.dumps({"frames": [{"name": frame_uuid}]}),
+            encoding="utf-8",
+        )
+        (spr_dir / f"{frame_uuid}.png").write_bytes(b"png")
+        (layer_dir / "layer.png").write_bytes(b"png")
+
+        # Create an orphan sound with a .wav companion.
+        snd_dir = self.project_root / "sounds" / "snd_orphan"
+        snd_dir.mkdir(parents=True)
+        (snd_dir / "snd_orphan.yy").write_text("{}", encoding="utf-8")
+        (snd_dir / "snd_orphan.wav").write_bytes(b"wav")
+
+        companions = _get_companion_files("sprites/spr_orphan/spr_orphan.yy", str(self.project_root))
+        self.assertTrue(all("\\" not in p for p in companions))
+        self.assertIn(f"sprites/spr_orphan/{frame_uuid}.png", companions)
+        self.assertIn(f"sprites/spr_orphan/layers/{frame_uuid}/layer.png", companions)
+
+        snd_companions = _get_companion_files("sounds/snd_orphan/snd_orphan.yy", str(self.project_root))
+        self.assertEqual(snd_companions, ["sounds/snd_orphan/snd_orphan.wav"])
+
+        result = delete_orphan_files(str(self.project_root), fix_issues=True)
+        self.assertEqual(result["errors"], [])
+        self.assertFalse(spr_dir.exists())
+        self.assertFalse(snd_dir.exists())
+        self.assertIn("sprites/spr_orphan", result["deleted_directories"])
+        self.assertIn("sounds/snd_orphan", result["deleted_directories"])
+
 
 if __name__ == "__main__":
     unittest.main()

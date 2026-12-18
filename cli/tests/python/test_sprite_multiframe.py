@@ -405,24 +405,26 @@ class TestSwapSpriteFrame(TestSpriteMultiframeBase):
 
     def test_swap_invalid_frame_index(self):
         """Test that swapping an invalid frame index raises an error."""
+        from gms_helpers.exceptions import ValidationError
         from gms_helpers.workflow import swap_sprite_png
 
         sprite_path = self._create_test_sprite("spr_swap_invalid", frame_count=3)
         test_png = self._create_test_png()
 
-        with self.assertRaises(ValueError) as ctx:
+        with self.assertRaises(ValidationError) as ctx:
             swap_sprite_png(self.project_root, sprite_path, test_png, frame_index=5)
 
         self.assertIn("Invalid frame_index", str(ctx.exception))
 
     def test_swap_negative_frame_index(self):
         """Test that swapping a negative frame index raises an error."""
+        from gms_helpers.exceptions import ValidationError
         from gms_helpers.workflow import swap_sprite_png
 
         sprite_path = self._create_test_sprite("spr_swap_neg", frame_count=3)
         test_png = self._create_test_png()
 
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValidationError):
             swap_sprite_png(self.project_root, sprite_path, test_png, frame_index=-1)
 
 

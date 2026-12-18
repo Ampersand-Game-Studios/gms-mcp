@@ -9,7 +9,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gms_mcp.server.validation import invalid_arguments_result, validate_mcp_tool_arguments, write_operation_model_names
+from gms_helpers.asset_types.project import folder_request
+from gms_mcp.server.validation import (
+    invalid_arguments_result,
+    normalize_mcp_tool_arguments,
+    validate_mcp_tool_arguments,
+    write_operation_model_names,
+)
 
 
 def _fields(errors):
@@ -76,6 +82,38 @@ class TestMCPValidationModels(unittest.TestCase):
         self.assertIn("asset_path", _fields(workflow_errors))
         self.assertIn("png", _fields(workflow_errors))
         self.assertIn("frame", _fields(workflow_errors))
+
+    def test_folder_requests_resolve_to_one_folder_path(self):
+        cases = {
+            ("Enemies", "", ""): ("Enemies", "folders/Enemies.yy"),
+            ("Enemies", "folders", ""): ("Enemies", "folders/Enemies.yy"),
+            ("Enemies", "folders/Enemies.yy", ""): ("Enemies", "folders/Enemies.yy"),
+            ("Enemies", "folders/Enemies", ""): ("Enemies", "folders/Enemies.yy"),
+            ("Flying", "folders/Enemies.yy", ""): ("Flying", "folders/Enemies/Flying.yy"),
+            ("Flying", "folders/Enemies/", ""): ("Flying", "folders/Enemies/Flying.yy"),
+            ("Flying", "Enemies", ""): ("Flying", "folders/Enemies/Flying.yy"),
+            ("Flying", "", "folders\\Enemies.yy"): ("Flying", "folders/Enemies/Flying.yy"),
+            ("Enemies/Flying", "", ""): ("Flying", "folders/Enemies/Flying.yy"),
+            ("Enemies/Flying", "folders/Enemies/Flying.yy", ""): ("Flying", "folders/Enemies/Flying.yy"),
+        }
+        for request, expected in cases.items():
+            with self.subTest(request=request):
+                self.assertEqual(folder_request(*request), expected)
+
+    def test_arguments_are_normalized_before_validation(self):
+        folder = {"name": "UI\\Menus", "parent_path": "folders\\Screens.yy"}
+        normalize_mcp_tool_arguments("gm_create_folder", folder)
+        self.assertEqual(folder, {"name": "Menus", "path": "folders/Screens/UI/Menus.yy", "parent_path": ""})
+        self.assertEqual(validate_mcp_tool_arguments("gm_create_folder", folder), [])
+
+        moved = {"asset_paths": ["objects\\o_a\\o_a.yy"], "parent_path": "folders\\Actors.yy", "name": "x\\y"}
+        normalize_mcp_tool_arguments("gm_asset_move", moved)
+        self.assertEqual(moved["asset_paths"], ["objects/o_a/o_a.yy"])
+        self.assertEqual(moved["parent_path"], "folders/Actors.yy")
+        self.assertEqual(moved["name"], "x\\y")
+
+    def test_folder_path_is_optional(self):
+        self.assertNotIn("path", _fields(validate_mcp_tool_arguments("gm_create_folder", {"name": "Enemies"})))
 
     def test_sprite_png_sources_must_stay_inside_the_approved_project(self):
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -232,6 +270,49 @@ class TestMCPValidationModels(unittest.TestCase):
         self.assertEqual(duplicate_errors, [])
         self.assertIn("event", _fields(numeric_errors))
         self.assertIn("event", _fields(missing_errors))
+
+    def test_existing_assets_keep_their_names_whatever_the_naming_convention(self):
+        # A new GameMaker project's room is "Room1" and many projects name objects "obj_*"; the
+        # default convention (r_, o_) is for new names and must not lock tools out of these.
+        with tempfile.TemporaryDirectory() as temp_dir:
+            project_root = Path(temp_dir)
+            resources = []
+            for folder, name, resource_type in (
+                ("rooms", "Room1", "GMRoom"),
+                ("objects", "obj_player", "GMObject"),
+                ("objects", "oEnemy", "GMObject"),
+            ):
+                asset_dir = project_root / folder / name
+                asset_dir.mkdir(parents=True)
+                (asset_dir / f"{name}.yy").write_text(
+                    json.dumps({"name": name, "resourceType": resource_type}), encoding="utf-8"
+                )
+                resources.append({"id": {"name": name, "path": f"{folder}/{name}/{name}.yy"}})
+            (project_root / "TestGame.yyp").write_text(json.dumps({"resources": resources}), encoding="utf-8")
+            root = {"project_root": str(project_root)}
+
+            accepted = {
+                "gm_room_instance_add": {"room_name": "Room1", "object_name": "obj_player", "x": 1, "y": 2},
+                "gm_room_instance_remove": {"room_name": "Room1", "instance_id": "inst_0000ABCD"},
+                "gm_room_ops_rename": {"room_name": "Room1", "new_name": "r_main"},
+                "gm_room_ops_duplicate": {"source_room": "Room1", "new_name": "r_copy"},
+                "gm_event_add": {"object": "oEnemy", "event": "collision:obj_player"},
+                "gm_event_remove": {"object": "obj_player", "event": "Step_0"},
+                "gm_safe_delete": {"asset_type": "object", "asset_name": "oEnemy"},
+            }
+            for tool_name, arguments in accepted.items():
+                with self.subTest(tool_name):
+                    self.assertEqual(validate_mcp_tool_arguments(tool_name, {**arguments, **root}), [])
+
+            new_name_errors = validate_mcp_tool_arguments(
+                "gm_room_ops_rename", {"room_name": "Room1", "new_name": "Room2", **root}
+            )
+            misspelt_errors = validate_mcp_tool_arguments(
+                "gm_room_instance_add", {"room_name": "room1", "object_name": "obj_player", "x": 1, "y": 2, **root}
+            )
+
+        self.assertEqual(_fields(new_name_errors), {"new_name"})
+        self.assertIn("Did you mean 'Room1'?", misspelt_errors[0]["message"])
 
     def test_legacy_generic_validation_still_covers_read_tools(self):
         errors = validate_mcp_tool_arguments(
