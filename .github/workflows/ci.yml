@@ -99,7 +99,7 @@ jobs:
         run: uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q
 
   test_windows:
-    name: Test (windows-latest, Py${{ matrix.python-version }}, shard ${{ matrix.shard }}/2)
+    name: Test (windows-latest, Py${{ matrix.python-version }}, shard ${{ matrix.shard }}/3)
     needs: [preflight]
     if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
     runs-on: windows-latest
@@ -108,7 +108,7 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.13"]
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -137,7 +137,7 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
-          $files = @(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 2)
+          $files = @(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 3)
           if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { exit 1 }
           uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q @files
 
@@ -208,7 +208,7 @@ jobs:
           if-no-files-found: warn
 
   quality_shard:
-    name: Quality/Coverage Shard ${{ matrix.shard }}/2 (Py3.12)
+    name: Quality/Coverage Shard ${{ matrix.shard }}/3 (Py3.12)
     needs: [preflight]
     if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
     runs-on: ubuntu-latest
@@ -216,7 +216,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -240,7 +240,7 @@ jobs:
           if ! compgen -G "gamemaker/*.yyp" > /dev/null; then
             printf '{"resources":[], "MetaData":{"name":"minimal"}}\n' > gamemaker/minimal.yyp
           fi
-          mapfile -t files < <(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 2)
+          mapfile -t files < <(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 3)
           uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q \
             --junit-xml "build/quality-shard-${{ matrix.shard }}/pytest_results-${{ matrix.shard }}.xml" \
             --cov=src --cov-config pyproject.toml --cov-report= --maxfail=1 \
@@ -471,9 +471,9 @@ jobs:
 
       - name: Run protocol and Resolve conformance suites in parallel
         run: |
-          conformance_bin="$(find build/conformance-cli/node_modules/.bin -maxdepth 1 -type f -o -type l | head -n 1)"
-          if [ -z "$conformance_bin" ]; then
-            echo "Conformance binary not found in build/conformance-cli/node_modules/.bin"
+          conformance_bin="$(node -e "const path=require('path'); const dir=path.resolve('build/conformance-cli/node_modules/@modelcontextprotocol/conformance'); const pkg=require(path.join(dir, 'package.json')); const bin=typeof pkg.bin==='string' ? pkg.bin : Object.values(pkg.bin)[0]; console.log(path.resolve(dir, bin));")"
+          if [ ! -f "$conformance_bin" ]; then
+            echo "Conformance CLI entrypoint not found: $conformance_bin"
             exit 1
           fi
 
@@ -494,7 +494,7 @@ jobs:
               input-required-result-unsupported-methods
             )
             for scenario in "${scenarios[@]}"; do
-              "$conformance_bin" server \
+              node "$conformance_bin" server \
                 --url http://127.0.0.1:8765/mcp \
                 --scenario "$scenario" \
                 --spec-version 2026-07-28 \
@@ -521,7 +521,7 @@ jobs:
               input-required-result-validate-input
             )
             for scenario in "${scenarios[@]}"; do
-              "$conformance_bin" server \
+              node "$conformance_bin" server \
                 --url http://127.0.0.1:8766/mcp \
                 --scenario "$scenario" \
                 --spec-version 2026-07-28 \
