@@ -131,10 +131,13 @@ def _repository_provenance() -> Dict[str, Any]:
     revision = subprocess.run(
         ["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
     ).stdout.strip()
+    tree = subprocess.run(
+        ["git", "rev-parse", "HEAD^{tree}"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
+    ).stdout.strip()
     dirty = subprocess.run(
         ["git", "status", "--porcelain"], cwd=REPO_ROOT, capture_output=True, text=True, check=True
     ).stdout.strip()
-    return {"source_revision": revision, "source_dirty": bool(dirty)}
+    return {"source_revision": revision, "source_tree": tree, "source_dirty": bool(dirty)}
 
 
 def _copy_ignore(_directory: str, names: list[str]) -> set[str]:
