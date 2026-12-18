@@ -9,6 +9,7 @@
     "test": "node --test test/*.test.js",
     "check": "biome check src test",
     "format": "biome format --write src test",
+    "deploy:staging": "wrangler deploy --config wrangler.jsonc --env staging",
     "deploy": "wrangler deploy --config wrangler.jsonc"
   },
   "devDependencies": {
