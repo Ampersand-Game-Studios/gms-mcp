@@ -141,7 +141,7 @@
  },
  {
   "key": "cause:Detection:no-logging",
-  "title": "Detection: no-logging on 10 rows in 4 surfaces",
+  "title": "Detection: no-logging on 9 rows in 4 surfaces",
   "rows": [
    "AI-04",
    "AI-07",
@@ -150,7 +150,6 @@
    "API-03",
    "API-05",
    "API2-01",
-   "DESK-01",
    "DESK-02",
    "DESK-03"
   ],
