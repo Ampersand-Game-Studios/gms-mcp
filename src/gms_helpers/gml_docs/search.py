@@ -56,6 +56,7 @@ def lookup(
     return {
         "ok": False,
         "error": f"Function '{function_name}' not found",
+        "error_code": "function_not_found",
         "suggestions": suggestions,
     }
 

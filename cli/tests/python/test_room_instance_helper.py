@@ -227,6 +227,55 @@ class TestRoomInstanceHelper(unittest.TestCase):
         self.assertEqual(saved_layer["instances"], [])
         self.assertFalse((Path("rooms/r_test") / f"InstanceCreationCode_{instance_id}.gml").exists())
 
+    def _set_layers(self, *layers):
+        room_path = _find_room_file("r_test")
+        room_data = _load_room_data(room_path)
+        room_data["layers"] = [
+            {"name": name, "resourceType": resource_type, "instances": []} for name, resource_type in layers
+        ]
+        _save_room_data(room_path, room_data)
+        return room_path
+
+    def test_add_instance_without_a_layer_uses_the_rooms_only_instance_layer(self):
+        room_path = self._set_layers(("Actors", "GMRInstanceLayer"), ("Background", "GMRBackgroundLayer"))
+
+        add_instance("r_test", "o_player", 1, 2)
+
+        self.assertEqual(len(_find_layer_by_name(_load_room_data(room_path), "Actors")["instances"]), 1)
+
+    def test_add_instance_matches_a_layer_name_whatever_its_case(self):
+        room_path = self._set_layers(("Instances", "GMRInstanceLayer"))
+
+        add_instance("r_test", "o_player", 1, 2, "instances")
+
+        self.assertEqual(len(_find_layer_by_name(_load_room_data(room_path), "Instances")["instances"]), 1)
+
+    def test_add_instance_layer_errors_name_the_rooms_instance_layers(self):
+        self._set_layers(("Actors", "GMRInstanceLayer"), ("Enemies", "GMRInstanceLayer"), ("Sky", "GMRBackgroundLayer"))
+
+        with self.assertRaisesRegex(ValidationError, "no single instance layer.*'Actors', 'Enemies'"):
+            add_instance("r_test", "o_player", 1, 2)
+        with self.assertRaisesRegex(ValidationError, "'Instances' is not in room 'r_test'.*'Actors', 'Enemies'"):
+            add_instance("r_test", "o_player", 1, 2, "Instances")
+        with self.assertRaisesRegex(ValidationError, "'Sky' is not an instance layer.*'Actors', 'Enemies'"):
+            add_instance("r_test", "o_player", 1, 2, "sky")
+
+    def test_add_instance_to_a_room_without_instance_layers_says_how_to_add_one(self):
+        self._set_layers(("Background", "GMRBackgroundLayer"))
+
+        with self.assertRaisesRegex(ValidationError, "no instance layer; add one with gm_room_layer_add"):
+            add_instance("r_test", "o_player", 1, 2)
+
+    def test_removing_an_unknown_instance_names_the_rooms_instances(self):
+        instance_id = add_instance("r_test", "o_player", 1, 2)
+
+        with self.assertRaisesRegex(AssetNotFoundError, f"Its instances are: {instance_id} \\(o_player\\)"):
+            remove_instance("r_test", "inst_DEADBEEF")
+
+    def test_unknown_room_suggests_the_registered_spelling(self):
+        with self.assertRaisesRegex(AssetNotFoundError, "Did you mean 'r_test'"):
+            add_instance("R_Test", "o_player", 1, 2)
+
     def test_add_instance_success(self):
         """Test successfully adding instances to a room."""
         # Test adding an instance using library-style API

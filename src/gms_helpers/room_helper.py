@@ -37,56 +37,54 @@ def _find_rooms_directory() -> Optional[Path]:
 # ------------------------------------------------------------------
 
 
-def duplicate_room(source_room: str, new_name: str) -> bool:
+def _room_failure(message: str, code: str, **data: Any) -> OperationResult:
+    """Report a failed room operation with its reason, not only a printed line."""
+    print(f"[ERROR] {message}")
+    return OperationResult.fail(message, code=code, error_type="room_error", data=data)
+
+
+def duplicate_room(source_room: str, new_name: str) -> bool | OperationResult:
     """Duplicate an existing room."""
     # Validate name
     try:
         source_room = validate_resource_name(source_room, "room")
         validate_name(new_name, "room")
     except (ValueError, ValidationError) as e:
-        print(f"[ERROR] Error duplicating room: {e}")
-        return False
+        return _room_failure(f"Error duplicating room: {e}", "invalid_room_name", source_room=source_room)
 
     project_root = Path.cwd().resolve()
     try:
         source_path = _find_room_file(source_room, project_root).relative_to(project_root).as_posix()
     except GMSError as exc:
-        print(f"[ERROR] Room '{source_room}' not found or invalid: {exc}")
-        return False
+        return _room_failure(f"Room '{source_room}' not found or invalid: {exc}", "room_not_found")
 
     result = duplicate_asset(project_root, source_path, new_name)
     if result.success:
         print(f"[OK] Duplicated room '{source_room}' to '{new_name}'")
         return True
-    else:
-        print(f"[ERROR] Failed to duplicate room: {result.message}")
-        return False
+    return _room_failure(f"Failed to duplicate room: {result.message}", "room_duplicate_failed")
 
 
-def rename_room(room_name: str, new_name: str) -> bool:
+def rename_room(room_name: str, new_name: str) -> bool | OperationResult:
     """Rename an existing room."""
     # Validate name
     try:
         room_name = validate_resource_name(room_name, "room")
         validate_name(new_name, "room")
     except (ValueError, ValidationError) as e:
-        print(f"[ERROR] Error renaming room: {e}")
-        return False
+        return _room_failure(f"Error renaming room: {e}", "invalid_room_name", room_name=room_name)
 
     project_root = Path.cwd().resolve()
     try:
         asset_path = _find_room_file(room_name, project_root).relative_to(project_root).as_posix()
     except GMSError as exc:
-        print(f"[ERROR] Room '{room_name}' not found or invalid: {exc}")
-        return False
+        return _room_failure(f"Room '{room_name}' not found or invalid: {exc}", "room_not_found")
 
     result = rename_asset(project_root, asset_path, new_name)
     if result.success:
         print(f"[OK] Renamed room '{room_name}' to '{new_name}'")
         return True
-    else:
-        print(f"[ERROR] Failed to rename room: {result.message}")
-        return False
+    return _room_failure(f"Failed to rename room: {result.message}", "room_rename_failed")
 
 
 def delete_room(room_name: str, dry_run: bool = False, *, force: bool = False) -> OperationResult:

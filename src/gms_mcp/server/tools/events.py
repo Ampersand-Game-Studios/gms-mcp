@@ -10,6 +10,13 @@ from ..mcp_types import Context
 from ..project import _ensure_cli_on_sys_path, _resolve_repo_root
 from ..tool_types import OutputMode
 
+_EVENT_DESCRIPTION = (
+    'The event: "create", "step", "begin_step", "end_step", "draw", "draw_gui", "destroy", "cleanup", '
+    '"room_start", "alarm:0", "collision:o_wall", "keypress:vk_space", "left_pressed", "user_event_0", '
+    'type:number, or its file name as gm_event_list gives it ("Step_1", "Draw_64").'
+)
+EventField = Annotated[str, Field(description=_EVENT_DESCRIPTION)]
+
 
 def register(mcp: Any, ContextType: Any) -> None:
     globals()["Context"] = ContextType
@@ -20,15 +27,7 @@ def register(mcp: Any, ContextType: Any) -> None:
     @mcp.tool()
     async def gm_event_add(
         object: str,
-        event: Annotated[
-            str,
-            Field(
-                description=(
-                    'The event: "create", "step", "begin_step", "end_step", "draw", "draw_gui", "destroy", '
-                    '"cleanup", "room_start", "alarm:0", "collision:o_wall", "user_event_0", or type:number.'
-                )
-            ),
-        ],
+        event: EventField,
         template: Annotated[str, Field(description="The event's GML code (the text itself, not a filename).")] = "",
         overwrite: Annotated[
             bool,
@@ -80,7 +79,7 @@ def register(mcp: Any, ContextType: Any) -> None:
     @mcp.tool()
     async def gm_event_remove(
         object: str,
-        event: str,
+        event: EventField,
         keep_file: bool = False,
         project_root: str = ".",
         prefer_cli: bool = False,
@@ -115,8 +114,8 @@ def register(mcp: Any, ContextType: Any) -> None:
     @mcp.tool()
     async def gm_event_duplicate(
         object: str,
-        source_event: str,
-        target_event: str,
+        source_event: EventField,
+        target_event: EventField,
         project_root: str = ".",
         prefer_cli: bool = False,
         output_mode: OutputMode = "full",

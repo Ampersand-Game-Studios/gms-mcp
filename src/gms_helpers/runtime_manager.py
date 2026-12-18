@@ -302,12 +302,29 @@ class RuntimeManager:
 
         return None
 
-    def pin(self, version: str) -> bool:
-        """Pin a specific runtime version for this project."""
-        # Validate version exists
-        installed = self.list_installed()
-        if not any(r.version == version for r in installed):
-            return False
+    def resolve_installed_version(self, version: Optional[str]) -> Optional[str]:
+        """Return the installed runtime version that ``version`` names, or None.
+
+        Besides the exact version, accepts the runtime's folder name ("runtime-2024.13.1.193"), a
+        leading "v", and a shorter version naming exactly one installed runtime ("2024.13.1").
+        """
+        text = (version or "").strip().removeprefix("runtime-")
+        if text[:1] in {"v", "V"} and text[1:2].isdigit():
+            text = text[1:]
+        if not text:
+            return None
+        installed = [runtime.version for runtime in self.list_installed()]
+        if text in installed:
+            return text
+        prefixed = [candidate for candidate in installed if candidate.startswith(text + ".")]
+        return prefixed[0] if len(prefixed) == 1 else None
+
+    def pin(self, version: str) -> Optional[str]:
+        """Pin a runtime for this project; return the version pinned, or None when none is installed by that name."""
+        resolved = self.resolve_installed_version(version)
+        if resolved is None:
+            return None
+        version = resolved
 
         assert_project_tree_contained(self.project_root)
         config_dir = self.project_root / self.CONFIG_DIR
@@ -318,7 +335,7 @@ class RuntimeManager:
 
         atomic_write_text(config_path, json.dumps(data, indent=2))
 
-        return True
+        return version
 
     def unpin(self) -> bool:
         """Remove runtime pin."""
@@ -339,6 +356,7 @@ class RuntimeManager:
         target_version = version_override or self.get_pinned()
 
         if target_version:
+            target_version = self.resolve_installed_version(target_version) or target_version
             for r in installed:
                 if r.version == target_version and r.is_valid:
                     return r

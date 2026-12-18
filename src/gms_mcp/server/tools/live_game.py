@@ -105,7 +105,7 @@ def register(mcp: Any, ContextType: Any) -> None:
         command: str, timeout_seconds: float = 5.0, project_root: str = ".", ctx: Context | None = None
     ) -> Dict[str, Any]:
         """
-        Send one command line to the live game and return its answer.
+        Send one command line to the live game (from gm_game_start; a gm_run game takes gm_run_command) and return its answer.
 
         Every endpoint has: ping ("pong"), help (this game's commands, including any the project
         adds), state (room, game state, fps, instance count, ...), console <line> (a
@@ -126,7 +126,7 @@ def register(mcp: Any, ContextType: Any) -> None:
         name: str = "shot", project_root: str = ".", ctx: Context | None = None
     ) -> Dict[str, Any]:
         """
-        Take a screenshot of the live game and return the image.
+        Take a screenshot of the live game started by gm_game_start and return the image.
 
         The image is attached to the result and saved inside .gms_mcp/runs/<label>/shots/ (`screenshot`).
         A very large image is saved only; `image_attached` says which happened.

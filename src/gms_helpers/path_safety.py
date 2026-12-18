@@ -81,6 +81,10 @@ def project_relative_path(path: Any, *, project_root: Path, kind: str = "path") 
         or "\x00" in candidate
         or ":" in candidate
     ):
+        forward = candidate.replace("\\", "/")
+        if forward != candidate and not (windows.root or ".." in windows.parts or ":" in forward or "\x00" in forward):
+            # Only the separators are wrong: say so rather than calling a plain relative path traversal.
+            raise ValidationError(f"Invalid {kind}: use forward slashes, as in {forward}")
         raise ValidationError(f"Invalid {kind}: expected a project-relative path without traversal")
     return project_child_path(candidate, project_root=project_root, kind=kind)
 

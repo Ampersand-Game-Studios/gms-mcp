@@ -51,6 +51,24 @@ class TestRoomOperations(unittest.TestCase):
         project.setdefault("resources", []).append({"id": {"name": name, "path": f"rooms/{name}/{name}.yy"}})
         yyp.write_text(json.dumps(project))
 
+    def test_failed_rename_and_duplicate_report_why(self):
+        from gms_helpers.commands.room_commands import handle_room_duplicate, handle_room_rename
+        from types import SimpleNamespace
+
+        (self.temp_dir / "rooms" / "Room1").mkdir()
+        (self.temp_dir / "rooms" / "Room1" / "Room1.yy").write_text("{}")
+        self._register_room("Room1")
+
+        rename = handle_room_rename(SimpleNamespace(room_name="room1", new_name="r_main"))
+        duplicate = handle_room_duplicate(SimpleNamespace(source_room="Room1", new_name="Level Two"))
+
+        self.assertFalse(rename.success)
+        self.assertEqual(rename.error.code, "room_not_found")
+        self.assertIn("Did you mean 'Room1'?", rename.message)
+        self.assertFalse(duplicate.success)
+        self.assertEqual(duplicate.error.code, "invalid_room_name")
+        self.assertIn("Level Two", duplicate.message)
+
     @patch("gms_helpers.room_helper.duplicate_asset")
     def test_duplicate_room(self, mock_dup):
         """Test duplicating a room."""

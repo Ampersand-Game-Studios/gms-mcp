@@ -8,7 +8,9 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .event_model import (
+    EVENT_TYPE_IDS,
     build_event_entry,
+    collision_object_name,
     event_filename,
     event_filename_from_entry,
     event_matches,
@@ -87,6 +89,18 @@ def list_events(object_name: str, project_root: str | Path | None = None) -> Lis
         events.append(item)
 
     return events
+
+
+def _event_label(event: Dict[str, Any]) -> str:
+    """An event entry as the spec that names it, e.g. "step:1" or "collision:o_wall"."""
+    collision_object = collision_object_name(event.get("collisionObjectId"))
+    if collision_object is not None:
+        return f"collision:{collision_object}"
+    event_type = event.get("eventType")
+    type_name = (
+        {etype: name for name, etype in EVENT_TYPE_IDS.items()}.get(event_type) if isinstance(event_type, int) else None
+    )
+    return f"{type_name or event_type}:{event.get('eventNum')}"
 
 
 def _is_generated_event_placeholder(content: str, object_name: str, filename: str) -> bool:
@@ -210,7 +224,8 @@ def remove_event(
     new_event_list = [event for event in event_list if not event_matches(event, spec)]
 
     if len(new_event_list) == len(event_list):
-        print(f"[WARN] Event {event_spec} not found for {object_name}")
+        present = ", ".join(_event_label(event) for event in event_list) or "none"
+        print(f"[WARN] Event {spec.canonical} not found for {object_name}; its events are: {present}")
         return False
 
     data["eventList"] = new_event_list

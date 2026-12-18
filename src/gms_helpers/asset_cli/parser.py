@@ -132,7 +132,7 @@ Maintenance Commands:
 
     # Object command
     object_parser = subparsers.add_parser("object", help="Create an object asset")
-    object_parser.add_argument("name", help="Object name (o_ prefix)")
+    object_parser.add_argument("name", help="Object name (o_ or obj_ prefix)")
     object_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     object_parser.add_argument("--sprite-id", help="Sprite resource ID")
     object_parser.add_argument("--parent-object", help="Parent object name (for inheritance)")
@@ -146,7 +146,7 @@ Maintenance Commands:
 
     # Room command
     room_parser = subparsers.add_parser("room", help="Create a room asset")
-    room_parser.add_argument("name", help="Room name (r_ prefix)")
+    room_parser.add_argument("name", help="Room name (r_, rm_ or room_ prefix)")
     room_parser.add_argument("--parent-path", default="", help=PARENT_PATH_HELP)
     room_parser.add_argument("--width", type=int, default=1024, help="Room width (default: 1024)")
     room_parser.add_argument("--height", type=int, default=768, help="Room height (default: 768)")
@@ -155,7 +155,12 @@ Maintenance Commands:
     # Folder command
     folder_parser = subparsers.add_parser("folder", help="Create a folder asset")
     folder_parser.add_argument("name", help="Folder name")
-    folder_parser.add_argument("--path", required=True, help='Folder path (e.g., "folders/My Folder.yy")')
+    folder_parser.add_argument(
+        "--path", default="", help='The folder\'s own path (e.g., "folders/UI/My Folder.yy"); default: top level'
+    )
+    folder_parser.add_argument(
+        "--parent-path", default="", help='Existing folder to create it in (e.g., "folders/UI.yy")'
+    )
     folder_parser.set_defaults(func=create_folder)
 
     # Font command

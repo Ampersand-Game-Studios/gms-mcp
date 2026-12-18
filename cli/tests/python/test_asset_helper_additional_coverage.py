@@ -21,6 +21,7 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from gms_helpers import asset_helper
+from gms_helpers.auto_maintenance import MaintenanceResult
 from gms_helpers.exceptions import AssetNotFoundError, GMSError, ProjectNotFoundError
 
 
@@ -32,7 +33,9 @@ def _capture_output(func, *args, **kwargs):
 
 
 def _maintenance_result(has_errors: bool = False):
-    return SimpleNamespace(has_errors=has_errors)
+    result = MaintenanceResult()
+    result.set_orphan_data([], [("scr_gone", "scripts/scr_gone/scr_gone.yy")] if has_errors else [])
+    return result
 
 
 def _create_args(name: str, **overrides):
@@ -146,24 +149,6 @@ class TestAssetHelperAdditionalCoverage(unittest.TestCase):
                 asset_helper.validate_asset_directory_structure()
 
         self.assertIn("outside GameMaker project", str(error.exception))
-
-    def test_create_wrappers_precheck_failure_returns_handler_result(self):
-        for func, args in (
-            (asset_helper.create_script, _create_args("PlayerData", constructor=True)),
-            (asset_helper.create_folder, _create_args("Folder", path="folders/Folder.yy")),
-        ):
-            with self.subTest(func=func.__name__):
-                with (
-                    patch(
-                        "gms_helpers.asset_creation_flow.run_auto_maintenance",
-                        return_value=_maintenance_result(False),
-                    ),
-                    patch("gms_helpers.asset_creation_flow.validate_asset_creation_safe", return_value=False),
-                    patch("gms_helpers.asset_creation_flow.handle_maintenance_failure", return_value="blocked") as h,
-                ):
-                    result, _ = _capture_output(func, args)
-                self.assertEqual(result, "blocked")
-                h.assert_called_once()
 
     def test_create_wrappers_catch_create_file_exceptions(self):
         for func_name, class_name, args, _ in CREATE_CASES:

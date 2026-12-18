@@ -67,6 +67,102 @@ def test_module_launcher_enables_safe_path():
     assert args == ["-P", "-m", "gms_mcp.bootstrap_server"]
 
 
+def test_uvx_launcher_resolution_and_codex_setup():
+    from gms_mcp.install_support.common import _resolve_launcher
+
+    with patch("gms_mcp.install_support.common.which_without_cwd", return_value="/opt/homebrew/bin/uvx"):
+        command, args = _resolve_launcher(mode="uvx", python_command=sys.executable)
+    assert command == "/opt/homebrew/bin/uvx"
+    assert args == ["--refresh-package", "gms-mcp", "gms-mcp"]
+
+    with patch("gms_mcp.install_support.common.which_without_cwd", return_value=None):
+        try:
+            _resolve_launcher(mode="uvx", python_command=sys.executable)
+        except ValueError as exc:
+            assert "uvx" in str(exc)
+        else:
+            raise AssertionError("Expected ValueError when uvx is missing")
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        workspace = Path(tmpdir)
+        (workspace / "demo.yyp").write_text("{}", encoding="utf-8")
+        codex_path = workspace / ".codex" / "config.toml"
+        with (
+            temporary_home(workspace / "home"),
+            patch("gms_mcp.install_support.common.which_without_cwd", return_value="/opt/homebrew/bin/uvx"),
+        ):
+            dry_out = io.StringIO()
+            with redirect_stdout(dry_out):
+                rc_dry = main(
+                    [
+                        "--workspace-root",
+                        str(workspace),
+                        "--client",
+                        "codex",
+                        "--scope",
+                        "workspace",
+                        "--action",
+                        "setup",
+                        "--config-path",
+                        ".codex/config.toml",
+                        "--mode",
+                        "uvx",
+                        "--dry-run",
+                        "--non-interactive",
+                        "--no-star-ask",
+                    ]
+                )
+            assert rc_dry == 0
+            assert not codex_path.exists()
+            assert "--refresh-package" in dry_out.getvalue()
+
+            rc_write = main(
+                [
+                    "--workspace-root",
+                    str(workspace),
+                    "--client",
+                    "codex",
+                    "--scope",
+                    "workspace",
+                    "--action",
+                    "setup",
+                    "--config-path",
+                    ".codex/config.toml",
+                    "--mode",
+                    "uvx",
+                    "--non-interactive",
+                    "--no-star-ask",
+                ]
+            )
+            assert rc_write == 0
+            assert codex_path.exists()
+            written = codex_path.read_text(encoding="utf-8")
+            assert 'command = "/opt/homebrew/bin/uvx"' in written
+            assert 'args = ["--refresh-package", "gms-mcp", "gms-mcp"]' in written
+
+            check_out = io.StringIO()
+            with redirect_stdout(check_out):
+                rc_check = main(
+                    [
+                        "--workspace-root",
+                        str(workspace),
+                        "--client",
+                        "codex",
+                        "--scope",
+                        "workspace",
+                        "--action",
+                        "check-json",
+                        "--config-path",
+                        ".codex/config.toml",
+                        "--non-interactive",
+                    ]
+                )
+            assert rc_check == 0
+            payload = json.loads(check_out.getvalue())
+            assert payload["ready"] is True
+            assert payload["active"]["entry"]["args"] == ["--refresh-package", "gms-mcp", "gms-mcp"]
+
+
 class TestInstallAutodetect(unittest.TestCase):
     def test_make_server_config_autodetect(self):
         # Set some environment variables to detect
