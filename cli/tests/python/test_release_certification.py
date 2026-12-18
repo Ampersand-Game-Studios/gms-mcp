@@ -254,7 +254,7 @@ class TestReleaseCertification(unittest.TestCase):
             self.assertRegex(feed_url, r"^https://gms\.yoyogames\.com/.+\.rss$")
 
         ci_text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-        ci_runtimes = set(re.findall(r"expected_runtime:\s*([0-9.]+)", ci_text))
+        ci_runtimes = set(re.findall(r"expected_runtime(?:_[a-z0-9_]+)?:\s*([0-9.]+)", ci_text))
         self.assertEqual(ci_runtimes, set(APPROVED_RUNTIME_FEEDS.keys()))
 
         with patch("scripts.setup_gamemaker_ci.subprocess.run") as run_mock:
