@@ -152,6 +152,14 @@
    "no-logging"
   ]
  },
+ "API-06": {
+  "Detection": [
+   "other:stderr-only"
+  ],
+  "Response": [
+   "other:no-runbook"
+  ]
+ },
  "API2-01": {
   "Prevention": [
    "hand-rolled"
@@ -309,7 +317,7 @@
    "no-scanning"
   ],
   "Detection": [
-   "no-logging"
+   "other:no-tamper-signal"
   ],
   "Response": [
    "one-person"

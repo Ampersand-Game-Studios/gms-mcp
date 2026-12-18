@@ -14,6 +14,6 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
-    "wrangler": "4.175.0"
+    "wrangler": "4.176.0"
   }
 }

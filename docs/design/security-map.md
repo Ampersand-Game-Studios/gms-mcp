@@ -74,3 +74,17 @@ The page is `docs/design/security-map.html`, built with `secmap view`.
 - API-06 reproduced against a live loopback server: wrong or missing tokens (`401`) and oversized bodies (`413`) left no trace; the SDK already logged `421` Host and `403` Origin refusals. Fixed: every refusal now writes one throttled stderr line without the token or request. API-06 awaits re-score by a fresh scorer, as does AI-06.
 - Secrets: no hit in the checkout beyond the known placeholders; one tracked image and one past image version over 512 KB not scanned. Dependency audits (pip-audit runtime, dev and build; npm audit) found nothing.
 - Repository settings still off: Dependabot alerts, code scanning (no analysis), private vulnerability reporting, secret scanning for non-provider patterns and validity checks.
+
+### 2026-12-18 · commit 0512a0b · Rating 3.4/5
+
+- Prior: 3.3/5 on 2026-12-17
+- Brief average 3.41/5 across 43 controls
+- Open: 0 broken, 1 missing (0 high severity)
+- Against HEAD: 1 rows moved, 0 added, 0 removed
+  - API-06: Detection 0→3, Response -→3. PR #200 (ab6e005) logs every refused request
+- Read every change since the last round on dev 0512a0b: the upgrade command, update notices, uvx launcher, compile baselines, path spellings, folder deletion, stop markers, telemetry families and the telemetry archive migration.
+- One confirmed fault, reproduced with a planted `pip.py`: `gms upgrade` on a pip install ran Python with the current folder on the import path. Fixed with `-P` and a regression test before it reached a stable release (DESK-01).
+- Scored in the maintenance session that made the fix, not by a separate fresh scorer. AI-06 still awaits re-score.
+- SHARE-06: GitHub private vulnerability reporting is now on; `SECURITY.md` is in open PR #205, so the row stays Missing until that merges.
+- Secrets: the 10 checkout hits are names and fixtures, and the 2 history-only hits are a constant's key name and a log reason label; one image over 512 KB and one past version of it not scanned. Dependency audits (pip-audit runtime, dev and build; npm audit) found nothing.
+- Repository settings still off: Dependabot alerts, code scanning (no analysis), secret scanning for non-provider patterns and validity checks.
