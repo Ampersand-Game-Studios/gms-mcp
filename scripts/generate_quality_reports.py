@@ -116,6 +116,12 @@ def parse_args() -> argparse.Namespace:
         help="Skip test execution and use existing artifact files",
     )
     parser.add_argument(
+        "--merge-shards-dir",
+        type=Path,
+        default=None,
+        help="Combine sharded JUnit XML and coverage data files from this directory before generating reports",
+    )
+    parser.add_argument(
         "--min-overall-coverage",
         type=_percentage_argument,
         default=_float_setting("GMS_MCP_MIN_OVERALL_COVERAGE", DEFAULT_MIN_OVERALL_COVERAGE),
@@ -713,11 +719,72 @@ def write_tool_report(
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def merge_shard_artifacts(shards_dir: Path, paths: Mapping[str, Path]) -> int:
+    """Combine sharded pytest JUnit XMLs and parallel coverage files into canonical outputs."""
+    junit_files = sorted(shards_dir.rglob("pytest_results*.xml"))
+    if not junit_files:
+        print(f"[ERROR] No sharded JUnit XML files found under {shards_dir}.")
+        return 1
+
+    merged_root = ET.Element("testsuites", {"name": "pytest tests"})
+    for junit_file in junit_files:
+        tree_root = ET.parse(junit_file).getroot()
+        if tree_root.tag == "testsuite":
+            merged_root.append(tree_root)
+        elif tree_root.tag == "testsuites":
+            for child in list(tree_root):
+                merged_root.append(child)
+
+    paths["output_dir"].mkdir(parents=True, exist_ok=True)
+    ET.ElementTree(merged_root).write(paths["junit_xml"], encoding="utf-8", xml_declaration=True)
+
+    coverage_files = sorted(path for path in shards_dir.rglob(".coverage*") if path.is_file())
+    if not coverage_files:
+        print(f"[ERROR] No sharded coverage data files found under {shards_dir}.")
+        return 1
+
+    env = os.environ.copy()
+    env["COVERAGE_FILE"] = str(paths["root"] / ".coverage")
+    cleanup_coverage_data(paths)
+    combine_cmd = [
+        sys.executable,
+        "-m",
+        "coverage",
+        "combine",
+        "--keep",
+        "--rcfile",
+        str(paths["cov_config"]),
+        *(str(path) for path in coverage_files),
+    ]
+    result = run_command(combine_cmd, paths["root"], env)
+    if result.returncode != 0:
+        return result.returncode
+
+    xml_cmd = [
+        sys.executable,
+        "-m",
+        "coverage",
+        "xml",
+        "--rcfile",
+        str(paths["cov_config"]),
+        "-o",
+        str(paths["coverage_xml"]),
+    ]
+    return run_command(xml_cmd, paths["root"], env).returncode
+
+
 def main() -> int:
     args = parse_args()
     paths = project_paths(args)
 
-    if not args.skip_test_run:
+    if args.merge_shards_dir is not None:
+        shards_dir = (
+            args.merge_shards_dir if args.merge_shards_dir.is_absolute() else (paths["root"] / args.merge_shards_dir)
+        )
+        status = merge_shard_artifacts(shards_dir, paths)
+        if status != 0:
+            return status
+    elif not args.skip_test_run:
         status = run_quality_suite(paths)
         if status != 0:
             return status
