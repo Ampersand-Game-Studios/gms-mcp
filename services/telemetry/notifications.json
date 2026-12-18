@@ -1,0 +1,40 @@
+{
+  "account_id": "d64cf4ae4c65526f1c6428babed3c56e",
+  "description": "Cloudflare notification policies for the GMS MCP telemetry Worker and its dead-letter queue.",
+  "policies": [
+    {
+      "name": "GMS MCP telemetry Worker deployments",
+      "description": "Alert on every deployment of the production or staging telemetry Worker.",
+      "enabled": true,
+      "alert_type": "workers_deployments",
+      "filters": {
+        "script_name": [
+          "gms-mcp-telemetry-ingest",
+          "gms-mcp-telemetry-ingest-staging"
+        ]
+      }
+    },
+    {
+      "name": "GMS MCP telemetry Worker errors",
+      "description": "Alert when telemetry Worker invocations or scheduled runs return errors.",
+      "enabled": true,
+      "alert_type": "workers_error_rate",
+      "filters": {
+        "script_name": [
+          "gms-mcp-telemetry-ingest"
+        ]
+      }
+    },
+    {
+      "name": "GMS MCP telemetry DLQ depth",
+      "description": "Alert when failed telemetry batches enter the dead-letter queue.",
+      "enabled": true,
+      "alert_type": "queues_backlog",
+      "filters": {
+        "queue_name": [
+          "gms-mcp-telemetry-events-dlq"
+        ]
+      }
+    }
+  ]
+}
