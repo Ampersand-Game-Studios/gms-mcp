@@ -244,7 +244,8 @@ def detect_install_method() -> InstallMethod:
     return InstallMethod(
         method="pip",
         command=f"{_default_python_command()} -m pip install -U gms-mcp",
-        argv=(sys.executable, "-m", "pip", "install", "--upgrade", PACKAGE_NAME),
+        # -P keeps the caller's folder off the import path: a project's own pip.py must not run as pip.
+        argv=(sys.executable, "-P", "-m", "pip", "install", "--upgrade", PACKAGE_NAME),
         editable=editable,
     )
 
