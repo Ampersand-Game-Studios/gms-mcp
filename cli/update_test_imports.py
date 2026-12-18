@@ -43,15 +43,18 @@ def update_imports_in_file(file_path: Path, dry_run: bool = False, verbose: bool
     original_content = content
     changes_made = []
 
-    # Apply all import replacements
+    # Apply all import replacements (skip no-op matches where replacement equals the match)
     for pattern, replacement in IMPORT_REPLACEMENTS:
         matches = list(re.finditer(pattern, content))
         if matches:
-            content = re.sub(pattern, replacement, content)
-            for match in matches:
-                changes_made.append(f"Line ~{content[: match.start()].count(chr(10)) + 1}: {match.group()}")
+            updated = re.sub(pattern, replacement, content)
+            if updated != content:
+                for match in matches:
+                    if re.sub(pattern, replacement, match.group()) != match.group():
+                        changes_made.append(f"Line ~{content[: match.start()].count(chr(10)) + 1}: {match.group()}")
+                content = updated
 
-    # Update sys.path setup patterns
+    # Update legacy sys.path setup patterns
     legacy_path_patterns = [
         (
             r"sys\.path\.insert\(0, os\.path\.join\(os\.path\.dirname\(__file__\), '[^']+'\)\)",
@@ -64,10 +67,10 @@ def update_imports_in_file(file_path: Path, dry_run: bool = False, verbose: bool
     for pattern, replacement in legacy_path_patterns:
         if re.search(pattern, content):
             content = re.sub(pattern, replacement, content)
-            changes_made.append(f"Updated sys.path setup")
+            changes_made.append("Updated sys.path setup")
 
-    # Add PROJECT_ROOT setup if missing and we have imports
-    if "gms_helpers" in content and "PROJECT_ROOT = Path(__file__)" not in content:
+    # Add PROJECT_ROOT setup only when legacy sys.path/import patterns were rewritten
+    if changes_made and "gms_helpers" in content and "PROJECT_ROOT = Path(__file__)" not in content:
         # Find where to insert the setup code
         lines = content.split("\n")
         insert_index = 0
@@ -105,29 +108,52 @@ def update_imports_in_file(file_path: Path, dry_run: bool = False, verbose: bool
     return True, changes_made
 
 
-def find_test_files() -> List[Path]:
-    """Find all Python test files in configured directories."""
-    project_root = Path(__file__).parent.parent
-    test_files = []
+def find_test_files(
+    test_directories: List[str] | None = None,
+    project_root: Path | None = None,
+) -> Tuple[List[Path], List[Path]]:
+    """Find all Python test files in configured directories.
 
-    for test_dir in TEST_DIRECTORIES:
-        test_path = project_root / test_dir
-        if test_path.exists():
-            # Find all .py files
-            for py_file in test_path.rglob("*.py"):
-                # Skip __pycache__ and other non-test files
-                if "__pycache__" not in str(py_file) and py_file.name != "__init__.py":
-                    test_files.append(py_file)
+    Returns:
+        (test_files, missing_dirs): sorted discovered files and any configured
+        directories that do not exist.
+    """
+    root = project_root if project_root is not None else Path(__file__).parent.parent
+    configured_dirs = list(TEST_DIRECTORIES if test_directories is None else test_directories)
+    test_files: List[Path] = []
+    missing_dirs: List[Path] = []
 
-    return sorted(test_files)
+    for test_dir in configured_dirs:
+        candidate = Path(test_dir)
+        test_path = candidate if candidate.is_absolute() else root / candidate
+        if not test_path.exists():
+            missing_dirs.append(test_path)
+            continue
+        for py_file in test_path.rglob("*.py"):
+            if "__pycache__" not in str(py_file) and py_file.name != "__init__.py":
+                test_files.append(py_file)
+
+    return sorted(test_files), missing_dirs
 
 
-def update_all_test_files(dry_run: bool = False, verbose: bool = False) -> None:
-    """Find and update all test files."""
+def update_all_test_files(
+    dry_run: bool = False,
+    verbose: bool = False,
+    test_directories: List[str] | None = None,
+    project_root: Path | None = None,
+) -> int:
+    """Find and update all test files. Returns 0 on success, 1 on configuration error."""
     print("Bulk Test Import Updater")
     print("=" * 50)
 
-    test_files = find_test_files()
+    test_files, missing_dirs = find_test_files(test_directories=test_directories, project_root=project_root)
+    if missing_dirs:
+        for missing in missing_dirs:
+            print(f"[ERROR] Configured test directory not found: {missing}")
+    if not test_files:
+        print("[ERROR] No Python test files found in configured directories.")
+        return 1
+
     print(f"Found {len(test_files)} test files")
 
     if dry_run:
@@ -166,27 +192,39 @@ def update_all_test_files(dry_run: bool = False, verbose: bool = False) -> None:
     else:
         print("\nAll imports are already up to date.")
 
+    return 0
 
-def main():
+
+def main(argv: List[str] | None = None) -> int:
     """Main entry point."""
     parser = argparse.ArgumentParser(description="Bulk update test imports to use correct package paths")
     parser.add_argument("--dry-run", action="store_true", help="Preview changes without modifying files")
     parser.add_argument("--verbose", action="store_true", help="Show detailed information about changes")
+    parser.add_argument(
+        "--test-dir",
+        action="append",
+        dest="test_dirs",
+        help="Override configured test directory (may be passed multiple times)",
+    )
 
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     try:
-        update_all_test_files(dry_run=args.dry_run, verbose=args.verbose)
+        return update_all_test_files(
+            dry_run=args.dry_run,
+            verbose=args.verbose,
+            test_directories=args.test_dirs,
+        )
     except KeyboardInterrupt:
         print("\nOperation cancelled by user")
-        sys.exit(1)
+        return 1
     except Exception as e:
         print(f"\nUnexpected error: {e}")
         import traceback
 
         traceback.print_exc()
-        sys.exit(1)
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
