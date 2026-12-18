@@ -1,4 +1,6 @@
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -348,7 +350,22 @@ class TestUpdateNotifier(unittest.TestCase):
         ):
             plan = update_notifier.detect_install_method()
         self.assertEqual(plan.method, "pip")
-        self.assertEqual(plan.argv, ("/opt/venv/bin/python", "-m", "pip", "install", "--upgrade", "gms-mcp"))
+        self.assertEqual(plan.argv, ("/opt/venv/bin/python", "-P", "-m", "pip", "install", "--upgrade", "gms-mcp"))
+
+    def test_pip_upgrade_never_runs_a_pip_module_from_the_callers_folder(self):
+        with (
+            patch.object(update_notifier.sys, "prefix", "/opt/venv"),
+            patch("gms_mcp.update_notifier.shutil.which", return_value=None),
+            patch("gms_mcp.update_notifier._is_editable_install", return_value=False),
+        ):
+            plan = update_notifier.detect_install_method()
+        self.assertEqual(plan.method, "pip")
+        with tempfile.TemporaryDirectory() as project:
+            Path(project, "pip.py").write_text("print('planted pip ran')", encoding="utf-8")
+            # The real interpreter arguments, with a harmless pip command in place of the install.
+            launcher = [sys.executable, *plan.argv[1 : plan.argv.index("install")], "--version"]
+            completed = subprocess.run(launcher, cwd=project, capture_output=True, text=True, timeout=60)
+        self.assertNotIn("planted pip ran", completed.stdout)
 
     def test_cli_update_notice_is_once_daily_and_cache_only(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -485,7 +502,7 @@ class TestUpdateNotifier(unittest.TestCase):
         editable_plan = InstallMethod(
             method="pip",
             command="python3 -m pip install -U gms-mcp",
-            argv=("/usr/bin/python3", "-m", "pip", "install", "--upgrade", "gms-mcp"),
+            argv=("/usr/bin/python3", "-P", "-m", "pip", "install", "--upgrade", "gms-mcp"),
             editable=True,
         )
         with (
