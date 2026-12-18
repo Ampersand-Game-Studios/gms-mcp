@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { gzipSync } from "node:zlib";
 import worker, {
@@ -870,4 +871,243 @@ test("archive manifest pages with a cursor instead of failing on large ranges", 
     cursor = body.next_cursor;
   }
   assert.deepEqual(seen, [...bucket.objects.keys()].sort());
+});
+
+function captureConsole() {
+  const records = [];
+  const orig = { log: console.log, warn: console.warn, error: console.error };
+  for (const level of ["log", "warn", "error"]) {
+    console[level] = (line) => {
+      try {
+        records.push({ level, entry: JSON.parse(String(line)) });
+      } catch {
+        records.push({ level, raw: String(line) });
+      }
+    };
+  }
+  return {
+    records,
+    restore() {
+      console.log = orig.log;
+      console.warn = orig.warn;
+      console.error = orig.error;
+    },
+  };
+}
+
+test("staff archive reads and retention runs emit structured audit logs without tokens or IPs", async () => {
+  const bucket = new Bucket([
+    "raw/2026/01/01/batch-old.ndjson.gz",
+    "raw/2026/10/04/batch-new.ndjson.gz",
+  ]);
+  bucket.get = async (key) =>
+    bucket.objects.has(key)
+      ? {
+          body: "payload",
+          httpMetadata: { contentType: "application/x-ndjson" },
+        }
+      : null;
+  const retentionToken = `${Date.now() + 60000}.${"a".repeat(64)}`;
+  const runtimeEnv = {
+    ...env(bucket),
+    TELEMETRY_RETENTION_TOKEN: retentionToken,
+  };
+
+  const cap = captureConsole();
+  try {
+    const manifestResp = await worker.fetch(
+      new Request(
+        `${host}/v1/archive/manifest?start_date=2026-10-04&end_date=2026-10-04`,
+        { headers: { authorization: "Bearer local-test-token" } },
+      ),
+      runtimeEnv,
+    );
+    assert.equal(manifestResp.status, 200);
+
+    const objectResp = await worker.fetch(
+      new Request(
+        `${host}/v1/archive/object?key=raw/2026/10/04/batch-new.ndjson.gz`,
+        { headers: { authorization: "Bearer local-test-token" } },
+      ),
+      runtimeEnv,
+    );
+    assert.equal(objectResp.status, 200);
+
+    const previewResp = await worker.fetch(
+      new Request(`${host}/v1/admin/retention`, {
+        method: "GET",
+        headers: { authorization: `Bearer ${retentionToken}` },
+      }),
+      runtimeEnv,
+    );
+    assert.equal(previewResp.status, 200);
+
+    const execResp = await worker.fetch(
+      new Request(`${host}/v1/admin/retention`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${retentionToken}` },
+      }),
+      runtimeEnv,
+    );
+    assert.equal(execResp.status, 200);
+  } finally {
+    cap.restore();
+  }
+
+  const serialized = JSON.stringify(cap.records);
+  assert.ok(!serialized.includes("local-test-token"));
+  assert.ok(!serialized.includes(retentionToken));
+
+  const manifestLog = cap.records.find(
+    (r) => r.entry?.event === "admin_archive_manifest",
+  );
+  assert.equal(manifestLog?.entry.status, 200);
+  assert.equal(manifestLog?.entry.object_count, 1);
+
+  const objectLog = cap.records.find(
+    (r) => r.entry?.event === "admin_archive_object",
+  );
+  assert.equal(objectLog?.entry.status, 200);
+  assert.equal(
+    objectLog?.entry.object_key,
+    "raw/2026/10/04/batch-new.ndjson.gz",
+  );
+
+  const retentionLogs = cap.records.filter(
+    (r) => r.entry?.event === "admin_retention",
+  );
+  assert.deepEqual(
+    retentionLogs.map((r) => r.entry.mode),
+    ["preview", "execute"],
+  );
+  assert.equal(retentionLogs[0].entry.raw_count, 1);
+  assert.equal(retentionLogs[1].entry.raw_count, 1);
+});
+
+test("security events (401 auth, 429 rate-limit, 429 budget) log structured warnings without leaking secrets or IPs", async () => {
+  const bucket = new Bucket();
+  const cap = captureConsole();
+  const secretAttempt = "attacker-secret-token-value";
+  const clientIp = "198.51.100.77";
+  try {
+    const authFail = await worker.fetch(
+      new Request(
+        `${host}/v1/archive/manifest?start_date=2026-10-04&end_date=2026-10-04`,
+        { headers: { authorization: `Bearer ${secretAttempt}` } },
+      ),
+      env(bucket),
+    );
+    assert.equal(authFail.status, 401);
+
+    const retentionFail = await worker.fetch(
+      new Request(`${host}/v1/admin/retention`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${secretAttempt}` },
+      }),
+      env(bucket),
+    );
+    assert.equal(retentionFail.status, 401);
+
+    const ipLimited = await worker.fetch(
+      new Request(`${host}/v1/events`, {
+        method: "POST",
+        headers: { ...ingestHeaders, "cf-connecting-ip": clientIp },
+        body: JSON.stringify({ schema_version: 1, events: [event()] }),
+      }),
+      {
+        ...env(bucket),
+        ...protections(),
+        INGEST_IP_LIMITER: {
+          async limit() {
+            return { success: false };
+          },
+        },
+      },
+    );
+    assert.equal(ipLimited.status, 429);
+
+    const budgetLimited = await worker.fetch(
+      new Request(`${host}/v1/events`, {
+        method: "POST",
+        headers: { ...ingestHeaders, "cf-connecting-ip": clientIp },
+        body: JSON.stringify({ schema_version: 1, events: [event()] }),
+      }),
+      {
+        ...env(bucket),
+        ...protections(),
+        INGEST_BUDGET: {
+          idFromName: (name) => name,
+          get: (name) => ({
+            async fetch() {
+              return new Response(null, {
+                status: name === "global" ? 429 : 200,
+              });
+            },
+          }),
+        },
+      },
+    );
+    assert.equal(budgetLimited.status, 429);
+  } finally {
+    cap.restore();
+  }
+
+  const serialized = JSON.stringify(cap.records);
+  assert.ok(!serialized.includes(secretAttempt));
+  assert.ok(!serialized.includes(clientIp));
+  assert.equal(
+    cap.records.filter((r) => r.entry?.event === "security_auth_failed").length,
+    2,
+  );
+  assert.equal(
+    cap.records.find((r) => r.entry?.event === "security_rate_limited")?.entry
+      .scope,
+    "ip",
+  );
+  assert.equal(
+    cap.records.find((r) => r.entry?.event === "security_budget_exhausted")
+      ?.entry.scope,
+    "global_budget",
+  );
+});
+
+test("staging environment host routing and wrangler.jsonc config isolate staging from production", async () => {
+  const stagingHost = "gms-mcp-telemetry-staging.ampersandgamestudios.com";
+  const stagingEnv = {
+    ...env(new Bucket()),
+    ENVIRONMENT: "staging",
+    ALLOWED_HOST: stagingHost,
+  };
+  const okResp = await worker.fetch(
+    new Request(`https://${stagingHost}/health`),
+    stagingEnv,
+  );
+  assert.equal(okResp.status, 200);
+  const health = await okResp.json();
+  assert.equal(health.environment, "staging");
+
+  const prodHostRejected = await worker.fetch(
+    new Request(`${host}/health`),
+    stagingEnv,
+  );
+  assert.equal(prodHostRejected.status, 403);
+
+  const wrangler = JSON.parse(
+    readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"),
+  );
+  assert.equal(wrangler.observability.logs.enabled, true);
+  assert.equal(wrangler.observability.logs.head_sampling_rate, 1);
+  assert.equal(wrangler.env.staging.name, "gms-mcp-telemetry-ingest-staging");
+  assert.equal(
+    wrangler.env.staging.r2_buckets[0].bucket_name,
+    "gms-mcp-telemetry-staging",
+  );
+  assert.equal(
+    wrangler.env.staging.queues.producers[0].queue,
+    "gms-mcp-telemetry-events-staging",
+  );
+  assert.equal(
+    wrangler.env.staging.queues.consumers[0].dead_letter_queue,
+    "gms-mcp-telemetry-events-staging-dlq",
+  );
 });
