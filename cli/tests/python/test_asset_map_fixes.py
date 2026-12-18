@@ -188,6 +188,48 @@ class TestRenameRefusesNonIdentifiers(unittest.TestCase):
                 new_path="objects/o-enemy/o-enemy.yy",
             )
 
+    def test_rename_and_duplicate_refuse_gml_keywords_and_builtins_without_writing(self):
+        before = self._snapshot()
+        reserved_names = ["if", "self", "x", "draw_text", "true", "c_white"]
+        for new_name in reserved_names:
+            for handler, asset_path in (
+                (handle_workflow_rename, "objects/o_enemy/o_enemy.yy"),
+                (handle_workflow_duplicate, "scripts/scr_spawn/scr_spawn.yy"),
+            ):
+                with self.subTest(handler=handler.__name__, new_name=new_name):
+                    args = SimpleNamespace(
+                        project_root=str(self.project), asset_path=asset_path, new_name=new_name, yes=True
+                    )
+                    with self.assertRaises(InvalidAssetTypeError) as ctx:
+                        handler(args)
+                    self.assertIn("cannot be used as an asset name", str(ctx.exception))
+        self.assertEqual(self._snapshot(), before)
+        self.assertEqual(self.spawn.read_text(encoding="utf-8"), self.SPAWN_GML)
+
+    def test_cli_rename_to_gml_keyword_exits_with_error(self):
+        for bad_name in ("if", "self", "x", "draw_text"):
+            with self.subTest(bad_name=bad_name):
+                ok, payload = _run_gms_json(
+                    ["--project-root", str(self.project), "workflow", "rename", "objects/o_enemy/o_enemy.yy", bad_name]
+                )
+                self.assertFalse(ok)
+                self.assertFalse(payload["ok"])
+                self.assertEqual(payload["exit_code"], InvalidAssetTypeError.exit_code)
+                self.assertEqual(self.spawn.read_text(encoding="utf-8"), self.SPAWN_GML)
+
+    def test_rename_preflight_refuses_gml_keywords_and_builtins(self):
+        for bad_name in ("if", "self", "x", "draw_text"):
+            with self.subTest(bad_name=bad_name):
+                with self.assertRaises(ValidationError):
+                    preflight_asset_rename(
+                        self.project,
+                        "o_enemy",
+                        bad_name,
+                        "object",
+                        old_path="objects/o_enemy/o_enemy.yy",
+                        new_path=f"objects/{bad_name}/{bad_name}.yy",
+                    )
+
 
 class TestHardLinksInVcsMetadata(unittest.TestCase):
     """code SHARF-02: a project at the root of a plain local git clone passes path safety."""
