@@ -908,6 +908,34 @@
    ]
   }
  },
+ "API-06": {
+  "Detection": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "other:stderr-only"
+     ],
+     "where": "src/gms_mcp/server/http_security.py",
+     "seen": "Refusals are written to stderr only, with no repeated-failure alert",
+     "fix": "Surface repeated refusals in gm_mcp_health or the client"
+    }
+   ]
+  },
+  "Response": {
+   "claude-opus-5-5": [
+    {
+     "holds": 3,
+     "tags": [
+      "other:no-runbook"
+     ],
+     "where": "documentation/CONFIGURATION.md",
+     "seen": "The docs describe the line but not what to do when it repeats",
+     "fix": "Say to rotate GMS_MCP_HTTP_BEARER_TOKEN and restart the server"
+    }
+   ]
+  }
+ },
  "API2-01": {
   "Prevention": {
    "claude-opus-5-5": [
@@ -1696,15 +1724,9 @@
    "claude-opus-5-5": [
     {
      "holds": 4,
-     "where": "src/gms_helpers/gml_docs/fetcher.py:298",
-     "seen": "Only https URLs on manual.gamemaker.io are fetched or followed through redirects; pages are capped at 8 MiB and update metadata at 16 MiB through read_limited, and redirect bodies are discarded (reproduced); manual content is unsigned text that goes into the agent's context",
-     "fix": "Treat manual text as untrusted in tool output, labelling it as quoted documentation"
-    },
-    {
-     "holds": 4,
-     "where": "src/gms_mcp/update_notifier.py:156",
-     "seen": "Update-check redirects are not limited to a host; this only affects a notice, since nothing is installed",
-     "fix": "Restrict update-check redirects to pypi.org and api.github.com"
+     "where": "src/gms_mcp/upgrade.py",
+     "seen": "The upgrade trusts the package index without checking the release attestation",
+     "fix": "Verify the PyPI attestation before or after installing"
     }
    ]
   },
@@ -1712,8 +1734,9 @@
    "claude-opus-5-5": [
     {
      "holds": 4,
-     "seen": "The checker never installs; a compromised manual host can feed text but cannot run code",
-     "fix": "No change needed beyond labelling the content"
+     "where": "src/gms_mcp/upgrade.py",
+     "seen": "A bad release would run with the user's full account",
+     "fix": "Nothing short of sandboxing the server; keep the release path narrow"
     }
    ]
   },
@@ -1721,8 +1744,9 @@
    "claude-opus-5-5": [
     {
      "holds": 4,
-     "seen": "Needs PyPI, GitHub or the manual host to be compromised, or a TLS interception",
-     "fix": "None beyond the current HTTPS-only fetches"
+     "where": "src/gms_helpers/gml_docs/fetcher.py",
+     "seen": "Manual text from one HTTPS host still enters the agent's context",
+     "fix": "Mark manual text as untrusted content in tool results"
     }
    ]
   },
@@ -1733,8 +1757,8 @@
      "tags": [
       "no-scanning"
      ],
-     "seen": "Releases use PyPI Trusted Publishing, but Dependabot alerts are disabled and code scanning has no analysis",
-     "fix": "Turn on Dependabot alerts and code scanning"
+     "seen": "Dependabot alerts are disabled, so an advisory waits for the next push or daily run",
+     "fix": "Turn on Dependabot alerts"
     }
    ]
   },
@@ -1743,10 +1767,10 @@
     {
      "holds": 2,
      "tags": [
-      "no-logging"
+      "other:no-tamper-signal"
      ],
-     "seen": "A refused redirect or oversized reply surfaces only as a fetch error; update-check failures are swallowed",
-     "fix": "Record refused fetches in the doctor report"
+     "seen": "Nothing tells the user or maintainer that a release or manual page was tampered with",
+     "fix": "Check attestations and report a mismatch"
     }
    ]
   },
@@ -1757,8 +1781,8 @@
      "tags": [
       "one-person"
      ],
-     "seen": "One maintainer controls the PyPI release path; no SECURITY.md or private reporting",
-     "fix": "Add a second maintainer and a reporting channel"
+     "seen": "One maintainer can yank a bad release",
+     "fix": "A second person with PyPI access and a written yank step"
     }
    ]
   }
