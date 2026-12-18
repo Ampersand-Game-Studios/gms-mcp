@@ -135,6 +135,15 @@ class GMSMCPV2FeatureTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(set(ASSET_TYPE_MAP.values()), set(_TYPE_LABELS))
 
+    def test_dashboard_html_avoids_dark_host_white_flash_and_low_contrast_graytext(self):
+        from gms_mcp.server.mcp_apps import _DASHBOARD_HTML
+
+        self.assertIn('<meta name="color-scheme" content="light dark">', _DASHBOARD_HTML)
+        self.assertIn("background: var(--color-background-primary, transparent);", _DASHBOARD_HTML)
+        self.assertIn('body[data-ready="false"] { opacity: 0; }', _DASHBOARD_HTML)
+        self.assertNotIn("GrayText", _DASHBOARD_HTML)
+        self.assertIn("prefers-reduced-motion: reduce", _DASHBOARD_HTML)
+
     async def test_dashboard_failure_is_structured_and_does_not_leak_host_details(self):
         with patch(
             "gms_helpers.introspection.get_project_stats",

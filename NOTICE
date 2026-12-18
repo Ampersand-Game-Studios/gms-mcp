@@ -1,0 +1,62 @@
+GMS MCP
+Copyright (c) Ampersand Game Studios
+Licensed under the MIT License (see LICENSE).
+
+===============================================================================
+Third-Party Trademarks and Nominative Use
+===============================================================================
+
+GMS MCP is an independent, open-source project by Ampersand Game Studios. It is
+not affiliated with, endorsed by, or sponsored by YoYo Games, Opera, or any AI
+client or platform vendor named below.
+
+Third-party product, company, and platform names appear in documentation,
+configuration generators, and compatibility matrices solely for nominative
+identification of interoperability targets and system requirements:
+
+- GameMaker, YoYo Games, Igor, and ResourceTool are trademarks or product names
+  of YoYo Games Ltd. / Opera Norway AS. Referenced to identify the game engine,
+  project file formats (.yyp/.yy), and build toolchain GMS MCP interoperates with.
+- Cursor is a trademark of Anysphere, Inc. Referenced as a supported MCP client.
+- OpenAI and Codex are trademarks of OpenAI, L.L.C. Referenced as a supported
+  MCP client and configuration format.
+- Anthropic, Claude, Claude Code, and Claude Desktop are trademarks of
+  Anthropic, PBC. Referenced as supported MCP clients and plugin hosts.
+- Windsurf is a trademark of Exafunction, Inc. (Codeium). Referenced as a
+  supported MCP client.
+- Visual Studio Code, VS Code, Windows, and GitHub are trademarks of Microsoft
+  Corporation / GitHub, Inc. Referenced as supported editors, operating systems,
+  and repository hosting.
+- Google, Gemini, and Antigravity are trademarks of Google LLC. Referenced as
+  supported client targets and storage services.
+- OpenClaw is a project/product name of its respective maintainers. Referenced
+  as a supported configuration/skills target.
+- Cloudflare and Cloudflare Workers are trademarks of Cloudflare, Inc.
+  Referenced for the optional telemetry ingestion service.
+- Python and PyPI are trademarks of the Python Software Foundation. Referenced
+  for runtime requirements and package distribution.
+- Apple and macOS are trademarks of Apple Inc. Referenced for operating system
+  support and the companion macOS menu bar app.
+- Linux is the registered trademark of Linus Torvalds in the U.S. and other
+  countries.
+
+===============================================================================
+First-Party Visual Assets
+===============================================================================
+
+- documentation/assets/gms-mcp-icon.png: Original artwork created by Ampersand
+  Game Studios for GMS MCP.
+
+===============================================================================
+Direct Runtime Dependencies (Third-Party Open-Source Software)
+===============================================================================
+
+GMS MCP declares the following direct Python runtime dependencies in
+pyproject.toml (each distributed under its own licence):
+
+- certifi (MPL-2.0)
+- colorama (BSD-3-Clause)
+- mcp / mcp-types (MIT)
+- opentelemetry-api (Apache-2.0)
+- Pillow (MIT-CMU)
+- pydantic (MIT)
