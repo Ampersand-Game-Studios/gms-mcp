@@ -412,12 +412,21 @@ class RunnerExecutionMixin:
             self.game_process.wait()
 
             # Clean up session after game exits
+            stopped = self._session_manager.consume_stop_request(session.run_id)
             self._session_manager.clear_session(session.run_id)
 
+            if stopped:
+                print("[OK] Game stopped.")
+                return True
             if self.game_process.returncode == 0:
                 print("[OK] Game finished successfully!")
                 return True
-            print(f"[ERROR] Game exited with code {self.game_process.returncode}")
+            self._remember_failure(
+                f"The game exited with code {self.game_process.returncode}. A crash (or an error dialog closed "
+                "with Abort) ends a game this way, and so does ending it outside gms-mcp, such as with Task "
+                "Manager or taskkill. Stop a run with gm_run_stop or `gms run stop` to have it reported as stopped."
+            )
+            print(f"[ERROR] {self.last_failure_message}")
             return False
 
         except Exception as e:
@@ -469,8 +478,9 @@ class RunnerExecutionMixin:
                 }
             output_lines = self._stream_igor_output(self.game_process, "local run")
             self.game_process.wait()
+            stopped = self._session_manager.consume_stop_request(session.run_id)
             self._session_manager.clear_session(session.run_id)
-            if self.game_process.returncode == 0:
+            if stopped or self.game_process.returncode == 0:
                 return True
             failure_message = self._build_stage_failure_message("local run", self.game_process.returncode, output_lines)
             self._remember_failure(

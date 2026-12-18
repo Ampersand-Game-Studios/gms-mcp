@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args:
         return _server_main([])
     if args[0] in {"-h", "--help"}:
-        print("usage: gms-mcp [server|doctor|init] ...")
+        print("usage: gms-mcp [server|doctor|init|upgrade] ...")
         print("Run bare `gms-mcp` with no arguments to start the MCP server.")
         return 0
     if args[0] in {"-V", "--version"}:
@@ -52,9 +52,13 @@ def main(argv: list[str] | None = None) -> int:
         return doctor_main(rest)
     if command == "init":
         return _init_main(rest)
+    if command == "upgrade":
+        from .upgrade import main as upgrade_main
+
+        return upgrade_main(rest)
 
     print(f"Unknown command: {command}", file=sys.stderr)
-    print("Available commands: server, doctor, init", file=sys.stderr)
+    print("Available commands: server, doctor, init, upgrade", file=sys.stderr)
     print("Run bare `gms-mcp` with no arguments to start the MCP server.", file=sys.stderr)
     return 2
 

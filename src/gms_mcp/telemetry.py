@@ -110,6 +110,7 @@ EVENT_ERROR_FAMILIES = (
     "runtime",
     "unexpected",
     "project_access",
+    "compile_error",
 )
 EVENT_DURATION_BUCKETS = ("lt_100", "100_499", "500_999", "1000_4999", "5000_29999", "ge_30000")
 EVENT_MAX_DURATION_MS = 7 * 24 * 60 * 60 * 1000
@@ -535,40 +536,150 @@ def _duration_bucket(duration_ms: int | None) -> str | None:
     return "ge_30000"
 
 
+# Families are derived only from exception classes and the codes our own tools return, never
+# from messages: a message can hold paths and names, and its wording is no stable signal.
+_EXCEPTION_FAMILIES = {
+    "KeyboardInterrupt": "cancelled",
+    "CancelledError": "cancelled",
+    "RunStopped": "cancelled",
+    "SystemExit": "system_exit",
+    "ModuleNotFoundError": "missing_dependency",
+    "ImportError": "missing_dependency",
+    "ProjectAccessError": "project_access",
+    "PermissionError": "permission",
+    "TimeoutError": "timeout",
+    "TimeoutExpired": "timeout",
+    "HTTPError": "network",
+    "URLError": "network",
+    "HTTPException": "network",
+    "ConnectionError": "network",
+    "ValueError": "validation",
+    "ArgumentError": "validation",
+    "GMSError": "validation",
+    "ValidationError": "validation",
+    "TransactionValidationError": "validation",
+    "InternalToolError": "unexpected",
+}
+# Substrings of returned error codes, checked in order (``project_access_denied`` is project_access).
+_CODE_FAMILIES = (
+    ("timeout", ("timeout", "timed_out")),
+    ("cancelled", ("cancel", "stopped")),
+    ("project_access", ("project_access",)),
+    ("permission", ("permission", "denied", "forbidden")),
+    ("not_found", ("not_found", "missing")),
+    ("network", ("network", "http", "connection", "offline")),
+    ("unexpected", ("internal_error", "unexpected")),
+    (
+        "validation",
+        (
+            "invalid",
+            "validation",
+            "required",
+            "unsupported",
+            "mismatch",
+            "oob",
+            "conflict",
+            "exists",
+            "duplicate",
+            "blocked",
+            "ambiguous",
+            "decode",
+            "noop",
+            "has_dependencies",
+            "not_detachable",
+            "unreadable",
+        ),
+    ),
+)
+_MAX_RESULT_DEPTH = 3
+
+
+def _family_from_exception_name(name: Any) -> str | None:
+    if not isinstance(name, str) or not name:
+        return None
+    family = _EXCEPTION_FAMILIES.get(name)
+    if family is None and name.endswith("NotFoundError"):
+        family = "not_found"
+    return family
+
+
+def _family_from_code(code: Any) -> str | None:
+    if not isinstance(code, str) or not code:
+        return None
+    exception_family = _family_from_exception_name(code)
+    if exception_family is not None:
+        return exception_family
+    normalized = code.lower()
+    for family, markers in _CODE_FAMILIES:
+        if any(marker in normalized for marker in markers):
+            return family
+    return None
+
+
+def _returned_family(value: Any, depth: int = 0) -> str | None:
+    """The most specific family the structured fields of a returned failure name, if any."""
+    if hasattr(value, "to_dict") and callable(value.to_dict) and not isinstance(value, dict):
+        try:
+            value = value.to_dict()
+        except Exception:
+            return None
+    if not isinstance(value, dict) or depth > _MAX_RESULT_DEPTH:
+        return None
+    if value.get("timed_out") is True:
+        return "timeout"
+    if value.get("validation_errors"):
+        return "validation"
+    raw_data = value.get("data")
+    data = raw_data if isinstance(raw_data, dict) else {}
+    if value.get("error_locations") or data.get("error_locations"):
+        # The compiler placed its errors in the project's own source: the game's code, not gms-mcp.
+        return "compile_error"
+    error = value.get("error")
+    error_fields = (error.get("type"), error.get("code")) if isinstance(error, dict) else ()
+    for identifier in (value.get("error_type"), *error_fields, value.get("error_code")):
+        family = _family_from_code(identifier)
+        if family is not None:
+            return family
+    for key in ("result", "data"):
+        family = _returned_family(value.get(key), depth + 1)
+        if family is not None:
+            return family
+    if value.get("exit_code") == 2:
+        # argparse's usage error.
+        return "validation"
+    return None
+
+
 def classify_error_family(error: Any = None, *, timed_out: bool = False) -> str | None:
+    """Family of a raised exception, or of a structured error a tool returned.
+
+    Free text carries no family: a plain message gives None, and the caller falls back to
+    ``classify_returned_failure`` on the whole result.
+    """
     if timed_out:
         return "timeout"
     if error is None:
         return None
-
     if isinstance(error, BaseException):
-        name = type(error).__name__.lower()
-        message = str(error).lower()
-    else:
-        name = ""
-        message = str(error).lower()
-
-    if "keyboardinterrupt" in name:
-        return "cancelled"
-    if "module" in name and "notfound" in name:
-        return "missing_dependency"
-    if "permission" in name or "permission" in message:
-        return "permission"
-    if "filenotfound" in name or "not found" in message or "no such file" in message:
-        return "not_found"
-    if "timeout" in name or "timeout" in message or "timed out" in message:
-        return "timeout"
-    if "url" in name or "http" in message or "connection" in message or "network" in message:
-        return "network"
-    if "valueerror" in name or "argparse" in message or "invalid" in message:
-        return "validation"
-    if "gmserror" in name:
-        return "validation"
-    if "systemexit" in name:
-        return "system_exit"
-    if name:
+        for cls in type(error).__mro__:
+            family = _family_from_exception_name(cls.__name__)
+            if family is not None:
+                return family
         return "runtime"
-    return "unexpected"
+    # A dict is a whole result or its structured error ({"code", "type", ...}).
+    return (_returned_family(error) if isinstance(error, dict) else None) or _returned_family({"error": error})
+
+
+def classify_returned_failure(value: Any, noted: str | None = None) -> str:
+    """Family for a failure a tool or command returned instead of raising.
+
+    ``noted`` is a family recorded while the tool ran: a timeout or cancellation it saw wins, and
+    otherwise the returned value's own structured fields come first. A failure that names no
+    cause is ``runtime``: the operation ran and reported that it failed.
+    """
+    if noted in {"timeout", "cancelled"}:
+        return noted
+    return _returned_family(value) or noted or "runtime"
 
 
 def _os_family() -> str:

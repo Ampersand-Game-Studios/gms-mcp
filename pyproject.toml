@@ -28,6 +28,7 @@ dependencies = [
   "opentelemetry-api>=1.45.2,<2",
   "pydantic>=2,<3",
   "colorama>=0.4.6,<1",
+  "Pillow>=13,<14",
 ]
 
 [project.optional-dependencies]
@@ -42,7 +43,6 @@ dev = [
   "pytest-cov>=7,<8",
   "pytest-xdist>=3.6,<4",
   "pytest-timeout>=2.3,<3",
-  "Pillow>=13,<14",
   "opentelemetry-sdk>=1.45.2,<2",
   "pip-audit>=2.9,<3",
   "filelock>=4.3.0,<5",
@@ -50,9 +50,6 @@ dev = [
   "pyright>=1.1.390,<2",
   # Needed for type-checking on Python 3.11+ where the runtime uses tomllib.
   "tomli>=2,<3",
-]
-import = [
-  "Pillow>=13,<14",
 ]
 
 [project.urls]

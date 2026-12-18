@@ -321,7 +321,10 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         quiet: bool = False,
         ctx: Context | None = None,
     ) -> Dict[str, Any]:
-        """Add an object instance to a room."""
+        """Add an object instance to a room.
+
+        Without layer it goes on the room's "Instances" layer, or its only instance layer.
+        """
         repo_root = _resolve_repo_root(project_root)
         _ensure_cli_on_sys_path(repo_root)
         from gms_helpers.commands.room_commands import handle_room_instance_add

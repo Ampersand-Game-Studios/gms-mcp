@@ -94,8 +94,9 @@ class TestRunner95Coverage(unittest.TestCase):
         # 1. No active session reports cleanly that nothing is running.
         with patch.object(self.runner._session_manager, "get_current_session", return_value=None):
             no_game = self.runner.stop_game()
-        self.assertFalse(no_game["ok"])
-        self.assertIn("No game session found", no_game["message"])
+        self.assertTrue(no_game["ok"])
+        self.assertFalse(no_game["stopped"])
+        self.assertIn("nothing to stop", no_game["message"])
 
         # 2. Classic macOS session stopped cleanly clears persisted session.
         runner_command = "/tmp/YoYo Runner.app/Contents/MacOS/Mac_Runner -game /tmp/game.ios"
@@ -316,6 +317,75 @@ class TestRunner95Coverage(unittest.TestCase):
         self.assertTrue(result["ok"])
         local_process.terminate.assert_called_once()
         local_process.kill.assert_called_once()
+
+
+class TestStoppedWindowsRunIsNotAFailure(unittest.TestCase):
+    """taskkill ends a Windows game with code 1, the same as a crash."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.project_root = Path(self.temp_dir.name)
+        (self.project_root / "TestGame.yyp").write_text("{}", encoding="utf-8")
+        self.runner = GameMakerRunner(self.project_root)
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _ide_temp_run(self, stopped: bool) -> object:
+        temp_root = self.project_root / "tmp"
+        output_dir = temp_root / "builds" / "TestGame"
+        launch_path = output_dir / "TestGame.exe"
+        launch_path.parent.mkdir(parents=True, exist_ok=True)
+        launch_path.write_text("bin")
+        package = MagicMock(returncode=0)
+        package.wait.return_value = 0
+        game = MagicMock(pid=88, returncode=1)
+        game.wait.return_value = 1
+        manager = self.runner._session_manager
+        with (
+            patch.object(self.runner, "find_project_file", return_value=self.project_root / "TestGame.yyp"),
+            patch.object(self.runner, "_system_temp_root", return_value=temp_root),
+            patch.object(self.runner, "_igor_output_dir", return_value=output_dir),
+            patch.object(self.runner, "_build_platform_action_command", return_value=["igor", "PackageZip"]),
+            patch.object(self.runner, "_run_igor_command", return_value=package),
+            patch.object(self.runner, "_stream_igor_output", return_value=[]),
+            patch.object(self.runner, "_find_launch_target", return_value=launch_path),
+            patch.object(self.runner, "_artifact_is_fresh", return_value=True),
+            patch.object(self.runner, "_start_game_process", return_value=game),
+            patch.object(manager, "create_session", return_value=SimpleNamespace(run_id="run-1")),
+            patch.object(manager, "consume_stop_request", return_value=stopped) as consume,
+            patch.object(manager, "clear_session"),
+        ):
+            result = self.runner._run_project_ide_temp_approach(platform_target="Windows", background=False)
+        consume.assert_called_once_with("run-1")
+        return result
+
+    def _classic_run(self, stopped: bool) -> object:
+        game = MagicMock(pid=444, returncode=1)
+        game.wait.return_value = 1
+        manager = self.runner._session_manager
+        with (
+            patch.object(self.runner, "_build_platform_action_command", return_value=["igor", "Run"]),
+            patch.object(self.runner, "_run_igor_command", return_value=game),
+            patch.object(self.runner, "_stream_igor_output", return_value=[]),
+            patch.object(manager, "create_session", return_value=SimpleNamespace(run_id="run-2")),
+            patch.object(manager, "consume_stop_request", return_value=stopped),
+            patch.object(manager, "clear_session"),
+        ):
+            return self.runner._run_project_classic_approach(platform_target="Windows", background=False)
+
+    def test_stopped_run_succeeds(self):
+        self.assertIs(self._ide_temp_run(stopped=True), True)
+        self.assertIs(self._classic_run(stopped=True), True)
+
+    def test_crashed_run_still_fails(self):
+        self.assertIs(self._ide_temp_run(stopped=False), False)
+        self.assertIs(self._classic_run(stopped=False), False)
+
+    def test_crashed_ide_temp_run_reports_its_exit_code(self):
+        self.assertIs(self._ide_temp_run(stopped=False), False)
+        self.assertIn("exited with code 1", self.runner.last_failure_message)
+        self.assertIn("gm_run_stop", self.runner.last_failure_message)
 
 
 class TestRunnerSafetyFixes(unittest.TestCase):

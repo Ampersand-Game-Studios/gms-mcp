@@ -18,23 +18,55 @@ def validate_frame_count(count: int) -> int:
     return count
 
 
-# Pillow is optional - import lazily
+# Pillow is imported on first use: most commands never touch an image.
 if TYPE_CHECKING:
     from PIL import Image
 
 
 def _get_pillow():
-    """Lazily import Pillow, raise helpful error if not installed."""
+    """Import Pillow, saying how to repair an installation that lacks it."""
     try:
         from PIL import Image
 
         return Image
     except ImportError:
         raise ImportError(
-            "Pillow is required for sprite import functionality.\n"
-            "Install it with: pip install Pillow\n"
-            "Or install gms-mcp with import extras: pip install gms-mcp[import]"
+            "Pillow, which gms-mcp installs for sprite imports, is missing from this Python environment. "
+            "Reinstall gms-mcp (pipx reinstall gms-mcp, or pip install --force-reinstall gms-mcp)."
         )
+
+
+def _open_png(Image, source_path: Path):
+    """Open a PNG, refusing any other image with a message that says what to do."""
+    try:
+        return Image.open(source_path, formats=["PNG"])
+    except FileNotFoundError:
+        raise
+    except Exception as exc:
+        if type(exc).__name__ != "UnidentifiedImageError":
+            raise
+        raise ValidationError(
+            f"{source_path} is not a PNG image. GameMaker sprites import PNG files: convert it to PNG first."
+        ) from None
+
+
+def _strip_frame_size(
+    length: int, frame_size: Optional[int], frame_count: Optional[int], *, axis: str, image_size: str
+) -> int:
+    """The frame size along a strip, from frame_size, frame_count, or neither (square frames)."""
+    if frame_size is None and frame_count is not None:
+        if length % frame_count:
+            raise ValidationError(
+                f"The {image_size} image is {length} px {axis}, which does not divide into {frame_count} frames; "
+                f"pass frame_{'width' if axis == 'wide' else 'height'} instead."
+            )
+        frame_size = length // frame_count
+    if frame_size is not None and frame_size > length:
+        raise ValidationError(
+            f"frame_{'width' if axis == 'wide' else 'height'} {frame_size} is larger than the {image_size} image, "
+            "so it holds no frames."
+        )
+    return frame_size if frame_size is not None else 0
 
 
 def detect_strip_layout(
@@ -56,7 +88,7 @@ def detect_strip_layout(
         if dimension is not None and dimension <= 0:
             raise ValidationError("Frame dimensions must be positive")
     Image = _get_pillow()
-    with Image.open(image_path, formats=["PNG"]) as image:
+    with _open_png(Image, image_path) as image:
         width, height = image.size
 
     if frame_width and frame_height:
@@ -88,6 +120,8 @@ def split_strip(
     frame_height: Optional[int] = None,
     layout: Literal["horizontal", "vertical", "grid"] = "horizontal",
     columns: Optional[int] = None,
+    frame_count: Optional[int] = None,
+    warnings: Optional[List[str]] = None,
 ) -> List["Image.Image"]:
     """
     Split a sprite strip/sheet into individual frames.
@@ -98,20 +132,27 @@ def split_strip(
         frame_height: Frame height in pixels (auto-detected if None)
         layout: Strip layout - "horizontal", "vertical", or "grid"
         columns: Number of columns (required for grid layout)
+        frame_count: Number of frames. A strip is divided into this many equal frames; a sheet
+            keeps its first frame_count cells (the rest of its last row may be empty).
+        warnings: Receives a note when part of the image falls outside every frame
 
     Returns: List of PIL Image objects
     """
-    for dimension in (frame_width, frame_height):
+    for dimension in (frame_width, frame_height, frame_count):
         if dimension is not None and dimension <= 0:
-            raise ValidationError("Frame dimensions must be positive")
+            raise ValidationError("Frame dimensions and frame_count must be positive")
     Image = _get_pillow()
     frames = []
-    with Image.open(source_path, formats=["PNG"]) as image:
+    with _open_png(Image, source_path) as image:
         width, height = image.size
+        image_size = f"{width}x{height}"
+        leftover = None
 
         if layout == "grid":
             if not (frame_width and frame_height):
                 raise ValidationError("Grid layout requires frame_width and frame_height")
+            _strip_frame_size(width, frame_width, None, axis="wide", image_size=image_size)
+            _strip_frame_size(height, frame_height, None, axis="high", image_size=image_size)
             if not columns:
                 # Auto-detect columns from image width
                 columns = width // frame_width
@@ -119,34 +160,54 @@ def split_strip(
             if columns <= 0:
                 raise ValidationError("Grid columns must be positive")
             rows = height // frame_height
-            validate_frame_count(min(columns, (width + frame_width - 1) // frame_width) * rows)
+            cells = min(columns, (width + frame_width - 1) // frame_width) * rows
+            if frame_count is not None and frame_count > cells:
+                raise ValidationError(
+                    f"The {image_size} sheet holds {cells} frames of {frame_width}x{frame_height}, "
+                    f"fewer than frame_count {frame_count}."
+                )
+            validate_frame_count(cells if frame_count is None else frame_count)
             for row in range(rows):
                 for col in range(columns):
                     if col * frame_width >= width:
                         break
                     box = (col * frame_width, row * frame_height, (col + 1) * frame_width, (row + 1) * frame_height)
                     frames.append(image.crop(box).copy())
+            if frame_count is not None:
+                frames = frames[:frame_count]
 
         elif layout == "vertical":
-            if not frame_height:
-                frame_height = width  # Assume square frames
-            frame_count = height // frame_height
-            validate_frame_count(frame_count)
-            for i in range(frame_count):
+            # Without frame_height or frame_count, frames are assumed square.
+            frame_height = _strip_frame_size(height, frame_height, frame_count, axis="high", image_size=image_size)
+            frame_height = frame_height or width
+            count = height // frame_height
+            validate_frame_count(count)
+            if height % frame_height:
+                leftover = f"{height % frame_height} px at the bottom"
+            for i in range(count):
                 box = (0, i * frame_height, width, (i + 1) * frame_height)
                 frames.append(image.crop(box).copy())
 
         else:  # horizontal (default)
-            if not frame_width:
-                frame_width = height  # Assume square frames
-            frame_count = width // frame_width
-            validate_frame_count(frame_count)
-            for i in range(frame_count):
+            # Without frame_width or frame_count, frames are assumed square.
+            frame_width = _strip_frame_size(width, frame_width, frame_count, axis="wide", image_size=image_size)
+            frame_width = frame_width or height
+            count = width // frame_width
+            validate_frame_count(count)
+            if width % frame_width:
+                leftover = f"{width % frame_width} px at the right"
+            for i in range(count):
                 box = (i * frame_width, 0, (i + 1) * frame_width, height)
                 frames.append(image.crop(box).copy())
 
     if not frames:
         raise ValidationError("No frames detected in source image")
+    if leftover is not None and warnings is not None:
+        size = frames[0].size
+        warnings.append(
+            f"The {image_size} image is not a whole number of {size[0]}x{size[1]} frames; "
+            f"{leftover} was left out. Pass frame_count (or the frame size) if the frames are not that size."
+        )
 
     return frames
 
@@ -160,6 +221,7 @@ def import_strip_to_sprite(
     frame_height: Optional[int] = None,
     layout: Literal["horizontal", "vertical", "grid"] = "horizontal",
     columns: Optional[int] = None,
+    frame_count: Optional[int] = None,
 ) -> dict:
     """
     Import a sprite strip as a new GameMaker sprite.
@@ -173,8 +235,9 @@ def import_strip_to_sprite(
         frame_height: Frame height in pixels (auto-detected if None)
         layout: Strip layout - "horizontal", "vertical", or "grid"
         columns: Number of columns (for grid layout)
+        frame_count: Number of frames (see ``split_strip``)
 
-    Returns: Operation result dict with success, sprite_name, frame_count, frame_size, path
+    Returns: Operation result dict with success, sprite_name, frame_count, frame_size, path, warnings
     """
     from .asset_types import SpriteAsset
     from .utils import update_yyp_file, validate_parent_path_for_project
@@ -186,9 +249,12 @@ def import_strip_to_sprite(
     if not source_path.exists():
         raise FileNotFoundError(f"Source file not found: {source_path}")
     validate_parent_path_for_project(project_root, parent_path)
+    if frame_count is not None:
+        validate_frame_count(frame_count)
 
     # Split the source image
-    frame_images = split_strip(source_path, frame_width, frame_height, layout, columns)
+    warnings: List[str] = []
+    frame_images = split_strip(source_path, frame_width, frame_height, layout, columns, frame_count, warnings)
     frame_count = len(frame_images)
 
     # Get actual frame dimensions from first frame
@@ -238,6 +304,7 @@ def import_strip_to_sprite(
         "frame_count": frame_count,
         "frame_size": (actual_width, actual_height),
         "path": str(relative_path),
+        "warnings": warnings,
     }
 
 
