@@ -1101,6 +1101,13 @@ def _resolve_launcher(*, mode: str, python_command: str, dry_run: bool = False) 
         if not dry_run:
             _probe_python_module_launcher(resolved_python)
         return resolved_python, ["-P", "-m", "gms_mcp.bootstrap_server"]
+    if mode == "uvx":
+        resolved_uvx = which_without_cwd("uvx")
+        if resolved_uvx is not None:
+            return resolved_uvx, ["--refresh-package", "gms-mcp", "gms-mcp"]
+        raise ValueError(
+            "uvx was not found on a trusted PATH. Install uv (https://docs.astral.sh/uv/) or use --mode=command."
+        )
     raise ValueError(f"Unknown mode: {mode}")
 
 

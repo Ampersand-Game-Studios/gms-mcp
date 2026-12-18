@@ -143,3 +143,19 @@ def test_cli_progress_rewrites_one_line_on_a_terminal():
         "\r[INFO] Fetching the GML manual index: 1/2 pages"
         "\r[INFO] Fetching the GML manual index: 2/2 pages\n"
     )
+
+
+def test_index_reads_the_section_pages_that_list_each_function():
+    # Functions are linked only from their own section's page; these sections were missing,
+    # so lookups for e.g. layer_create, font_add and game_set_speed failed as "not found".
+    pages = {page for _, _, page in CATEGORY_PAGES}
+    for page in (
+        "Asset_Management/Rooms/General_Layer_Functions/General_Layer_Functions.htm",
+        "Asset_Management/Fonts/Fonts.htm",
+        "General_Game_Control/General_Game_Control.htm",
+        "Asset_Management/Objects/Object_Events/Generating_Object_Events.htm",
+        "Cameras_And_Display/The_Game_Window/The_Game_Window.htm",
+    ):
+        assert page in pages
+    assert len(pages) == len(CATEGORY_PAGES), "a page is listed twice"
+    assert all("_" not in sub and "_" not in category for category, sub, _ in CATEGORY_PAGES)

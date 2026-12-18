@@ -306,6 +306,245 @@ class TestUpdateNotifier(unittest.TestCase):
         pypi.assert_not_called()
         github.assert_not_called()
 
+    def test_detect_install_method_distinguishes_uv_tool_pipx_uvx_and_pip(self):
+        with (
+            patch.object(update_notifier.sys, "executable", "/Users/dev/.local/share/uv/tools/gms-mcp/bin/python"),
+            patch.object(update_notifier.sys, "prefix", "/Users/dev/.local/share/uv/tools/gms-mcp"),
+            patch("gms_mcp.update_notifier.shutil.which", return_value="/opt/pipx/bin/gms-mcp"),
+            patch("gms_mcp.update_notifier._is_editable_install", return_value=False),
+        ):
+            plan = update_notifier.detect_install_method()
+        self.assertEqual(plan.method, "uv-tool")
+        self.assertEqual(plan.command, "uv tool upgrade gms-mcp")
+        self.assertEqual(plan.argv, ("uv", "tool", "upgrade", "gms-mcp"))
+
+        with (
+            patch.object(
+                update_notifier.sys, "executable", r"C:\Users\dev\.local\pipx\venvs\gms-mcp\Scripts\python.exe"
+            ),
+            patch.object(update_notifier.sys, "prefix", r"C:\Users\dev\.local\pipx\venvs\gms-mcp"),
+            patch("gms_mcp.update_notifier.shutil.which", return_value=None),
+            patch("gms_mcp.update_notifier._is_editable_install", return_value=False),
+        ):
+            plan = update_notifier.detect_install_method()
+        self.assertEqual(plan.method, "pipx")
+        self.assertEqual(plan.command, "pipx upgrade gms-mcp")
+
+        with (
+            patch.object(update_notifier.sys, "executable", "/Users/dev/.cache/uv/archive-v0/abc123/bin/python"),
+            patch.object(update_notifier.sys, "prefix", "/Users/dev/.cache/uv/archive-v0/abc123"),
+            patch("gms_mcp.update_notifier.shutil.which", return_value=None),
+            patch("gms_mcp.update_notifier._is_editable_install", return_value=False),
+        ):
+            plan = update_notifier.detect_install_method()
+        self.assertEqual(plan.method, "uvx")
+        self.assertTrue(plan.ephemeral)
+
+        with (
+            patch.object(update_notifier.sys, "executable", "/opt/venv/bin/python"),
+            patch.object(update_notifier.sys, "prefix", "/opt/venv"),
+            patch("gms_mcp.update_notifier.shutil.which", return_value="/opt/venv/bin/gms-mcp"),
+            patch("gms_mcp.update_notifier._is_editable_install", return_value=False),
+        ):
+            plan = update_notifier.detect_install_method()
+        self.assertEqual(plan.method, "pip")
+        self.assertEqual(plan.argv, ("/opt/venv/bin/python", "-m", "pip", "install", "--upgrade", "gms-mcp"))
+
+    def test_cli_update_notice_is_once_daily_and_cache_only(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with (
+                patch("gms_mcp.update_notifier.Path.home", return_value=Path(tmpdir)),
+                patch("gms_mcp.update_notifier.get_current_version", return_value="0.0.20"),
+                patch("gms_mcp.update_notifier.get_upgrade_command", return_value="pipx upgrade gms-mcp"),
+                patch("gms_mcp.update_notifier._utc_now", return_value=10_000.0),
+                patch("gms_mcp.update_notifier.get_latest_version_pypi", return_value="0.0.42"),
+                patch("gms_mcp.update_notifier.get_latest_version_github", return_value=None),
+            ):
+                check_for_updates(force_refresh=True)
+
+            with (
+                patch("gms_mcp.update_notifier.Path.home", return_value=Path(tmpdir)),
+                patch("gms_mcp.update_notifier.get_current_version", return_value="0.0.20"),
+                patch("gms_mcp.update_notifier.get_upgrade_command", return_value="pipx upgrade gms-mcp"),
+                patch("gms_mcp.update_notifier._utc_now", return_value=10_100.0),
+                patch("gms_mcp.update_notifier.refresh_update_cache_async") as bg_refresh,
+            ):
+                first = update_notifier.get_cli_update_notice()
+                second = update_notifier.get_cli_update_notice()
+            bg_refresh.assert_called()
+        self.assertIsNotNone(first)
+        assert first is not None
+        self.assertIn("0.0.20 -> 0.0.42", first)
+        self.assertIn("gms upgrade", first)
+        self.assertIsNone(second)
+
+    def test_mcp_update_hint_emits_once_and_again_on_tool_error(self):
+        import asyncio
+        from types import SimpleNamespace
+        from gms_mcp.gamemaker_mcp_server import _wrap_tool_registration
+        from gms_mcp.server.project import ProjectAccessPolicy
+        from gms_mcp.server.results import unwrap_call_tool_result
+
+        class DummyMCP:
+            def __init__(self):
+                self.tools = {}
+
+            def tool(self, *args, **kwargs):
+                def _decorator(fn):
+                    self.tools[kwargs.get("name") or fn.__name__] = fn
+                    return fn
+
+                return _decorator
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            with (
+                patch("gms_mcp.update_notifier.Path.home", return_value=Path(tmpdir)),
+                patch("gms_mcp.update_notifier.get_current_version", return_value="0.0.20"),
+                patch("gms_mcp.update_notifier.get_upgrade_command", return_value="uv tool upgrade gms-mcp"),
+                patch("gms_mcp.update_notifier._utc_now", return_value=10_000.0),
+                patch("gms_mcp.update_notifier.get_latest_version_pypi", return_value="0.0.42"),
+                patch("gms_mcp.update_notifier.get_latest_version_github", return_value=None),
+            ):
+                check_for_updates(force_refresh=True)
+
+            mcp = DummyMCP()
+            root = Path(tmpdir).resolve()
+            policy = ProjectAccessPolicy(project_root=root, lexical_root=root)
+            _wrap_tool_registration(
+                mcp,
+                project_access_policy=policy,
+                expose_host_diagnostics=False,
+                runtime=SimpleNamespace(),  # type: ignore[arg-type]
+            )
+
+            @mcp.tool()
+            async def gm_demo_ok():
+                return {"ok": True, "value": 1}
+
+            @mcp.tool()
+            async def gm_demo_fail():
+                return {"ok": False, "error": "boom"}
+
+            @mcp.tool()
+            def gm_check_updates():
+                return {"ok": True, "custom": True}
+
+            with (
+                patch("gms_mcp.update_notifier.Path.home", return_value=Path(tmpdir)),
+                patch("gms_mcp.update_notifier.get_current_version", return_value="0.0.20"),
+                patch("gms_mcp.update_notifier.get_upgrade_command", return_value="uv tool upgrade gms-mcp"),
+                patch("gms_mcp.update_notifier._utc_now", return_value=10_100.0),
+            ):
+                first_ok = unwrap_call_tool_result(asyncio.run(mcp.tools["gm_demo_ok"]()))
+                second_ok = unwrap_call_tool_result(asyncio.run(mcp.tools["gm_demo_ok"]()))
+                failed = unwrap_call_tool_result(asyncio.run(mcp.tools["gm_demo_fail"]()))
+                check_res = unwrap_call_tool_result(mcp.tools["gm_check_updates"]())
+
+        self.assertIn("update_available", first_ok)
+        self.assertEqual(first_ok["update_available"]["latest_version"], "0.0.42")
+        self.assertEqual(first_ok["update_available"]["upgrade_command"], "uv tool upgrade gms-mcp")
+        self.assertNotIn("update_available", second_ok)
+        self.assertIn("update_available", failed)
+        self.assertNotIn("update_available", check_res)
+
+    def test_run_upgrade_modes_and_cli_dispatch(self):
+        from gms_mcp import cli as mcp_cli
+        from gms_mcp import upgrade
+        from gms_mcp.update_notifier import InstallMethod
+
+        uv_plan = InstallMethod(
+            method="uv-tool",
+            command="uv tool upgrade gms-mcp",
+            argv=("uv", "tool", "upgrade", "gms-mcp"),
+        )
+        outdated = {
+            "status": "warn",
+            "update_available": True,
+            "current_version": "0.0.20",
+            "latest_version": "0.0.42",
+        }
+        with (
+            patch("gms_mcp.upgrade.get_current_version", return_value="0.0.20"),
+            patch("gms_mcp.upgrade.detect_install_method", return_value=uv_plan),
+            patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+            patch("gms_mcp.upgrade.which_without_cwd", return_value="/opt/homebrew/bin/uv"),
+            patch("gms_mcp.upgrade.subprocess.run") as subproc,
+        ):
+            dry = upgrade.run_upgrade(dry_run=True)
+            self.assertTrue(dry["ok"])
+            self.assertFalse(dry["upgraded"])
+            self.assertIn("/opt/homebrew/bin/uv tool upgrade gms-mcp", dry["resolved_command"])
+            subproc.assert_not_called()
+
+            subproc.return_value = MagicMock(returncode=0)
+            ran = upgrade.run_upgrade()
+            self.assertTrue(ran["ok"])
+            self.assertTrue(ran["upgraded"])
+            subproc.assert_called_once_with(["/opt/homebrew/bin/uv", "tool", "upgrade", "gms-mcp"], check=False)
+
+        editable_plan = InstallMethod(
+            method="pip",
+            command="python3 -m pip install -U gms-mcp",
+            argv=("/usr/bin/python3", "-m", "pip", "install", "--upgrade", "gms-mcp"),
+            editable=True,
+        )
+        with (
+            patch("gms_mcp.upgrade.get_current_version", return_value="0.0.20"),
+            patch("gms_mcp.upgrade.detect_install_method", return_value=editable_plan),
+            patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+            patch("gms_mcp.upgrade.subprocess.run") as subproc,
+        ):
+            ed = upgrade.run_upgrade()
+            self.assertTrue(ed["ok"])
+            self.assertFalse(ed["upgraded"])
+            self.assertIn("editable", ed["message"])
+            subproc.assert_not_called()
+
+        with patch("gms_mcp.upgrade.run_upgrade", return_value={"ok": True, "message": "already up to date"}):
+            self.assertEqual(mcp_cli.main(["upgrade", "--check"]), 0)
+
+    def test_gms_cli_prints_stderr_notice_and_supports_upgrade_command(self):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from gms_helpers import gms
+
+        with (
+            patch.object(gms.sys, "argv", ["gms", "upgrade", "--dry-run"]),
+            patch("gms_mcp.upgrade.run_upgrade", return_value={"ok": True, "message": "[DRY-RUN] upgrade"}),
+        ):
+            out = io.StringIO()
+            err = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                self.assertTrue(gms.main())
+            self.assertIn("[DRY-RUN] upgrade", out.getvalue())
+            self.assertEqual(err.getvalue(), "")
+
+        with (
+            patch.object(gms.sys, "argv", ["gms", "skills", "list"]),
+            patch("gms_helpers.gms.handle_skills_list", return_value=True),
+            patch(
+                "gms_mcp.update_notifier.get_cli_update_notice",
+                return_value="[gms-mcp] Update available: 0.0.20 -> 0.0.42.",
+            ),
+        ):
+            out = io.StringIO()
+            err = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                self.assertTrue(gms.main())
+            self.assertIn("0.0.20 -> 0.0.42", err.getvalue())
+
+        with (
+            patch.object(gms.sys, "argv", ["gms", "skills", "list", "--json"]),
+            patch("gms_helpers.gms.handle_skills_list", return_value={"ok": True}),
+            patch("gms_mcp.update_notifier.get_cli_update_notice") as notice_fn,
+        ):
+            out = io.StringIO()
+            err = io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                self.assertTrue(gms.main())
+            notice_fn.assert_not_called()
+            self.assertEqual(err.getvalue(), "")
+
 
 if __name__ == "__main__":
     unittest.main()

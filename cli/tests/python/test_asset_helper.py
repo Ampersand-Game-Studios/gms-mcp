@@ -231,8 +231,11 @@ function TestConstructor() constructor {
 
         # Invalid names
         self.assertFalse(self.object.validate_name(""))
-        self.assertFalse(self.object.validate_name("player"))  # Missing o_ prefix
-        self.assertFalse(self.object.validate_name("obj_player"))  # Wrong prefix
+        self.assertTrue(self.object.validate_name("obj_player"))
+
+        # Invalid names
+        self.assertFalse(self.object.validate_name("player"))  # Missing prefix
+        self.assertFalse(self.object.validate_name("object_player"))  # Wrong prefix
 
     def test_sprite_validation(self):
         """Test sprite name validation."""
@@ -253,8 +256,12 @@ function TestConstructor() constructor {
 
         # Invalid names
         self.assertFalse(self.room.validate_name(""))
-        self.assertFalse(self.room.validate_name("menu"))  # Missing r_ prefix
-        self.assertFalse(self.room.validate_name("room_menu"))  # Wrong prefix
+        self.assertTrue(self.room.validate_name("rm_menu"))
+        self.assertTrue(self.room.validate_name("room_menu"))
+
+        # Invalid names
+        self.assertFalse(self.room.validate_name("menu"))  # Missing prefix
+        self.assertFalse(self.room.validate_name("level_menu"))  # Wrong prefix
 
     def test_folder_validation(self):
         """Test folder name validation."""

@@ -203,6 +203,11 @@ test("every schema field is validated and diagnostics cannot enter storage", () 
   ])
     assert.equal(sanitizeEvent(event(override)), null);
 });
+test("a build that failed on the game's own code is its own error family", () => {
+  assert.ok(
+    sanitizeEvent(event({ result: "error", error_family: "compile_error" })),
+  );
+});
 test("timestamps reject calendar rollover while preserving client UTC formats", () => {
   const originalNow = Date.now;
   Date.now = () => Date.parse("2026-03-02T12:00:00Z");

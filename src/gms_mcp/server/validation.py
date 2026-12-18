@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Dict, Iterable, List, Mapping
 
 from gms_helpers.exceptions import ValidationError
@@ -214,7 +214,7 @@ _OPERATION_MODELS: dict[str, OperationModel] = {
     "gm_create_room": _create_model("room", int_ranges={"width": (1, None), "height": (1, None)}),
     "gm_create_folder": _model(
         writes=True,
-        required=frozenset({"name", "path"}),
+        required=frozenset({"name"}),
         asset_names={"name": "folder"},
         folder_paths=("path",),
     ),
@@ -392,7 +392,12 @@ _OPERATION_MODELS: dict[str, OperationModel] = {
         parent_paths=("parent_path",),
         png_paths=("source",),
         choices={"layout": _SPRITE_STRIP_LAYOUTS},
-        int_ranges={"frame_width": (0, None), "frame_height": (0, None), "columns": (0, None)},
+        int_ranges={
+            "frame_width": (0, None),
+            "frame_height": (0, None),
+            "columns": (0, None),
+            "frame_count": (0, 4096),
+        },
     ),
     "gm_texture_group_create": _model(
         writes=True,
@@ -476,7 +481,9 @@ def _validate_asset_name(
     *,
     project_root: Any = None,
     allow_constructor: bool = False,
+    naming: bool = True,
 ) -> None:
+    """Check an asset name; ``naming`` applies the project's naming convention (new names only)."""
     candidate = str(value).strip() if value is not None else ""
     if not candidate:
         errors.append({"field": label, "message": "must not be empty"})
@@ -489,6 +496,12 @@ def _validate_asset_name(
         if Path(candidate).is_absolute() or any(part in {"", ".", ".."} for part in folder_path.parts):
             errors.append({"field": label, "message": "must be a safe GameMaker folder name"})
             return
+        if folder_path.parts[0] == "folders" and folder_path.suffix == ".yy":
+            # A folder's path ("folders/Sprites.yy") names it as well as its name does.
+            candidate = folder_path.with_suffix("").as_posix()[len("folders/") :]
+    if not naming:
+        # An existing asset keeps the name it has, whatever convention the project uses.
+        return
 
     try:
         from gms_helpers.naming_config import get_config
@@ -497,7 +510,13 @@ def _validate_asset_name(
         config = get_config(project_root) if project_root not in (None, "") else None
         validate_name(candidate, asset_type, allow_constructor=allow_constructor, config=config)
     except ValueError as exc:
-        errors.append({"field": label, "message": str(exc)})
+        message = str(exc)
+        if ".gms-mcp.json" not in message:
+            message += (
+                ". Naming rules come from .gms-mcp.json at the project root (factory defaults when it sets none): "
+                f"change naming.rules.{asset_type} there to allow this name, or set naming.enabled to false."
+            )
+        errors.append({"field": label, "message": message})
 
 
 def _validate_asset_path(value: Any, label: str, errors: ValidationErrorList, *, asset_type: str | None = None) -> None:
@@ -549,13 +568,17 @@ def _validate_png_path(
     normalized = candidate.replace("\\", "/")
     path = Path(normalized)
     windows_path = PureWindowsPath(candidate)
-    if (
-        path.is_absolute()
-        or windows_path.is_absolute()
-        or bool(windows_path.drive)
-        or bool(windows_path.root)
-        or any(part in {"", ".", ".."} for part in path.parts)
-    ):
+    if path.is_absolute() or bool(windows_path.drive) or bool(windows_path.root):
+        # Absolute paths inside the project were made relative before validation.
+        errors.append(
+            {
+                "field": label,
+                "message": "must be inside the project: copy the PNG into the project folder and pass its "
+                "path relative to the project root (for example art/strip.png)",
+            }
+        )
+        return
+    if any(part in {"", ".", ".."} for part in path.parts):
         errors.append({"field": label, "message": "must be a safe project-relative PNG path"})
         return
     if project_root not in (None, ""):
@@ -782,6 +805,17 @@ def _validate_asset_identifiers(value: Any, errors: ValidationErrorList) -> None
             errors.append({"field": f"asset_identifiers[{index}]", "message": "must be a safe resource name or path"})
 
 
+def _names_new_asset(tool_name: str, field_name: str) -> bool:
+    """True for a field naming an asset the call creates; every other asset field names one that exists.
+
+    Naming conventions apply to new names only. An existing asset keeps the name it has (the IDE's
+    "Room1", a project's "obj_player"), and a tool must be able to edit or rename it.
+    """
+    return field_name == "new_name" or (
+        field_name == "name" and (tool_name.startswith("gm_create_") or tool_name == "gm_sprite_import_strip")
+    )
+
+
 def _validate_operation_model(
     model: OperationModel, arguments: Mapping[str, Any], tool_name: str
 ) -> ValidationErrorList:
@@ -813,12 +847,15 @@ def _validate_operation_model(
                 errors,
                 project_root=project_root,
                 allow_constructor=allow_constructor,
+                naming=_names_new_asset(tool_name, field_name),
             )
 
     for field_name, asset_type_field in model.dynamic_asset_names.items():
         asset_type = str(arguments.get(asset_type_field) or "")
         if asset_type in _ASSET_TYPES and field_name in arguments and arguments[field_name] not in (None, ""):
-            _validate_asset_name(arguments[field_name], field_name, asset_type, errors, project_root=project_root)
+            _validate_asset_name(
+                arguments[field_name], field_name, asset_type, errors, project_root=project_root, naming=False
+            )
 
     for field_name, path_field in model.inferred_asset_names.items():
         asset_type = _asset_type_from_path(arguments.get(path_field))
@@ -839,9 +876,7 @@ def _validate_operation_model(
         for field_name, asset_type in references.items():
             # Destination names are checked for syntax/collisions by the creation
             # contract, not resolved as pre-existing references.
-            if field_name == "new_name" or (
-                field_name == "name" and (tool_name.startswith("gm_create_") or tool_name == "gm_sprite_import_strip")
-            ):
+            if _names_new_asset(tool_name, field_name):
                 continue
             if arguments.get(field_name) and asset_type in type_names:
                 try:
@@ -943,6 +978,109 @@ def _validate_legacy_generic(tool_name: str, arguments: Mapping[str, Any]) -> Va
     return errors
 
 
+def _inside_project_spelling(value: str, project_root: Any) -> str:
+    """Spell a path the way the tools take it: project-relative with forward slashes.
+
+    An absolute path inside the project becomes relative to it; one outside it, or one that
+    cannot be resolved, is returned unchanged for validation to refuse.
+    """
+    candidate = value.strip()
+    if Path(candidate).is_absolute() or PureWindowsPath(candidate).drive:
+        if project_root in (None, ""):
+            return candidate
+        try:
+            return Path(candidate).resolve().relative_to(Path(project_root).resolve()).as_posix()
+        except (OSError, ValueError):
+            return candidate
+    return candidate.replace("\\", "/")
+
+
+def _registered_asset_path(value: str, asset_type: str | None, project_root: Any) -> str:
+    """The registered .yy path for an asset given by name ("spr_player" or "sprites/spr_player")."""
+    parts = [part for part in value.split("/") if part]
+    if project_root in (None, "") or not parts or len(parts) > 2 or value.endswith(".yy"):
+        return value
+    name = parts[-1]
+    try:
+        from gms_helpers.utils import find_yyp, load_json_loose
+
+        project = load_json_loose(find_yyp(Path(project_root)))
+    except Exception:
+        return value
+    resources = project.get("resources") if isinstance(project, dict) else None
+    matches = []
+    for entry in resources if isinstance(resources, list) else []:
+        identity = entry.get("id") if isinstance(entry, dict) else None
+        if not isinstance(identity, dict):
+            continue
+        path = identity.get("path")
+        if not isinstance(path, str) or identity.get("name") != name:
+            continue
+        directory = path.replace("\\", "/").split("/", 1)[0]
+        if asset_type is not None and _ASSET_PATH_TYPES.get(directory) != asset_type:
+            continue
+        if len(parts) == 2 and parts[0] != directory:
+            continue
+        matches.append(path.replace("\\", "/"))
+    return matches[0] if len(matches) == 1 else value
+
+
+# Project-relative GameMaker paths with no model field of their own. Windows clients write them with backslashes.
+_PROJECT_PATH_ARGUMENTS = ("parent_path", "folder_path", "asset_paths")
+
+
+def normalize_mcp_tool_arguments(tool_name: str, arguments: Dict[str, Any]) -> None:
+    """Rewrite, in place, the path spellings agents naturally use into the form the tools take.
+
+    PNG sources and asset paths accept Windows separators and absolute paths inside the project;
+    an asset path also accepts the asset's registered name, and an asset name its .yy path.
+    Anything else is left for validation.
+    """
+    model = _OPERATION_MODELS.get(tool_name)
+    project_root = arguments.get("project_root")
+    if model is not None:
+        for field_name in model.png_paths:
+            value = arguments.get(field_name)
+            if isinstance(value, str) and value.strip():
+                arguments[field_name] = _inside_project_spelling(value, project_root)
+        for field_name, asset_type in model.asset_paths.items():
+            value = arguments.get(field_name)
+            if isinstance(value, str) and value.strip():
+                spelled = _inside_project_spelling(value, project_root)
+                arguments[field_name] = _registered_asset_path(spelled, asset_type, project_root)
+        for field_name, type_field in model.dynamic_asset_names.items():
+            value = arguments.get(field_name)
+            if arguments.get(type_field) != "folder" and isinstance(value, str) and value.strip().endswith(".yy"):
+                # An asset's .yy path names the asset too: sprites/spr_player/spr_player.yy is spr_player.
+                arguments[field_name] = PurePosixPath(value.strip().replace("\\", "/")).stem
+    for field_name in _PROJECT_PATH_ARGUMENTS:
+        value = arguments.get(field_name)
+        if isinstance(value, str):
+            arguments[field_name] = value.replace("\\", "/")
+        elif isinstance(value, list):
+            arguments[field_name] = [item.replace("\\", "/") if isinstance(item, str) else item for item in value]
+    from gms_helpers.operation_policy import canonical_operation_name
+
+    if canonical_operation_name(tool_name) == "create-folder" and isinstance(arguments.get("name"), str):
+        from gms_helpers.asset_types.project import folder_request
+
+        arguments["name"], arguments["path"] = folder_request(
+            arguments["name"], str(arguments.get("path") or ""), str(arguments.get("parent_path") or "")
+        )
+        arguments["parent_path"] = ""
+
+
+def _validate_rename_target(arguments: Mapping[str, Any], errors: ValidationErrorList) -> None:
+    asset_path, new_name = arguments.get("asset_path"), arguments.get("new_name")
+    if not isinstance(asset_path, str) or not isinstance(new_name, str) or not asset_path.endswith(".yy"):
+        return
+    from gms_helpers.workflow import rename_target_problem
+
+    problem = rename_target_problem(PurePosixPath(asset_path.replace("\\", "/")).stem, new_name.strip())
+    if problem:
+        errors.append({"field": "new_name", "message": problem})
+
+
 def validate_mcp_tool_arguments(tool_name: str, arguments: Mapping[str, Any]) -> ValidationErrorList:
     """Return MCP boundary validation errors for a tool call."""
     model = _OPERATION_MODELS.get(tool_name)
@@ -962,6 +1100,8 @@ def validate_mcp_tool_arguments(tool_name: str, arguments: Mapping[str, Any]) ->
     _validate_asset_identifiers(arguments.get("asset_identifiers"), errors)
     if tool_name == "gm_event_add":
         _validate_collision_target_exists(arguments, "event", errors)
+    elif tool_name == "gm_workflow_rename":
+        _validate_rename_target(arguments, errors)
     elif tool_name == "gm_event_duplicate":
         _validate_duplicate_event_pair(arguments, errors)
         _validate_collision_target_exists(arguments, "source_event", errors)

@@ -249,7 +249,7 @@ def test_trash_preserves_prior_recovery_files(project):
 def test_creation_maintenance_is_always_read_only(project):
     args = SimpleNamespace(project_root=str(project), no_auto_fix=False)
     with patch("gms_helpers.asset_creation_flow.run_auto_maintenance", return_value=MaintenanceResult()) as maintenance:
-        assert run_pre_creation_maintenance(args, "create")
+        assert run_pre_creation_maintenance(args, "create") == frozenset()
         assert run_post_creation_maintenance(args, "create")
     assert len(maintenance.call_args_list) == 2
     assert all(call.kwargs["fix_issues"] is False for call in maintenance.call_args_list)

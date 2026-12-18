@@ -60,6 +60,46 @@ class TestRunnerSessionIntegration(unittest.TestCase):
         self.assertEqual(runner._session_manager.project_root, self.project_root.resolve())
 
 
+class TestNoLiveGameGuidance(unittest.TestCase):
+    """gm_game_command and gm_game_screenshot reach only gm_game_start games; say what reaches the others."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.mkdtemp()
+        self.project_root = Path(self.temp_dir)
+        (self.project_root / "test_project.yyp").write_text('{"name": "test_project", "resources": []}')
+
+    def tearDown(self):
+        import shutil
+
+        shutil.rmtree(self.temp_dir, ignore_errors=True)
+
+    def test_a_gm_run_game_points_at_the_bridge_tools(self):
+        from gms_helpers import live_session
+
+        RunSessionManager(self.project_root).create_session(pid=4242, exe_path="C:/build/test_project.exe")
+        with self.assertRaises(live_session.LiveSessionError) as raised:
+            live_session.screenshot(self.project_root, "shot")
+        self.assertIn("started with gm_run", str(raised.exception))
+        self.assertIn("gm_run_command", str(raised.exception))
+
+    def test_without_a_game_off_macos_names_the_host_limit(self):
+        from gms_helpers import live_session
+
+        with patch.object(live_session.sys, "platform", "win32"):
+            with self.assertRaises(live_session.LiveSessionError) as raised:
+                live_session.command(self.project_root, "ping")
+        self.assertIn("macOS hosts only", str(raised.exception))
+        self.assertIn("gm_run", str(raised.exception))
+
+    def test_without_a_game_on_macos_points_at_gm_game_start(self):
+        from gms_helpers import live_session
+
+        with patch.object(live_session.sys, "platform", "darwin"):
+            with self.assertRaises(live_session.LiveSessionError) as raised:
+                live_session.command(self.project_root, "ping")
+        self.assertIn("Start one with gm_game_start", str(raised.exception))
+
+
 class TestRunnerLicenseDiscovery(unittest.TestCase):
     """Tests for license file discovery on macOS."""
 
@@ -118,8 +158,9 @@ class TestRunnerStopGame(unittest.TestCase):
         runner = GameMakerRunner(self.project_root)
         result = runner.stop_game()
 
-        self.assertFalse(result["ok"])
-        self.assertIn("No game session", result["message"])
+        self.assertTrue(result["ok"])
+        self.assertFalse(result["stopped"])
+        self.assertIn("nothing to stop", result["message"])
 
     def test_stop_game_with_dead_session(self):
         """Test stop_game when session exists but process is dead."""
