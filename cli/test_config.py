@@ -10,33 +10,27 @@ When the package structure changes, update REAL_PACKAGE_PATH and run the bulk up
 ## Usage
 - **View current config**: Check REAL_PACKAGE_PATH below
 - **Change package location**: Update REAL_PACKAGE_PATH
-- **Apply changes**: Run `python cli/update_test_imports.py`
-- **Verify**: All imports across 20+ test files update automatically
+- **Apply changes**: Run `python3 cli/update_test_imports.py`
+- **Verify**: All imports across the test suite update automatically
 
 ## Project Structure
-Example organization:
 ```
 repository/
-├── gamemaker/           # GameMaker project (.yyp, assets)
-├── cli/
-│   ├── gms_helpers/     # Main CLI toolkit
-│   ├── test_config.py   # This file
-│   └── update_test_imports.py  # Bulk updater
-└── tests/python/        # Test suite
+├── gamemaker/               # GameMaker project (.yyp, assets)
+├── src/
+│   ├── gms_helpers/         # Main CLI toolkit
+│   └── gms_mcp/             # MCP server
+└── cli/
+    ├── test_config.py       # This file
+    ├── update_test_imports.py  # Bulk updater
+    └── tests/python/        # Test suite
 ```
-
-## Example Migration
-To change import prefixes across tests:
-1. Change REAL_PACKAGE_PATH below
-2. Run: python cli/update_test_imports.py
-3. Done! All 110+ imports updated automatically
 """
 
 from pathlib import Path
 
-# The real import prefix used by tests
-# Note: the CLI code lives in ./cli/gms_helpers, but the Python package name remains "gms_helpers".
-# Tests should ensure ./cli is on sys.path so "import gms_helpers" works.
+# The real import prefix used by tests.
+# Package code lives under ./src/gms_helpers and imports as "gms_helpers".
 REAL_PACKAGE_PATH = "gms_helpers"
 
 # Legacy import patterns to replace (in order of specificity)
@@ -64,15 +58,17 @@ IMPORT_REPLACEMENTS = [
 ]
 
 # Project structure
-PROJECT_ROOT_RELATIVE_TO_TESTS = "../.."  # tests/python -> project root
-TEST_DIRECTORIES = ["tests/python"]
+PROJECT_ROOT_RELATIVE_TO_TESTS = "../../.."  # cli/tests/python -> project root
+TEST_DIRECTORIES = ["cli/tests/python"]
 
 
 def get_project_root_setup_code():
     """Generate the standard project root setup code for test files."""
-    return f"""# Add project root to path
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PROJECT_ROOT))"""
+    return """# Add src directory to path
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+SRC_ROOT = PROJECT_ROOT / "src"
+if str(SRC_ROOT) not in sys.path:
+    sys.path.insert(0, str(SRC_ROOT))"""
 
 
 def get_real_import_path(legacy_path):
