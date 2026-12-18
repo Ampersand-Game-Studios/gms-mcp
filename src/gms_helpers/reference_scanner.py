@@ -18,6 +18,7 @@ from typing import Any, Dict, Iterator, List, Mapping, Tuple
 
 from .event_model import rewrite_collision_event_target
 from .exceptions import ValidationError
+from .gml_reserved import gml_reserved_name_reason
 from .transactions import transactional_rename
 from .utils import _read_text_preserving_newlines, atomic_write_text, load_json_loose, save_pretty_json_gm
 
@@ -116,6 +117,16 @@ NON_CODE_ASSET_TYPES = frozenset({"folder", "note"})
 def is_gml_identifier(name: str) -> bool:
     """Return whether *name* is one GML identifier token (ASCII, as GameMaker asset names are)."""
     return _GML_IDENTIFIER.fullmatch(name) is not None
+
+
+def gml_asset_name_problem(name: str) -> str | None:
+    """Return why *name* cannot safely name a code-referenced GameMaker asset, or None."""
+    if not is_gml_identifier(name):
+        return f"Invalid asset name '{name}'. Use letters, digits and underscores, not starting with a digit."
+    reserved = gml_reserved_name_reason(name)
+    if reserved is not None:
+        return f"Invalid asset name '{name}'. {reserved}"
+    return None
 
 
 def _is_identifier_start(char: str) -> bool:
@@ -1071,8 +1082,10 @@ def preflight_asset_rename(
     new_path: str,
 ) -> None:
     """Reject unreadable files, collision and GML binding ambiguities before any asset path moves."""
-    if asset_type not in NON_CODE_ASSET_TYPES and not is_gml_identifier(new_name):
-        raise ValidationError(f"Rename blocked: '{new_name}' is not a GML identifier, so code references would break.")
+    if asset_type not in NON_CODE_ASSET_TYPES:
+        problem = gml_asset_name_problem(new_name)
+        if problem is not None:
+            raise ValidationError(f"Rename blocked: {problem}")
     scanner = ReferenceScanner(project_root)
     for json_path in scanner._scanned_json_files():
         parsed = load_project_json(json_path)

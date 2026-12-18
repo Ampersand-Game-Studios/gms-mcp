@@ -31,7 +31,7 @@ from typing import Dict, Any, List, Tuple, Optional
 
 # Direct imports - no complex fallbacks needed
 from .path_safety import project_child_path, validate_resource_name
-from .reference_scanner import NON_CODE_ASSET_TYPES, is_gml_identifier
+from .reference_scanner import NON_CODE_ASSET_TYPES, gml_asset_name_problem, is_gml_identifier
 from .utils import (
     load_json_loose,
     save_pretty_json_gm,
@@ -166,10 +166,10 @@ def _validate_asset_name(name: str, asset_type: str) -> str:
     path = Path(candidate)
     if not candidate or path.is_absolute() or len(path.parts) != 1 or candidate in {".", ".."}:
         raise InvalidAssetTypeError(f"Invalid asset name '{name}'. Path separators are not allowed.")
-    if asset_type not in NON_CODE_ASSET_TYPES and not is_gml_identifier(candidate):
-        raise InvalidAssetTypeError(
-            f"Invalid asset name '{name}'. Use letters, digits and underscores, not starting with a digit."
-        )
+    if asset_type not in NON_CODE_ASSET_TYPES:
+        problem = gml_asset_name_problem(candidate)
+        if problem is not None:
+            raise InvalidAssetTypeError(problem)
     return candidate
 
 
