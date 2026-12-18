@@ -68,7 +68,11 @@ def _is_sha256(value: str) -> bool:
 
 
 def verify_reports(
-    root: Path, expected_certifications: list[str], *, expected_revision: str | None = None
+    root: Path,
+    expected_certifications: list[str],
+    *,
+    expected_revision: str | None = None,
+    expected_tree: str | None = None,
 ) -> list[str]:
     errors: list[str] = []
     reports: dict[str, dict[str, Any]] = {}
@@ -116,6 +120,11 @@ def verify_reports(
         if expected_revision is not None:
             if fixture.get("source_revision") != expected_revision:
                 errors.append(f"Real GameMaker certification {certification_id} belongs to a different source revision")
+            if fixture.get("source_dirty") is not False:
+                errors.append(f"Real GameMaker certification {certification_id} was not built from a clean checkout")
+        if expected_tree is not None:
+            if fixture.get("source_tree") != expected_tree:
+                errors.append(f"Real GameMaker certification {certification_id} belongs to a different source tree")
             if fixture.get("source_dirty") is not False:
                 errors.append(f"Real GameMaker certification {certification_id} was not built from a clean checkout")
         if payload.get("ok") is not True or payload.get("status") != "passed":
@@ -194,18 +203,32 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="Directory containing downloaded real-smoke artifacts")
     parser.add_argument("--expected", nargs="+", required=True, help="Required platform-fixture certification IDs")
-    parser.add_argument("--expected-revision", required=True, help="Exact Git commit certified by this release")
+    parser.add_argument("--expected-revision", default=None, help="Exact Git commit certified by this release")
+    parser.add_argument("--expected-tree", default=None, help="Exact Git tree SHA certified by this release")
     return parser.parse_args()
+
+
+def _is_full_sha(value: str | None) -> bool:
+    return bool(value) and len(value) == 40 and all(character in string.hexdigits for character in value)
 
 
 def main() -> int:
     args = parse_args()
-    if len(args.expected_revision) != 40 or any(
-        character not in string.hexdigits for character in args.expected_revision
-    ):
+    if args.expected_revision is None and args.expected_tree is None:
+        print("[ERROR] Provide at least one of --expected-revision or --expected-tree.")
+        return 1
+    if args.expected_revision is not None and not _is_full_sha(args.expected_revision):
         print("[ERROR] Expected revision must be a full Git commit SHA.")
         return 1
-    errors = verify_reports(args.root, args.expected, expected_revision=args.expected_revision)
+    if args.expected_tree is not None and not _is_full_sha(args.expected_tree):
+        print("[ERROR] Expected tree must be a full Git tree SHA.")
+        return 1
+    errors = verify_reports(
+        args.root,
+        args.expected,
+        expected_revision=args.expected_revision,
+        expected_tree=args.expected_tree,
+    )
     if errors:
         for error in errors:
             print(f"[ERROR] {error}")
