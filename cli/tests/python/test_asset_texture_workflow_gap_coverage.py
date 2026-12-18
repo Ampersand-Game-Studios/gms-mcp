@@ -34,7 +34,7 @@ from gms_helpers.assets import (
     TileSetAsset,
     TimelineAsset,
 )
-from gms_helpers.exceptions import InvalidAssetTypeError, JSONParseError, ProjectNotFoundError
+from gms_helpers.exceptions import InvalidAssetTypeError, JSONParseError, ProjectNotFoundError, ValidationError
 from gms_helpers.texture_groups import (
     _asset_supports_texture_groups,
     _iter_resource_assets,
@@ -484,7 +484,7 @@ class TestWorkflowGapCoverage(unittest.TestCase, WorkflowProjectMixin):
             self.assertTrue(result.success)
             self.assertIn("no-op", result.message)
 
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ValidationError):
                 swap_sprite_png(project_root, "sprites/spr_test/spr_test.yy", frame_png, frame_index=2)
 
             source_png = project_root / "replacement.png"

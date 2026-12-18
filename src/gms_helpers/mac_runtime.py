@@ -31,14 +31,20 @@ def _canonical_project_path(project_root: str | Path) -> str:
     """
     resolved = Path(project_root).resolve()
     if sys.platform == "darwin":
-        import fcntl
+        try:
+            import fcntl
+        except ImportError:
+            return os.path.normcase(str(resolved))
+        f_getpath = getattr(fcntl, "F_GETPATH", None)
+        if f_getpath is None:
+            return os.path.normcase(str(resolved))
 
         try:
             descriptor = os.open(resolved, os.O_RDONLY)
         except OSError:
             return str(resolved)
         try:
-            raw = fcntl.fcntl(descriptor, fcntl.F_GETPATH, bytes(1024))
+            raw = fcntl.fcntl(descriptor, f_getpath, bytes(1024))
             return os.fsdecode(raw.split(b"\0", 1)[0]) or str(resolved)
         except OSError:
             return str(resolved)

@@ -63,12 +63,15 @@ def handle_sprite_import_strip(args):
         frame_height=getattr(args, "frame_height", None),
         layout=getattr(args, "layout", "horizontal"),
         columns=getattr(args, "columns", None),
+        frame_count=getattr(args, "frame_count", None),
     )
 
     print(f"[OK] Imported sprite '{result['sprite_name']}'")
     print(f"     Frames: {result['frame_count']}")
     print(f"     Frame size: {result['frame_size'][0]}x{result['frame_size'][1]}")
     print(f"     Path: {result['path']}")
+    for warning in result["warnings"]:
+        print(f"[WARN] {warning}")
     return result
 
 

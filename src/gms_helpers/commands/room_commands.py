@@ -111,7 +111,7 @@ def handle_room_list(args):
 # Instance commands
 def handle_room_instance_add(args):
     """Handle room instance addition."""
-    layer = getattr(args, "layer", "Instances") or "Instances"
+    layer = getattr(args, "layer", None) or None
     return _room_result(
         add_instance(
             args.room_name,

@@ -251,11 +251,13 @@ class TestSpriteCommandBehavior(unittest.TestCase):
                 "frame_count": 8,
                 "frame_size": (32, 32),
                 "path": "sprites/spr_strip/spr_strip.yy",
+                "warnings": ["8 px at the right was left out"],
             },
         ):
             import_result, import_output = _capture_output(handle_sprite_import_strip, import_args)
         self.assertEqual(import_result["sprite_name"], "spr_strip")
         self.assertIn("Imported sprite 'spr_strip'", import_output)
+        self.assertIn("[WARN] 8 px at the right was left out", import_output)
 
         count_args = SimpleNamespace(project_root=".", sprite_path="sprites/spr_test/spr_test.yy")
         with patch("gms_helpers.sprite_frames.get_frame_count", return_value=6):

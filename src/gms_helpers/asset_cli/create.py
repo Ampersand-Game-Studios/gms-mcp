@@ -19,6 +19,7 @@ from ..asset_types import (
     TileSetAsset,
     TimelineAsset,
 )
+from ..asset_types.project import folder_request
 from .context import validate_asset_directory_structure
 
 
@@ -108,16 +109,15 @@ def create_folder(args):
     """Create a new folder asset."""
     try:
         _validate_project_structure(args)
-        precheck = run_pre_creation_maintenance(args, f"Folder '{args.name}' creation")
-        if precheck is not True:
-            return precheck
+        args.name, args.path = folder_request(args.name, args.path, getattr(args, "parent_path", ""))
+        baseline = run_pre_creation_maintenance(args, f"Folder '{args.name}' creation")
 
         asset = FolderAsset()
         folder_path = asset.create_files(Path("."), args.name, args.path)
 
         print(f"[OK] Folder '{args.name}' created at logical path: {folder_path}")
         print(f'   [INFO] Use --parent-path "{folder_path}" when creating assets inside this folder.')
-        return run_post_creation_maintenance(args, f"Folder '{args.name}' post-creation")
+        return run_post_creation_maintenance(args, f"Folder '{args.name}' post-creation", baseline)
 
     except Exception as e:
         print(f"Error creating folder: {e}")

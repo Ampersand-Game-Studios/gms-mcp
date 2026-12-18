@@ -664,8 +664,10 @@ class TestRoomAsset(TestAssetsComprehensive):
         self.assertTrue(self.room_asset.validate_name("r_game_level_1"))
         self.assertTrue(self.room_asset.validate_name("r_test_room"))
 
-        # Names without r_ prefix should be invalid
-        self.assertFalse(self.room_asset.validate_name("room_test"))
+        self.assertTrue(self.room_asset.validate_name("rm_level_1"))
+        self.assertTrue(self.room_asset.validate_name("room_test"))
+
+        # Names without a room prefix should be invalid
         self.assertFalse(self.room_asset.validate_name("test_room"))
 
         # Invalid names
