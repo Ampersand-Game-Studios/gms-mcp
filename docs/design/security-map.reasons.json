@@ -1248,7 +1248,7 @@
  },
  "API2-06": {
   "Patching": {
-   "claude-opus-5-5": [
+   "gemini-4-neon": [
     {
      "holds": 4,
      "tags": [
@@ -1261,15 +1261,28 @@
    ]
   },
   "Response": {
-   "claude-opus-5-5": [
+   "gemini-4-neon": [
     {
      "holds": 3,
      "tags": [
       "one-person"
      ],
      "where": "documentation/RELEASING.md",
-     "seen": "Rollback and credential rotation are written down but only the one Cloudflare owner can do them",
-     "fix": "A second account holder with deploy rights and a rehearsed rotation"
+     "seen": "Rollback and credential rotation are documented in documentation/RELEASING.md, but one Cloudflare owner executes them",
+     "fix": "Add a second operator with Cloudflare deploy rights"
+    }
+   ]
+  },
+  "Detection": {
+   "gemini-4-neon": [
+    {
+     "holds": 3,
+     "tags": [
+      "nobody-alerted"
+     ],
+     "where": "services/telemetry/src/index.js; services/telemetry/notifications.json",
+     "seen": "Structured JSON logs emit on 401/403/429/503, admin access and scheduled failures, but live webhook delivery and Cloudflare account notifications were not verified end-to-end",
+     "fix": "Verify SECURITY_ALERT_WEBHOOK_URL and notifications.json alert delivery on staging"
     }
    ]
   }
@@ -2676,6 +2689,31 @@
      ],
      "seen": "One maintainer ships every release; no SECURITY.md and private reporting is off",
      "fix": "Add a second maintainer and a reporting channel"
+    }
+   ]
+  }
+ },
+ "SHARE-06": {
+  "Detection": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "where": "SECURITY.md; GitHub repo settings",
+     "seen": "SECURITY.md and GitHub Private Vulnerability Reporting are active, so external reports have a private channel, but Dependabot alerts and code scanning remain off",
+     "fix": "Turn on Dependabot alerts and a CodeQL workflow"
+    }
+   ]
+  },
+  "Response": {
+   "gemini-4-neon": [
+    {
+     "holds": 4,
+     "tags": [
+      "one-person"
+     ],
+     "where": "SECURITY.md; documentation/RELEASING.md",
+     "seen": "SECURITY.md sets 3-day/7-day targets and documentation/RELEASING.md has a runbook for PyPI yank, token rotation and Worker rollback, but one maintainer owns execution and no drill is recorded",
+     "fix": "Add a second maintainer with release/Cloudflare access and run a tabletop drill"
     }
    ]
   }

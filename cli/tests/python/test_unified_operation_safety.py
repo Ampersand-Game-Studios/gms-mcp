@@ -758,6 +758,8 @@ def test_mcp_central_policy_denies_sync_and_async_destructive_tools(preview_proj
                 ("gm_doc_cache_clear", {}),
                 ("gm_run_stop", {}),
                 ("gm_run_command", {"command": "set_var global.money 1"}),
+                ("gm_build_stop", {}),
+                ("gm_live_reload_stop", {}),
             ]:
                 result = unwrap_call_tool_result(
                     await client.call_tool(name, {**values, "project_root": str(preview_project)})
