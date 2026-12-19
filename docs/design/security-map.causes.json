@@ -219,6 +219,9 @@
   "Patching": [
    "no-scanning"
   ],
+  "Detection": [
+   "nobody-alerted"
+  ],
   "Response": [
    "one-person"
   ]
@@ -483,6 +486,11 @@
   "Detection": [
    "nobody-alerted"
   ],
+  "Response": [
+   "one-person"
+  ]
+ },
+ "SHARE-06": {
   "Response": [
    "one-person"
   ]
