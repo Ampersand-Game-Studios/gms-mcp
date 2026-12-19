@@ -8,7 +8,7 @@ const MAX_ARCHIVE_DAYS = 31;
 const MAX_ARCHIVE_OBJECTS = 10000;
 const PRIMARY_HOSTNAME = "gms-mcp-telemetry.ampersandgamestudios.com";
 const DEV_HOSTS = new Set(["localhost", "127.0.0.1"]);
-const SERVICE_REVISION = "ingest-security-v10";
+const SERVICE_REVISION = "ingest-security-v11";
 const EVENT_SURFACES = EVENT_SCHEMA.event_surfaces;
 const SURFACES = new Set(Object.values(EVENT_SURFACES));
 const RESULTS = new Set(EVENT_SCHEMA.results);
@@ -25,13 +25,22 @@ export { IngestBudget } from "./ingest-budget.js";
 
 const EVENT_RULES = EVENT_SCHEMA.fields;
 
+const SECURITY_HEADERS = {
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+  "referrer-policy": "no-referrer",
+  "permissions-policy": "geolocation=(), microphone=(), camera=()",
+  "x-frame-options": "DENY",
+  "x-content-type-options": "nosniff",
+};
+
 function jsonResponse(status, payload, headers = {}) {
   return new Response(JSON.stringify(payload, null, 2), {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
       "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
+      ...SECURITY_HEADERS,
       ...headers,
     },
   });
@@ -57,15 +66,41 @@ function logEvent(level, event, env, fields = {}) {
 
 function dispatchSecurityAlert(env, ctx, entry) {
   const webhook = String(env?.SECURITY_ALERT_WEBHOOK_URL || "").trim();
-  if (!webhook?.startsWith("https://")) return;
-  const delivery = fetch(webhook, {
+  if (!webhook) return;
+  let parsed;
+  try {
+    parsed = new URL(webhook);
+  } catch {
+    return;
+  }
+  if (parsed.protocol !== "https:") return;
+  const delivery = fetch(parsed.toString(), {
     method: "POST",
+    redirect: "manual",
     headers: { "content-type": "application/json; charset=utf-8" },
     body: JSON.stringify(entry),
   }).catch(() => {});
   if (ctx && typeof ctx.waitUntil === "function") {
     ctx.waitUntil(delivery);
   }
+}
+
+async function timingSafeTokenEqual(provided, expected) {
+  if (typeof provided !== "string" || typeof expected !== "string") {
+    return false;
+  }
+  const encoder = new TextEncoder();
+  const [providedDigest, expectedDigest] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(provided)),
+    crypto.subtle.digest("SHA-256", encoder.encode(expected)),
+  ]);
+  const left = new Uint8Array(providedDigest);
+  const right = new Uint8Array(expectedDigest);
+  let diff = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    diff |= left[index] ^ right[index];
+  }
+  return diff === 0;
 }
 
 function hostAllowed(request, env) {
@@ -89,7 +124,7 @@ function parseBearerToken(request) {
   return header.slice(7).trim();
 }
 
-function requireArchiveAuth(request, env, ctx, route) {
+async function requireArchiveAuth(request, env, ctx, route) {
   const expected = String(env.TELEMETRY_ARCHIVE_TOKEN || "").trim();
   if (!expected) {
     const entry = logEvent("warn", "security_auth_failed", env, {
@@ -105,7 +140,7 @@ function requireArchiveAuth(request, env, ctx, route) {
     });
   }
   const provided = parseBearerToken(request);
-  if (!provided || provided !== expected) {
+  if (!provided || !(await timingSafeTokenEqual(provided, expected))) {
     const entry = logEvent("warn", "security_auth_failed", env, {
       route,
       method: request.method,
@@ -463,7 +498,7 @@ function isAllowedArchiveKey(key) {
 
 async function handleArchiveManifest(request, env, ctx) {
   const route = "/v1/archive/manifest";
-  const authFailure = requireArchiveAuth(request, env, ctx, route);
+  const authFailure = await requireArchiveAuth(request, env, ctx, route);
   if (authFailure) {
     return authFailure;
   }
@@ -600,7 +635,7 @@ async function handleArchiveManifest(request, env, ctx) {
 
 async function handleArchiveObject(request, env, ctx) {
   const route = "/v1/archive/object";
-  const authFailure = requireArchiveAuth(request, env, ctx, route);
+  const authFailure = await requireArchiveAuth(request, env, ctx, route);
   if (authFailure) {
     return authFailure;
   }
@@ -644,6 +679,7 @@ async function handleArchiveObject(request, env, ctx) {
   const headers = new Headers({
     "cache-control": "private, no-store",
     "x-telemetry-object-key": key,
+    ...SECURITY_HEADERS,
   });
   if (object.httpMetadata?.contentType) {
     headers.set("content-type", object.httpMetadata.contentType);
@@ -1085,6 +1121,30 @@ export default {
       });
       return jsonResponse(403, { ok: false, error: "Forbidden host." });
     }
+    if (
+      !DEV_HOSTS.has(url.hostname.toLowerCase()) &&
+      url.protocol !== "https:"
+    ) {
+      if (
+        (request.method === "GET" || request.method === "HEAD") &&
+        url.pathname === "/health"
+      ) {
+        return new Response(null, {
+          status: 308,
+          headers: {
+            location: `https://${url.host}${url.pathname}${url.search}`,
+            "cache-control": "no-store",
+            ...SECURITY_HEADERS,
+          },
+        });
+      }
+      logEvent("warn", "security_insecure_transport", env, {
+        route: url.pathname,
+        method: request.method,
+        status: 403,
+      });
+      return jsonResponse(403, { ok: false, error: "HTTPS is required." });
+    }
     if (request.method === "POST" && url.pathname === "/v1/events") {
       return handleIngest(request, env, ctx);
     }
@@ -1111,7 +1171,9 @@ export default {
       const expiry = temporaryToken.match(/^(\d{13})\.[a-f0-9]{64}$/);
       const notExpired = Boolean(expiry && Number(expiry[1]) > Date.now());
       const temporaryAuth = Boolean(
-        notExpired && provided && temporaryToken === provided,
+        notExpired &&
+          provided &&
+          (await timingSafeTokenEqual(provided, temporaryToken)),
       );
       if (!temporaryAuth) {
         const reason = !temporaryToken

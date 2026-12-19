@@ -41,7 +41,7 @@
  },
  {
   "key": "cause:Response:one-person",
-  "title": "Response: one-person on 26 rows in 6 surfaces",
+  "title": "Response: one-person on 27 rows in 6 surfaces",
   "rows": [
    "AI-01",
    "AI-02",
@@ -68,7 +68,8 @@
    "SHARE-02",
    "SHARE-03",
    "SHARE-04",
-   "SHARE-05"
+   "SHARE-05",
+   "SHARE-06"
   ],
   "areas": [
    "Agent tool surface",
@@ -81,7 +82,7 @@
  },
  {
   "key": "cause:Detection:nobody-alerted",
-  "title": "Detection: nobody-alerted on 23 rows in 7 surfaces",
+  "title": "Detection: nobody-alerted on 24 rows in 7 surfaces",
   "rows": [
    "AI-03",
    "AI-05",
@@ -89,6 +90,7 @@
    "API2-02",
    "API2-03",
    "API2-04",
+   "API2-06",
    "CLOUD-01",
    "CLOUD-02",
    "CLOUD-03",
