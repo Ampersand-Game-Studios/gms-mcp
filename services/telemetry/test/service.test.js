@@ -1111,3 +1111,151 @@ test("staging environment host routing and wrangler.jsonc config isolate staging
     "gms-mcp-telemetry-events-staging-dlq",
   );
 });
+
+test("responses set security headers and enforce HTTPS on non-dev hosts while keeping localhost allowed", async () => {
+  const bucket = new Bucket(["raw/2026/10/04/batch-sec.ndjson.gz"]);
+  bucket.get = async (key) =>
+    bucket.objects.has(key)
+      ? {
+          body: "payload",
+          httpMetadata: { contentType: "application/x-ndjson" },
+        }
+      : null;
+
+  const healthResp = await worker.fetch(
+    new Request(`${host}/health`),
+    env(bucket),
+  );
+  assert.equal(healthResp.status, 200);
+  assert.equal(
+    healthResp.headers.get("strict-transport-security"),
+    "max-age=31536000; includeSubDomains",
+  );
+  assert.equal(
+    healthResp.headers.get("content-security-policy"),
+    "default-src 'none'; frame-ancestors 'none'",
+  );
+  assert.equal(healthResp.headers.get("referrer-policy"), "no-referrer");
+  assert.equal(healthResp.headers.get("x-frame-options"), "DENY");
+  assert.equal(healthResp.headers.get("x-content-type-options"), "nosniff");
+  assert.ok(healthResp.headers.get("permissions-policy"));
+
+  const objResp = await worker.fetch(
+    new Request(
+      `${host}/v1/archive/object?key=raw/2026/10/04/batch-sec.ndjson.gz`,
+      { headers: { authorization: "Bearer local-test-token" } },
+    ),
+    env(bucket),
+  );
+  assert.equal(objResp.status, 200);
+  assert.equal(objResp.headers.get("x-frame-options"), "DENY");
+  assert.equal(objResp.headers.get("x-content-type-options"), "nosniff");
+
+  const plainHealth = await worker.fetch(
+    new Request("http://gms-mcp-telemetry.ampersandgamestudios.com/health"),
+    env(bucket),
+  );
+  assert.equal(plainHealth.status, 308);
+  assert.equal(plainHealth.headers.get("location"), `${host}/health`);
+
+  const cap = captureConsole();
+  try {
+    const plainIngest = await worker.fetch(
+      new Request(
+        "http://gms-mcp-telemetry.ampersandgamestudios.com/v1/events",
+        {
+          method: "POST",
+          headers: ingestHeaders,
+          body: JSON.stringify({ schema_version: 1, events: [event()] }),
+        },
+      ),
+      { ...env(bucket), ...protections() },
+    );
+    assert.equal(plainIngest.status, 403);
+
+    const plainArchive = await worker.fetch(
+      new Request(
+        "http://gms-mcp-telemetry.ampersandgamestudios.com/v1/archive/manifest?start_date=2026-10-04&end_date=2026-10-04",
+        { headers: { authorization: "Bearer local-test-token" } },
+      ),
+      env(bucket),
+    );
+    assert.equal(plainArchive.status, 403);
+  } finally {
+    cap.restore();
+  }
+  assert.equal(
+    cap.records.filter((r) => r.entry?.event === "security_insecure_transport")
+      .length,
+    2,
+  );
+
+  const localHttp = await worker.fetch(
+    new Request("http://127.0.0.1:8787/health"),
+    env(bucket),
+  );
+  assert.equal(localHttp.status, 200);
+});
+
+test("archive and retention auth reject mismatched-length tokens and webhook delivery disables redirects", async () => {
+  const bucket = new Bucket();
+  const retentionToken = `${Date.now() + 60000}.${"b".repeat(64)}`;
+  const webhookCalls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    webhookCalls.push({ url: String(url), init });
+    return new Response(null, { status: 204 });
+  };
+  const pending = [];
+  const ctx = { waitUntil: (promise) => pending.push(promise) };
+  try {
+    const shortArchive = await worker.fetch(
+      new Request(
+        `${host}/v1/archive/manifest?start_date=2026-10-04&end_date=2026-10-04`,
+        { headers: { authorization: "Bearer local-test" } },
+      ),
+      {
+        ...env(bucket),
+        SECURITY_ALERT_WEBHOOK_URL: "https://alerts.example.test/hook",
+      },
+      ctx,
+    );
+    assert.equal(shortArchive.status, 401);
+
+    const wrongRetention = await worker.fetch(
+      new Request(`${host}/v1/admin/retention`, {
+        method: "GET",
+        headers: {
+          authorization: `Bearer ${retentionToken.slice(0, -1)}c`,
+        },
+      }),
+      {
+        ...env(bucket),
+        TELEMETRY_RETENTION_TOKEN: retentionToken,
+        SECURITY_ALERT_WEBHOOK_URL: "http://insecure.example.test/hook",
+      },
+      ctx,
+    );
+    assert.equal(wrongRetention.status, 401);
+
+    const okRetention = await worker.fetch(
+      new Request(`${host}/v1/admin/retention`, {
+        method: "GET",
+        headers: { authorization: `Bearer ${retentionToken}` },
+      }),
+      {
+        ...env(bucket),
+        TELEMETRY_RETENTION_TOKEN: retentionToken,
+      },
+      ctx,
+    );
+    assert.equal(okRetention.status, 200);
+    await Promise.all(pending);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  assert.equal(webhookCalls.length, 1);
+  assert.equal(webhookCalls[0].url, "https://alerts.example.test/hook");
+  assert.equal(webhookCalls[0].init?.redirect, "manual");
+});
