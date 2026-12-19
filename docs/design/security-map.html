@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JmRGsL342EN8dKSz98BvFu6ngyFZZRLGRvGNpf37upU=' 'sha256-uddVMjPqb0SBMgO1ZzquEt4yS/di9MTnHBFxaqG7rrA='; style-src 'unsafe-inline'; img-src * data: blob:; media-src * data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-JmRGsL342EN8dKSz98BvFu6ngyFZZRLGRvGNpf37upU=' 'sha256-L6YnF9zwjL6BiBkVz1CFrmTvgJhosvkEA0wBbEbzGR4='; style-src 'unsafe-inline'; img-src * data: blob:; media-src * data: blob:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
 </head>
@@ -110,6 +110,22 @@ THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
 @media print{:root,:root[data-theme]{color-scheme:light}}
+
+/* Surfaces share the page's ink. Keep colour at the edge, behind controls and away from copy. */
+:root{
+  --glass-height:40px;
+  --glass-large:48px;
+  --glass-gap:8px;
+  --glass-tint:light-dark(rgb(251 252 255 / 84%),rgb(42 44 51 / 80%));
+  --glass-float:light-dark(rgb(249 250 255 / 72%),rgb(24 26 33 / 78%));
+  --glass-frost:light-dark(#f8faff,#272931);
+  --glass-rim:light-dark(rgb(255 255 255 / 96%),rgb(255 255 255 / 24%));
+  --glass-edge:light-dark(rgb(44 50 68 / 15%),rgb(255 255 255 / 13%));
+  --glass-shine:linear-gradient(155deg,light-dark(rgb(255 255 255 / 86%),rgb(255 255 255 / 10%)),transparent 52%,var(--contour));
+  --glass-shadow:inset 0 1px 0 var(--glass-rim),inset 0 -1px 1px var(--contour),0 0 0 1px var(--glass-edge),0 2px 6px var(--crease);
+  --glass-ambient:radial-gradient(ellipse 75% 340px at 15% 0%,light-dark(rgb(140 172 230 / 17%),rgb(82 111 164 / 21%)),transparent),
+    radial-gradient(ellipse 64% 280px at 90% 0%,light-dark(rgb(191 163 226 / 13%),rgb(133 94 177 / 14%)),transparent);
+}
 :root{
   --display:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
   --chip-w:3.25rem;
@@ -283,27 +299,25 @@ details[open]>summary .chev{transform:rotate(90deg)}
    its end (pickers: tools.css). */
 .bar input{
   width:100%;
-  min-height:36px;
+  min-height:var(--glass-large);
   padding:6px 10px;
-  background:transparent;
   border:1px solid transparent;
   border-radius:6px;
   font-size:var(--t2);
 }
-.bar input{background:var(--rail-control)}
 .bar input:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 @media(hover:hover) and (pointer:fine){
   .bar label[for=q]:has(>input:placeholder-shown)::before{
     content:'/';
     position:absolute;
     right:12px;
-    bottom:9px;
+    top:calc(50% - 9px);
+    z-index:1;
     font:400 var(--t1)/18px var(--mono);
     color:var(--muted);
     pointer-events:none;
   }
 }
-@media(pointer:coarse){.bar input{min-height:44px}}
 /* A filter's label over its picker: its words regular, and the picker held to the label's width, so a long value
    ends in an ellipsis rather than running into the next one (FIND-04, FIND-08: 37 px of overlap in the phone's
    sheet). */
@@ -1048,7 +1062,7 @@ label[for=q]::after{
   content:'';
   position:absolute;
   left:12px;
-  bottom:13px;
+  top:calc(50% - 9px);
   width:18px;
   height:18px;
   background:var(--muted);
@@ -1430,8 +1444,8 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
 @media screen and (max-width:599px){
   :root:has(:is(#panel-priorities,#panel-evidence):not([hidden])),:is(#panel-priorities,#panel-evidence){--t2:1.0625rem}
 }
-/* One navigation, the same on every map page and in the city: every map (one press each), then the views. The
-   appearance switch is not part of it: it has one place at every size, the page's head (dock.js). On a screen held
+/* One navigation, the same on every map page and in the city: the project and appearance switch at its head, then
+   every map (one press each), then the views. On a screen held
    upright it is a dock pinned to the bottom edge, in the thumb's reach, each item an icon over its name: one centred
    row where it fits, else the maps take the first row and the views the second, a row that still does not fit
    sliding sideways, its edges fading. On a screen wider than it is tall (a desktop, a tablet or a phone on its side)
@@ -1457,17 +1471,18 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
   max-width:calc(100% - 2 * var(--dock-gap));
   margin:0 auto;
   display:grid;
-  grid-template-columns:auto auto;
-  grid-template-areas:"maps views";
+  grid-template-columns:auto auto auto;
+  grid-template-areas:"maps views theme";
   align-items:stretch;
   gap:0 16px;
   padding:4px;
-  background:var(--surface);
-  border-radius:12px;
-  box-shadow:0 8px 28px -6px var(--shade);
+  border-radius:24px;
   reading-flow:grid-rows;
   transition:transform .24s var(--ease);
 }
+.map-bar:has(>.map-switch[hidden]){grid-template-columns:auto auto;grid-template-areas:"views theme"}
+.map-bar>.nav-brand{display:contents}
+.map-bar #theme{grid-area:theme;align-self:center}
 .map-bar .map-switch{grid-area:maps}
 .map-bar>.more-pick{grid-area:more}
 .map-bar>.map-tabs{grid-area:views}
@@ -1486,7 +1501,7 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
 .map-nav{flex:1}
 /* A map and a view: one item, one look. Hover is a faint fill only; the current one is accent text with a short
    2 px mark under it, its weight unchanged, so choosing never changes a width. */
-.map-switch a,.map-nav button,#theme,.more-pick{
+.map-switch a,.map-nav button,.more-pick{
   position:relative;
   flex:none;
   display:flex;
@@ -1510,17 +1525,18 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
   transition:background-color .16s var(--ease),color .16s var(--ease),transform .1s var(--ease);
 }
 .map-switch a .ico,.map-nav button .ico{width:18px;height:18px}
-@media(hover:hover){.map-switch a:hover,.map-nav button:hover,#theme:hover,.more-pick:hover{background:var(--accent-soft);color:var(--ink)}}
+@media(hover:hover){.map-switch a:hover,.map-nav button:hover,.more-pick:hover{background:var(--accent-soft);color:var(--ink)}}
 .map-switch a[aria-current=page],.map-nav button[aria-current=page]{color:var(--accent);background:transparent}
 /* The views are the stops of one route, as a map's index lists its sheet's sections: a quiet line through them, a
    small stop at each, and the view shown marked by the one accent stop, ringed in the dock's own ground so the route
    seems to pass under it. In the dock the route runs along the foot of the views; on the rail, down their left edge;
    a view's sheets (sheets.css) are drawn the same way. */
-.map-nav{position:relative}
+.map-nav{position:relative;border-radius:16px}
+.map-nav[data-glass=tabs]{background-color:var(--contour);box-shadow:inset 0 0 0 1px var(--glass-edge)}
 .map-nav button{padding-bottom:15px}
 .map-nav button::before{content:'';position:absolute;left:-1px;right:-1px;bottom:6px;height:1px;background:var(--edge)}
-.map-nav button:first-child::before{left:50%}
-.map-nav button:last-child::before{right:50%}
+.map-nav button:first-of-type::before{left:50%}
+.map-nav button:last-of-type::before{right:50%}
 .map-nav button>span::before{
   content:'';
   position:absolute;
@@ -1543,10 +1559,10 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
   background:var(--accent);
   box-shadow:0 0 0 3px var(--surface);
 }
-.map-switch a:active,.map-nav button:active,#theme:active,.more-pick:active{transform:scale(.97);background-color:var(--press)}
+.map-switch a:active,.map-nav button:active,.more-pick:active{transform:scale(.97);background-color:var(--press)}
 /* A key's focus looks as a pointer's hover does, the same faint fill, with the ring round it (NAV-01: hover and focus
    were two looks). */
-.map-switch a:focus-visible,.map-nav button:focus-visible,#theme:focus-visible,.more-pick:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;background-color:var(--accent-soft)}
+.map-switch a:focus-visible,.map-nav button:focus-visible,.more-pick:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;background-color:var(--accent-soft)}
 /* At rest the current place's mark breathes, slowly and only a little, the one thing moving in the navigation: within
    the fifth of its opacity references/standards.md allows breathing (it fell to 55%, past the limit). */
 .map-nav button[aria-current=page]::after{animation:mark-breathe 5.6s ease-in-out infinite}
@@ -1583,8 +1599,8 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
   mask-image:linear-gradient(90deg,transparent,#000 40px calc(100% - 40px),transparent);
 }
 .map-bar :has(>:focus-visible){-webkit-mask-image:none!important;mask-image:none!important}
-/* Two rows: the maps, then the views across the dock's whole width. */
-.map-bar.two{width:100%;grid-template-columns:minmax(0,1fr);grid-template-areas:"maps" "views";gap:2px 4px}
+/* Two rows: the maps and switch, then the views across the dock's whole width. */
+.map-bar.two{width:100%;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"maps theme" "views views";gap:2px 4px}
 .map-bar.two .map-switch a{flex:1 0 auto}
 .map-bar.two .map-nav button{flex:1 0 auto;min-width:0;padding-inline:4px}
 /* More (a phone held upright only, dock.js): the page's head brought into the thumb's reach as a sheet. */
@@ -1597,33 +1613,69 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
 /* A view met for the first time shows where it lives: its mark eases in. */
 .map-nav button.arrive::after{animation:pin-drop .5s var(--ease)}
 @keyframes pin-drop{from{transform:scale(0);opacity:0}}
-/* The appearance switch: "Dark", on or off: a short track, its knob the stop it stands on, sliding between the two;
-   filled, never outlined. */
+/* The appearance switch: compact sun/moon toggle beside the project in the sidebar (and dock/sheet upright). */
+:is(#theme,.theme-switch){
+  position:relative;
+  flex:none;
+  display:inline-grid;
+  place-items:center;
+  width:44px;
+  height:var(--glass-height);
+  min-width:0;
+  min-height:0;
+  margin:0;
+  padding:0;
+  border:0;
+  border-radius:8px;
+  background:transparent;
+  color:var(--ink);
+  cursor:pointer;
+  transition:background-color .16s var(--ease),transform .1s var(--ease);
+}
+:is(#theme,.theme-switch):active{transform:scale(.97)}
+:is(#theme,.theme-switch):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 :is(#theme,.theme-switch) .track{
   position:relative;
-  width:32px;
-  height:18px;
+  width:40px;
+  height:24px;
   margin:0;
   border-radius:999px;
-  background:var(--rest);
+  background:var(--glass-shine),var(--rail-control);
+  box-shadow:var(--glass-shadow);
   transition:background-color .2s var(--ease);
 }
-:is(#theme,.theme-switch) .track::after{
-  content:'';
+@media(hover:hover){:is(#theme,.theme-switch):hover .track{background:var(--rail-hover)}}
+:is(#theme,.theme-switch) .thumb{
   position:absolute;
-  left:3px;
-  top:3px;
-  width:12px;
-  height:12px;
+  top:4px;
+  left:4px;
+  display:grid;
+  place-items:center;
+  width:16px;
+  height:16px;
   border-radius:50%;
-  background:var(--bg);
-  transition:transform .2s var(--ease),background-color .2s var(--ease);
+  background:var(--ink);
+  box-shadow:0 1px 3px var(--shade),inset 0 1px 1px var(--edge);
+  color:var(--bg);
+  transition:transform .2s var(--ease),background-color .2s var(--ease),color .2s var(--ease);
 }
-/* On, the whole route is travelled: the track filled in the text's colour, its stop at the far end in the page's
-   ground; off, a grey track (3:1 against the head, LOOK-01: 1.2:1 in light) with its stop at the start. Which it is
-   reads at once, in grey as in colour. */
-:is(#theme,.theme-switch)[aria-checked=true] .track{background:var(--ink)}
-:is(#theme,.theme-switch)[aria-checked=true] .track::after{transform:translateX(14px);background:var(--bg)}
+:is(#theme,.theme-switch)[aria-checked=true] .thumb{transform:translateX(16px)}
+:is(#theme,.theme-switch) .ico{
+  position:absolute;
+  width:11px;
+  height:11px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:2;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+  transition:opacity .16s var(--ease);
+}
+:is(#theme,.theme-switch) .ico-sun{opacity:1}
+:is(#theme,.theme-switch) .ico-moon{opacity:0}
+:is(#theme,.theme-switch)[aria-checked=true] .ico-sun{opacity:0}
+:is(#theme,.theme-switch)[aria-checked=true] .ico-moon{opacity:1}
+@media(pointer:coarse){:is(#theme,.theme-switch){min-height:44px;height:44px}}
 /* The rail: every screen wider than it is tall. */
 @media(orientation:landscape){
   :root{--nav-w:200px}
@@ -1642,9 +1694,9 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
     scrollbar-width:none;
     border-radius:0;
     background:var(--rail);
-    box-shadow:none;
     transition:none;
   }
+  .map-bar[data-glass=clear]{box-shadow:inset -1px 0 var(--glass-edge);border-radius:0}
   .map-bar.two{width:var(--nav-w)}
   .map-switch,.map-nav,.map-tabs{flex-direction:column;overflow:visible;gap:1px;flex:none}
   .map-switch a,.map-nav button{
@@ -1653,7 +1705,7 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
     gap:10px;
     width:100%;
     min-width:0;
-    min-height:36px;
+    min-height:var(--glass-height);
     padding:6px 10px;
     font-size:var(--t2);
     font-weight:400;
@@ -1661,8 +1713,8 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
   }
   .map-nav button{padding-bottom:6px}
   .map-nav button::before{left:var(--stop-x,18px);right:auto;top:-1px;bottom:-1px;width:1px;height:auto}
-  .map-nav button:first-child::before{left:var(--stop-x,18px);top:50%}
-  .map-nav button:last-child::before{right:auto;bottom:50%}
+  .map-nav button:first-of-type::before{left:var(--stop-x,18px);top:50%}
+  .map-nav button:last-of-type::before{right:auto;bottom:50%}
   .map-nav button>span::before{left:calc(var(--stop-x,18px) - 2px);top:calc(50% - 2.5px);bottom:auto}
   .map-nav button[aria-current=page]::after{
     left:calc(var(--stop-x,18px) - 4px);
@@ -1676,19 +1728,21 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
   .map-switch a:focus-visible,.map-nav button:focus-visible{background:var(--rail-hover)}
   .map-bar.tucked{transform:none}
   .map-bar>.map-tabs,.map-bar .map-switch{overscroll-behavior:auto}
-  /* The rail's levels: the project, its maps, and under the current one its views, indented to its name. */
+  /* The rail's levels: the project and appearance switch, its maps, and under the current one its views, indented to its name. */
   .map-bar{gap:1px}
-  .map-bar>.nav-project{display:flex;order:0;padding:4px 10px 14px}
+  .map-bar>.nav-brand{display:flex;align-items:center;justify-content:space-between;gap:6px;order:0;padding:0 2px 10px 10px}
+  .map-bar>.nav-brand>.nav-project{display:flex;flex:1 1 auto;padding:0}
+  .map-bar>.nav-brand>#theme{grid-area:auto;margin-left:auto}
   .map-switch{display:contents}
-  .map-switch a{order:var(--o,1);min-height:36px;padding:6px 10px;font-size:var(--t2)}
+  .map-switch a{order:var(--o,1);min-height:var(--glass-height);padding:6px 10px;font-size:var(--t2)}
   .map-switch a .ico{width:18px;height:18px}
   .map-switch a[aria-current=page]{font-weight:600}
   .map-bar>.map-tabs{order:2;margin:1px 0 8px}
   /* A view: its icon (16 px, a step under a map's 18) where the current map's name begins, its name after it; the
-     lines are 36 px, a mouse's comfortable target (OPEN-01, NAV-02: 30 px). */
+     lines are 40 px, a mouse's comfortable target (OPEN-01, NAV-02: 30 px). */
   .map-nav button{padding-left:34px}
   .map-bar:not(:has(>.map-switch[hidden])) .map-nav{--stop-x:19px}
-  .map-bar:not(:has(>.map-switch[hidden])) .map-nav button{min-height:36px;padding:6px 10px 6px 38px;font-size:var(--t2)}
+  .map-bar:not(:has(>.map-switch[hidden])) .map-nav button{min-height:var(--glass-height);padding:6px 10px 6px 38px;font-size:var(--t2)}
   /* Each view carries the icon its dock tab has (NAV-02: the rail's views were words with route dots only), where
      the current map's name begins, the route's stops to its left. */
   .map-nav button{gap:8px}
@@ -1711,12 +1765,19 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
    1280x720 screen; a shorter window fades the rail's top or foot where more lie (dock.js). */
 @media(orientation:landscape) and (min-height:501px) and (pointer:fine){
   .map-bar:has(#map-switch>a:nth-child(12 of a:not(.map-home))){padding:10px 10px}
-  .map-bar:has(#map-switch>a:nth-child(12 of a:not(.map-home)))>.nav-project{padding:2px 10px 8px}
+  .map-bar:has(#map-switch>a:nth-child(12 of a:not(.map-home)))>.nav-brand{padding:0 2px 6px 10px}
   .map-bar:has(#map-switch>a:nth-child(12 of a:not(.map-home))) .map-switch a{min-height:30px;padding:3px 10px}
   .map-bar:has(#map-switch>a:nth-child(12 of a:not(.map-home)))>.map-tabs{margin:1px 0 4px}
   .map-bar:has(#map-switch>a:nth-child(12 of a:not(.map-home))):not(:has(>.map-switch[hidden])) .map-nav button{
     min-height:30px;
     padding:3px 10px 3px 38px;
+  }
+  .map-bar:has(#map-switch>a:nth-child(15 of a:not(.map-home))){padding:8px 10px}
+  .map-bar:has(#map-switch>a:nth-child(15 of a:not(.map-home)))>.nav-brand{padding:0 2px 4px 10px}
+  .map-bar:has(#map-switch>a:nth-child(15 of a:not(.map-home))) .map-switch a{min-height:28px;padding:2px 10px}
+  .map-bar:has(#map-switch>a:nth-child(15 of a:not(.map-home))):not(:has(>.map-switch[hidden])) .map-nav button{
+    min-height:28px;
+    padding:2px 10px 2px 38px;
   }
 }
 /* A touch screen on its side (a tablet): every line of the rail is a finger's 44 px. */
@@ -1732,11 +1793,17 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
 @media(orientation:landscape) and (max-height:500px){
   :root{--nav-w:148px;--map-cols:2}
   :root:has(#map-switch>a:nth-child(5 of a:not(.map-home))){--nav-w:200px;--map-cols:3}
-  /* The project's line is one short row here (18 px), paid for by the rail's padding and the maps' 44 px tiles, so
-     eight maps and five views still fit a 390 px screen whole. */
-  .map-bar{gap:1px;padding:4px 6px}
-  .map-bar>.nav-project{gap:6px;height:18px;padding:0 4px;font-size:var(--t1);line-height:18px}
-  .map-bar>.nav-project .project-icon{width:16px;height:16px;border-radius:4px}
+  /* The project's line keeps a 44 px touch target for the toggle beside it, paid for by tight rail padding and
+     the maps' 44 px tiles, so every map and view still fits a sideways phone screen whole. */
+  .map-bar{gap:1px;padding:0 6px 4px}
+  .map-bar>.nav-brand{gap:4px;padding:0 0 0 4px}
+  .map-bar>.nav-brand>.nav-project{gap:6px;height:22px;padding:0;font-size:var(--t1);line-height:22px}
+  .map-bar>.nav-brand .project-icon{width:16px;height:16px;border-radius:4px}
+  .map-bar>.nav-brand>#theme{width:44px;height:44px;min-height:44px}
+  .map-bar>.nav-brand>#theme .track{width:36px;height:20px}
+  .map-bar>.nav-brand>#theme .thumb{top:3px;left:3px;width:14px;height:14px}
+  .map-bar>.nav-brand>#theme[aria-checked=true] .thumb{transform:translateX(16px)}
+  .map-bar>.nav-brand>#theme .ico{width:10px;height:10px}
   /* The grid takes the rail's whole width, so a tile is wider than its longest name (it shrank to that name, which
      then met the tile's rim) and the views beneath it stand on the same columns. */
   .map-bar:not(:has(>.map-switch[hidden])) .map-switch{
@@ -1829,17 +1896,17 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
     border-radius:8px;
   }
   .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button::before{left:-1px;right:-1px;top:auto;bottom:10px;width:auto;height:1px}
-  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button:nth-child(3n+1)::before{left:50%}
-  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button:is(:nth-child(3n),:last-child)::before{right:50%}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button:nth-of-type(3n+1)::before{left:50%}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button:is(:nth-of-type(3n),:last-of-type)::before{right:50%}
   .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button>span::before{left:calc(50% - 2.5px);top:auto;bottom:8px}
   .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button[aria-current=page]::after{left:50%;top:auto;bottom:6px;margin:0 0 0 -4.5px}
   .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav button:focus-visible{outline-offset:0}
   /* Four views (the city's) are set two by two, never three and one left alone on a second row; the route runs
      along the foot of each pair. */
-  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-child(4):last-child){grid-template-columns:repeat(2,minmax(0,1fr))}
-  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-child(4):last-child)>button::before{left:-1px;right:-1px}
-  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-child(4):last-child)>button:nth-child(odd)::before{left:50%}
-  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-child(4):last-child)>button:nth-child(even)::before{right:50%}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-of-type(4):last-of-type){grid-template-columns:repeat(2,minmax(0,1fr))}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-of-type(4):last-of-type)>button::before{left:-1px;right:-1px}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-of-type(4):last-of-type)>button:nth-of-type(odd)::before{left:50%}
+  .map-bar:has(#map-switch>a:nth-child(10 of a:not(.map-home))) .map-nav:has(>button:nth-of-type(4):last-of-type)>button:nth-of-type(even)::before{right:50%}
   /* Where the maps' columns are sized to their names, the views three to a row stand on the same columns (NAV-01,
      NAV-04: in thirds of their own grid their icons sat up to 4 px off the maps' above): the rail is one grid of
      three columns, the maps and the views its subgrids, so a column is as wide as the longest name in it, a map's or
@@ -1856,25 +1923,26 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
     gap:1px 0;
     padding-inline:2px;
     & > *,& > .map-tabs > *{grid-area:auto/1/auto/-1}
-    & > .nav-project{padding-inline:8px}
+    & > .nav-brand{padding-inline:8px 2px}
     & .map-switch{grid-template-columns:subgrid;margin-inline:0}
     & > .map-tabs{display:grid;grid-template-columns:subgrid}
-    & .map-nav:not(:has(>button:nth-child(4):last-child)){grid-template-columns:subgrid;gap:2px 0}
-    & .map-nav:not(:has(>button:nth-child(4):last-child)) button{padding-inline:6px}
-    & .map-nav:has(>button:nth-child(4):last-child){margin-inline:4px}
+    & .map-nav:not(:has(>button:nth-of-type(4):last-of-type)){grid-template-columns:subgrid;gap:2px 0}
+    & .map-nav:not(:has(>button:nth-of-type(4):last-of-type)) button{padding-inline:6px}
+    & .map-nav:has(>button:nth-of-type(4):last-of-type){margin-inline:4px}
   }
-  /* Thirteen maps or more take five rows of map tiles; slightly tighter view tiles (48 px, still a finger's 44 px)
-     leave comfortable room on a 375 px sideways phone. */
+  /* Thirteen maps or more take five rows of map tiles; 44 px view tiles and tight gaps leave room for the 44 px
+     toggle and every tile on a 375 px sideways phone. */
+  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))){gap:0}
   .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-switch{margin:0}
-  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav{margin-top:4px}
+  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav{margin-top:0;gap:0}
   .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav button{
     gap:1px;
-    min-height:48px;
-    padding-block:2px 14px;
+    min-height:44px;
+    padding-block:1px 12px;
   }
-  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav button::before{bottom:7px}
-  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav button>span::before{bottom:5px}
-  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav button[aria-current=page]::after{bottom:3px}
+  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav button::before{bottom:6px}
+  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav button>span::before{bottom:4px}
+  .map-bar:has(#map-switch>a:nth-child(13 of a:not(.map-home))) .map-nav button[aria-current=page]::after{bottom:2px}
 }
 /* A touch screen on its side that is not a phone (a tablet, 768 px tall): ten maps or more, a finger's line each, ran
    past its foot with the views. They are then the same grid of tiles a phone on its side shows, three to a row across
@@ -1922,6 +1990,20 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
 @media(orientation:portrait) and (max-width:599px){
   .map-bar,.map-bar.two{width:100%;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"maps more" "views views";gap:4px 4px}
   .map-bar:has(>.map-switch[hidden]){grid-template-columns:auto minmax(0,1fr);grid-template-areas:"more views"}
+  /* The filter sheet inside this dock is viewport-fixed. Put the blur on a separate layer so its
+     containing block stays the viewport, including while its contents scroll. */
+  .map-bar[data-glass=clear]{-webkit-backdrop-filter:none;backdrop-filter:none}
+  .map-bar::before{
+    content:'';
+    position:absolute;
+    inset:0;
+    border-radius:inherit;
+    pointer-events:none;
+    z-index:-2;
+    -webkit-backdrop-filter:saturate(145%) blur(22px);
+    backdrop-filter:saturate(145%) blur(22px);
+  }
+  .map-bar>.nav-brand{display:none}
   .map-bar .map-switch{flex-wrap:nowrap;overflow:hidden;gap:0 2px;padding-left:4px}
   .map-bar .map-switch.more-l,.map-bar .map-switch.more-r{-webkit-mask-image:none;mask-image:none}
   .map-bar .map-switch a,.map-bar.two .map-switch a{flex:0 0 auto;flex-direction:row;gap:6px;min-width:44px;min-height:44px;padding:0 8px}
@@ -1976,20 +2058,21 @@ figure.flow-curve g[data-row]{cursor:pointer;outline:none}
   .page-sheet>.more-item .ico{width:18px;height:18px;color:var(--muted)}
   .page-sheet>.more-item:active{background:var(--press)}
   .page-sheet>.more-item:focus-visible{outline:2px solid var(--accent);outline-offset:-2px;background:var(--accent-soft)}
-  .page-sheet>.theme-switch .track{margin:0 -6px 0 -2px}
-  .page-sheet>.nav-project{display:flex;padding:8px 12px 10px}
+  .page-sheet>.sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 4px 6px 12px}
+  .page-sheet>.sheet-head>.nav-project{display:flex;flex:1 1 auto;padding:0}
+  .page-sheet>.sheet-head>.theme-switch{margin-left:auto;min-width:44px;min-height:44px;height:44px}
 }
 
+@media(forced-colors:active),(prefers-reduced-transparency:reduce){
+  .map-bar::before{content:none}
+}
+@media(pointer:coarse){
+  .map-shell [data-glass=control]:not([data-glass-size]),.map-shell [data-glass=primary]{min-height:var(--glass-large)}
+}
 /* The appearance switch's change (theme.js): the whole page crossfades from one appearance to the other in a quarter
    of a second, as the views crossfade (LOOK-01: a circle spread from the switch, where the brief names a crossfade). */
 :root.theme-vt .map-bar,:root.theme-vt .wrap{view-transition-name:none}
 :root.theme-vt::view-transition-old(root),:root.theme-vt::view-transition-new(root){animation-duration:.24s;animation-timing-function:var(--ease)}
-/* The appearance switch has one place at every size, the page's head (LOOK-01: the rail's foot, the dock's end or
-   the head by screen size): a small line, its track and its word, at the head's far end before Print. */
-.head-top>#theme{flex-direction:row;gap:8px;min-width:0;min-height:44px;margin-left:auto;padding:6px 10px;color:var(--muted)}
-@media(hover:hover){.head-top>#theme:hover{background:var(--accent-soft);color:var(--ink)}}
-.head-top>#theme:focus-visible{background:var(--accent-soft)}
-.head-top>#theme~.print-btn{margin-left:0}
 @media(prefers-reduced-motion:reduce){
   :root.theme-vt::view-transition-old(root),:root.theme-vt::view-transition-new(root){animation:none}
   .map-bar,.page-sheet{transition:none}
@@ -2323,15 +2406,15 @@ html{scroll-padding-bottom:calc(var(--dock-h,80px) + 8px)}
   align-items:center;
   gap:6px;
   width:max-content;
-  min-height:36px;
-  padding:0 10px 0 6px;
-  border-radius:6px;
+  min-height:var(--glass-height);
+  padding:0 10px;
+  border-radius:999px;
   font-size:var(--t2);
   font-weight:500;
   color:var(--muted);
 }
 @media(hover:hover){.filter-box>summary:hover{background:var(--accent-soft);color:var(--ink)}}
-@media(pointer:coarse){.filter-box>summary{min-height:44px}}
+@media(pointer:coarse),(max-width:599px){#more-filters>summary{min-height:var(--glass-large)}}
 .filter-box>summary:active{transform:scale(.97)}
 .filter-box[open]>summary{color:var(--ink)}
 /* The filters unfold from a crease, like a folded sheet opened. */
@@ -2392,7 +2475,7 @@ html{scroll-padding-bottom:calc(var(--dock-h,80px) + 8px)}
     overscroll-behavior:contain;
     background:var(--surface);
     border:0;
-    border-radius:12px;
+    border-radius:22px;
     padding:0 16px 16px;
     box-shadow:0 14px 32px -8px var(--shade);
     grid-template-columns:minmax(0,1fr);
@@ -2428,10 +2511,11 @@ html{scroll-padding-bottom:calc(var(--dock-h,80px) + 8px)}
   /* Each button one line with an em of room at either side; where the three do not fit one line (a wide font, a
      large text size), the foot wraps between them, never inside one (FIND-04, FIND-07, FIND-08: "Show 15" and
      "Collapse all" wrapped to two cramped lines). */
-  .sheet-foot{flex-wrap:wrap;gap:4px;align-items:center}
-  .sheet-foot>button{min-height:44px;padding:0 1em;white-space:nowrap;font-size:var(--t1)}
-  .sheet-foot>button:last-child{margin-left:auto}
-  .sheet-foot>.idle{display:none}
+  .sheet-foot{flex-wrap:wrap;gap:var(--glass-gap);align-items:center}
+  .sheet-foot>button{min-height:var(--glass-large);padding:0 1em;white-space:nowrap;font-size:var(--t1)}
+  .sheet-foot>button:last-child{margin-left:auto;font-variant-numeric:tabular-nums;min-width:10em}
+  .sheet-foot>.idle{visibility:hidden;opacity:0}
+  .sheet-foot>button{transition:opacity .16s var(--ease),visibility .16s}
   .sheet-head button[data-act=reset]{background:transparent;color:var(--ink)}
   .sheet-head button[data-act=reset]:disabled{opacity:.45}
 }
@@ -2719,8 +2803,8 @@ main :where(h2,h3,section,details,figure,.notice){scroll-margin-top:8px}
   display:inline-flex;
   align-items:center;
   gap:7px;
-  min-height:44px;
-  padding:6px 12px;
+  min-height:var(--glass-height);
+  padding:6px 14px;
   font-size:var(--t1);
   color:var(--muted);
   --i:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v6H7z'/%3E%3C/svg%3E");
@@ -2740,7 +2824,6 @@ main :where(h2,h3,section,details,figure,.notice){scroll-margin-top:8px}
 @media(max-width:599px){
   .head-top{gap:0 8px}
   .head-top>.print-btn{min-width:44px;padding:6px 4px;gap:5px}
-  .head-top>#theme{padding-inline:4px}
 }
 @media print{.head-top>.print-btn{display:none}}
 /* Paper: a section's divider is a plain rule, so no lone route stop sits at the top of a page. */
@@ -2783,8 +2866,10 @@ main :where(h2,h3,section,details,figure,.notice){scroll-margin-top:8px}
 /* A search's matched words light up as the list changes under them. */
 .why mark{animation:mark-in .4s var(--ease)}
 @keyframes mark-in{from{background-color:transparent}}
-/* A filter's count badge pops in as a filter is set; it keeps its place once there. */
-.filter-box>summary .badge{animation:pop .22s cubic-bezier(.3,1.5,.5,1)}
+/* Reserve the filter count, even when empty, so a change never shortens the search field. */
+.filter-box>summary .badge{width:max(24px,2.4em);padding:0;animation:none;transition:opacity .16s var(--ease)}
+.filter-box>summary .badge:empty{opacity:0}
+@media(prefers-reduced-motion:reduce){.filter-box>summary .badge{transition:none}}
 /* A phone: the fold button rides on the count's line, at its end before the Average heading. */
 @media(max-width:599px){
   .bar>.list-head>span:nth-child(2){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 8px}
@@ -2813,14 +2898,13 @@ main :where(h2,h3,section,details,figure,.notice){scroll-margin-top:8px}
 /* The list's order is said and chosen in one place, its count line: "52 of 52 moments · Map order", the count (which
    keeps the width of its longest wording) then the order, a picker, last, so a longer order moves nothing after it
    (FIND-05) (list.js puts it there; on a phone it sits in the filter sheet). It is the list's one order control. */
-.list-head>span:nth-child(2):has(>label[for=sort]){display:flex;align-items:center;gap:2px;min-width:0}
+.list-head>span:nth-child(2):has(>label[for=sort]){display:flex;align-items:center;gap:var(--glass-gap);min-width:0}
 .list-head label[for=sort]{display:flex;align-items:center;min-width:0;font-size:var(--t1)}
 .list-head label[for=sort]>span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 /* The order is a control of its own beside the count, drawn as the group picker is (its mark, its words, its
    chevron, a well under it) rather than words after a dot that read as part of the count (FIND-05). */
 .list-head label[for=sort]{margin-left:8px}
-.list-head label[for=sort]>.pick{min-height:32px;padding-inline:8px;background:var(--rail-control);color:var(--ink)}
-@media(pointer:coarse){.list-head label[for=sort]>.pick{min-height:44px}}
+.list-head label[for=sort]>.pick{padding-inline:10px;color:var(--ink)}
 /* The list's actions end the count line (list.js), at its far end before the Average column; the bar's own row for
    them is empty there. A sorted list with nothing open has nothing to fold: its fold button keeps its place out of
    sight, never a greyed button with no reason given (FIND-07). */
@@ -2831,13 +2915,12 @@ main :where(h2,h3,section,details,figure,.notice){scroll-margin-top:8px}
 .bar>.list-head>span:nth-child(2):has(>label[for=sort]){flex-wrap:wrap;row-gap:4px}
 .bar>.list-head>span:nth-child(2)>.cleared{order:4;flex-basis:100%;margin-left:0}
 #stories .bar>.list-head.stacked>span:nth-child(2)>label[for=sort]{order:3;flex:0 0 100%;margin-left:0}
-.bar>.list-head :is(.fold-all,[data-act=reset]){min-height:32px;padding:4px 8px;border-radius:6px;font-size:var(--t1);white-space:nowrap}
-@media(pointer:coarse){.bar>.list-head :is(.fold-all,[data-act=reset]){min-height:44px}}
+.bar>.list-head :is(.fold-all,[data-act=reset]){min-height:var(--glass-large);padding:4px 10px;font-size:var(--t1);white-space:nowrap}
 .list-head [data-act=reset]{transition:opacity .16s var(--ease),visibility .16s}
 .list-head [data-act=reset].idle{visibility:hidden;opacity:0}
 /* The list's actions are quiet words on the page's own ground, a faint fill under a pointer: never on a fill at rest,
    which took the muted words under 4.5:1 in the light appearance (FIND-07: Collapse all at 4.39:1). */
-#stories .list-head :is(.fold-all,[data-act=reset]){background:transparent;color:var(--muted)}
+#stories .list-head :is(.fold-all,[data-act=reset]){color:var(--ink)}
 @media(hover:hover){#stories .list-head :is(.fold-all,[data-act=reset]):hover:not(:disabled){background:var(--accent-soft);color:var(--ink)}}
 .bar>.bar-actions:empty{display:none}
 /* A phone on its side: the opened filters are one row of labelled pickers (each label beside its picker), and a
@@ -2933,11 +3016,11 @@ main :is(p,li,dd,blockquote,.lede,td,td>.v):not(.also-here,.lifts)>a.idlink:not(
    line up in even columns under it. */
 .filter-content>label[for=f-prio]{grid-column:1/-1}
 .filter-content>label[for=f-prio]::after{content:none}
-.prio-chips{display:flex;flex-wrap:wrap;gap:6px}
+.prio-chips{display:flex;flex-wrap:wrap;width:fit-content;gap:2px}
 .chip-pick{
-  min-height:32px;
+  min-height:var(--glass-height);
   padding:4px 12px;
-  border-radius:6px;
+  border-radius:999px;
   font-size:var(--t2);
   font-weight:500;
   text-transform:none;
@@ -2988,7 +3071,7 @@ main :is(p,li,dd,blockquote,.lede,td,td>.v):not(.also-here,.lifts)>a.idlink:not(
   box-shadow:none;
   grid-template-columns:minmax(0,1fr) auto;
   grid-template-areas:"q more";
-  gap:6px;
+  gap:var(--glass-gap);
 }
 .map-bar:not(.explore)>.bar{display:none}
 .map-bar>.bar:has(>.origin-line:not([hidden])){grid-template-areas:"origin origin" "q more"}
@@ -3102,7 +3185,7 @@ main :is(p,li,dd,blockquote,.lede,td,td>.v):not(.also-here,.lifts)>a.idlink:not(
 .list-head.none label[for=sort]{visibility:hidden}
 /* The filters' pickers are drawn as the order and the group pickers are, each on its own well, the chosen value in the
    text's colour (FIND-04, FIND-07: a row of bare grey words). */
-#filter-content .pick{padding-inline:10px;background:var(--rail-control);color:var(--ink)}
+#filter-content .pick{padding-inline:10px;color:var(--ink)}
 /* A phone on its side sets the message beside its compass, its way out under its words, so both stand in the first
    screen under the tools rather than at its foot with the button below it (FIND-06). */
 @media(max-height:500px){
@@ -4802,8 +4885,8 @@ figure.flow-curve g[data-row]:focus-visible>circle:first-of-type{r:10px;fill:non
    The others are muted; a pointer over one lifts its words to the text's colour. */
 .sheet-tab{transition:color .16s var(--ease),transform .1s var(--ease);padding-bottom:18px}
 .sheet-tab::before{content:'';position:absolute;left:-1px;right:-1px;bottom:8px;height:1px;background:var(--edge)}
-.sheet-tab:first-child::before{left:50%}
-.sheet-tab:last-child::before{right:50%}
+.sheet-tab:first-of-type::before{left:50%}
+.sheet-tab:last-of-type::before{right:50%}
 .sheet-tab>.st-name::before{
   content:'';
   position:absolute;
@@ -5418,6 +5501,8 @@ svg.relief.frame{inset:0;width:100%;height:100%;z-index:0}
    under it at the left as a sheet is (its id on a plate, then its name); the close sits at the sheet's corner. The
    scrim is the page's colour, near black in dark and near white in light, so the sheet never stands on it as a card
    of another colour (ROW-07: a white rounded panel round the image in light). */
+/* Keep the viewer open to the page. A backdrop filter on the dialog would anchor the fixed close
+   button to the image instead of the viewport, so only the close button carries the material. */
 .shot-view{width:fit-content;padding:56px 16px 12px;border-radius:0;background:transparent}
 .shot-view[open]::backdrop{background:light-dark(rgb(250 250 250/.97),rgb(0 0 0/.95))}
 .shot-view .map-sheet{padding:18px}
@@ -6227,16 +6312,59 @@ button.score{
   .reason-shot{width:120px}
 }
 /* views:end */
+/* Native controls and a static material remain usable before the lens starts and without a GPU. */
+[data-glass=ambient]{background-image:var(--glass-ambient);background-repeat:no-repeat}
+:where([data-glass=group]){display:inline-flex;align-items:center;gap:var(--glass-gap);flex-wrap:wrap}
+[data-glass]:is([data-glass=control],[data-glass=field],[data-glass=primary]){min-height:var(--glass-height)}
+[data-glass][data-glass-size=lg]{min-height:var(--glass-large)}
+:is([data-glass=control],[data-glass=primary],[data-glass=compact],[data-glass=badge]){border-radius:999px}
+[data-glass=field]{border-radius:14px}
+:is([data-glass=control],[data-glass=compact],[data-glass=field],[data-glass=tabs]){
+  background-color:var(--glass-tint);background-image:var(--glass-shine);box-shadow:var(--glass-shadow)}
+:is([data-glass=badge],[data-glass=switch],[data-glass=primary],[data-glass=sheen]){
+  box-shadow:var(--glass-shadow)}
+:is([data-glass=primary],[data-glass=sheen],[data-glass=badge]){
+  background-image:linear-gradient(165deg,color-mix(in srgb,var(--glass-rim) 20%,transparent),transparent 58%)}
+:is([data-glass=check],[data-glass=range]){accent-color:var(--accent)}
+:is([data-glass=clear],[data-glass=popup]){
+  background-color:var(--glass-float);background-image:var(--glass-shine);
+  box-shadow:var(--glass-shadow),0 12px 32px var(--shade);
+  -webkit-backdrop-filter:saturate(145%) blur(22px);backdrop-filter:saturate(145%) blur(22px)}
+[data-glass=popup]{background-color:color-mix(in srgb,var(--surface) 88%,var(--glass-float))}
+:where([data-glass=tabs],[data-glass=clear],[data-glass=switch],[data-glass=control],[data-glass=primary],[data-glass=compact]){
+  position:relative;isolation:isolate}
+:where([data-glass=tabs]){border-radius:22px}
+:where([data-glass=control],[data-glass=field],[data-glass=primary],[data-glass=compact],[data-glass=sheen],[data-glass=switch],[data-glass=check],[data-glass=range]){
+  transition:background-color .18s var(--ease),box-shadow .18s var(--ease),scale .18s var(--ease),opacity .18s var(--ease)}
+:is([data-glass=control],[data-glass=compact],[data-glass=field]):enabled:hover{
+  background-color:color-mix(in srgb,var(--glass-tint) 93%,var(--ink))}
+:is([data-glass=control],[data-glass=primary],[data-glass=compact]):enabled:active{scale:.97}
+[data-glass]:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+[data-glass] > canvas[data-glass-lens]{
+  position:absolute;display:block;inset:0;width:0;height:0;pointer-events:none;z-index:-1;
+  color:var(--glass-frost);border-color:var(--glass-edge);max-width:none;max-height:none;opacity:0;transition:opacity .16s var(--ease)}
+[data-glass] > canvas[data-glass-lens=ready]{opacity:.64}
+[data-glass=tabs] > canvas[data-glass-lens=ready]{opacity:.91}
+[data-glass=clear] > canvas[data-glass-lens=ready]{opacity:.32}
+@media (prefers-reduced-motion:reduce){
+  [data-glass],[data-glass] > canvas[data-glass-lens]{transition:none!important;animation:none!important}
+  :is([data-glass=control],[data-glass=primary],[data-glass=compact]):enabled:active{scale:1}
+}
+@media print,(forced-colors:active),(prefers-reduced-transparency:reduce){
+  [data-glass] > canvas[data-glass-lens]{display:none}
+  [data-glass]{background-image:none;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+  :is([data-glass=popup],[data-glass=clear],[data-glass=control],[data-glass=field],[data-glass=tabs],[data-glass=compact]){background-color:var(--surface)}
+}
 </style>
 
-<div class="map-shell"><div class="map-bar" id="map-bar"><nav class="map-switch" id="map-switch" aria-label="Maps"></nav><div class="map-tabs" id="map-tabs"><nav class="map-nav" aria-label="Views"><button data-panel="overview" data-icon="home" aria-current="page">Overview</button><button data-panel="explore" data-icon="list">Explore</button><button data-panel="priorities" data-icon="flag">Priorities</button><button data-panel="breakdowns" data-icon="chart">Scores</button><button data-panel="evidence" data-icon="grid">Evidence</button><button data-panel="guide" data-icon="book">Guide</button></nav></div><button id="theme" type="button">Dark</button></div><main class="wrap" id="main" tabindex="-1">
+<div class="map-shell" data-glass="ambient"><div class="map-bar" id="map-bar" data-glass="clear"><nav class="map-switch" id="map-switch" aria-label="Maps"></nav><div class="map-tabs" id="map-tabs"><nav class="map-nav" data-glass="tabs" aria-label="Views"><button data-panel="overview" data-icon="home" aria-current="page">Overview</button><button data-panel="explore" data-icon="list">Explore</button><button data-panel="priorities" data-icon="flag">Priorities</button><button data-panel="breakdowns" data-icon="chart">Scores</button><button data-panel="evidence" data-icon="grid">Evidence</button><button data-panel="guide" data-icon="book">Guide</button></nav></div><button id="theme" type="button" aria-label="Dark appearance"></button></div><main class="wrap" id="main" tabindex="-1">
   <header>
     <div class="head-top"></div>
     <h1><span class="map-name"></span><span class="vh"> map, </span> <span class="view-name"></span></h1>
     <p class="map-about"></p>
   </header>
 
-  <div class="map-panel" id="panel-overview"><div id="overview-stats" class="overview-stats"></div><section><div class="section-top"><h2></h2><button data-panel="explore" id="explore-all">Explore all</button></div><div id="overview-groups" class="overview-groups"></div><ul class="bands-key"></ul></section></div>
+  <div class="map-panel" id="panel-overview"><div id="overview-stats" class="overview-stats"></div><section><div class="section-top"><h2></h2><button data-panel="explore" id="explore-all" data-glass="control">Explore all</button></div><div id="overview-groups" class="overview-groups"></div><ul class="bands-key"></ul></section></div>
   <div class="map-panel" id="panel-breakdowns" hidden><section aria-labelledby="h-overall">
     <h2 id="h-overall"></h2>
     <div class="tiles" id="tiles"></div>
@@ -6258,9 +6386,9 @@ button.score{
   </div><div class="map-panel" id="panel-explore" hidden><section aria-labelledby="h-stories" id="stories">
     <h2 id="h-stories"></h2>
     <div class="bar">
-      <label for="q"><span>Search</span><input id="q" type="search" autocomplete="off" placeholder="Find on this map"></label>
+      <label for="q"><span>Search</span><input id="q" data-glass="field" data-glass-size="lg" type="search" autocomplete="off" placeholder="Find on this map"></label>
       <label for="f-area"><span></span><select id="f-area"></select></label>
-      <details class="filter-box" id="more-filters"><summary>More filters</summary><div class="filter-content" id="filter-content">
+      <details class="filter-box" id="more-filters"><summary data-glass="control">More filters<span class="badge" data-glass="badge"></span></summary><div class="filter-content" id="filter-content">
       <label for="f-prio">Priority<select id="f-prio"><option value="">All</option></select></label>
       <label for="f-basis"><select id="f-basis"><option value="">All</option></select></label>
       <label for="f-cond" id="l-cond" hidden>Condition<select id="f-cond"><option value="">All</option></select></label>
@@ -6281,11 +6409,11 @@ button.score{
 <script type="application/json" id="thumbs">{}</script>
 <script type="application/json" id="maps">["security"]</script>
 <script type="application/json" id="group-icons">{}</script>
-<script type="application/json" id="icons">{"power":"M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0","home":"M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6","user":"M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0","users":"M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20a7 7 0 0 1 14 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14a7 7 0 0 1 4 6","settings":"M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4M16 4v4M8 10v4M14 16v4","play":"M7 4l13 8-13 8z","trophy":"M7 4h10v6a5 5 0 0 1-10 0zM7 6H3v2a4 4 0 0 0 4 4M17 6h4v2a4 4 0 0 1-4 4M12 15v4M8 21h8","star":"M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.3-5.5-3-5.5 3 1-6.3L3 9.7l6.2-.9z","gift":"M3 9h18v4H3zM5 13v8h14v-8M12 9v12M12 9S10 3 7 4s0 5 5 5M12 9s2-6 5-5 0 5-5 5","coin":"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 6.5v11M15 9.5c0-1.4-1.3-2.2-3-2.2s-3 .9-3 2.3 1.3 2 3 2.4 3 1 3 2.4-1.3 2.3-3 2.3-3-.8-3-2.2","gem":"M6 3h12l4 6-10 12L2 9zM2 9h20M9 3L7 9l5 12 5-12-2-6","shop":"M3 4h2l2.5 12h11l2-8H6.5M9 20.5h.01M17 20.5h.01","wifi":"M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 20h.01","alert":"M12 3L2 20h20zM12 10v5M12 17.5h.01","chat":"M4 4h16v12H9l-5 4z","bell":"M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4","clock":"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2","target":"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01","flag":"M5 21V4h13l-3 4 3 4H5","dice":"M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01","grid":"M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z","cards":"M4 7h11v14H4zM8 7V3h12v14h-5","ball":"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9h.01M13 8h.01M12 12h.01","music":"M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z","volume":"M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12","haptic":"M8 4h8v16H8zM4 8v8M20 8v8","mic":"M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3","eye":"M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z","book":"M4 5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2zM4 19a2 2 0 0 0 2 2h14v-4","map":"M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0zM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z","switch":"M8 3L4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4","city":"M3 21h18M4 21V10h5v11M9 21V4h6v17M15 21v-8h5v8M12 8v.01M12 12v.01M12 16v.01","route":"M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15V9a3 3 0 0 1 3-3h6M18 9v6a3 3 0 0 1-3 3H9","refresh":"M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5","exit":"M10 4H5v16h5M15 8l4 4-4 4M19 12H9","zap":"M13 2L4 14h7l-1 8 9-12h-7z","sword":"M20 4l-1 5L9 19l-4-4L15 5zM5 15l-2 2M9 19l-2 2M6 18l-3 3","shield":"M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z","heart":"M12 20S3 14.5 3 8.5A4.5 4.5 0 0 1 12 6a4.5 4.5 0 0 1 9 2.5C21 14.5 12 20 12 20z","pencil":"M4 20l1-5L16 4l4 4L9 19zM14 6l4 4","search":"M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5","crown":"M3 8l4 4 5-7 5 7 4-4-2 11H5z","megaphone":"M4 10v4l12 5V5zM16 9a3 3 0 0 1 0 6M7 15l1 5h3l-1-4","lock":"M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4","share":"M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 10.5l6.8-4M8.6 13.5l6.8 4","chart":"M4 20V4M4 20h16M8 16v-5M13 16V7M18 16v-8","list":"M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01","layers":"M12 3l9 5-9 5-9-5zM3 13l9 5 9-5","screen":"M3 5h18v12H3zM8 21h8M12 17v4","keyboard":"M3 7h18v11H3zM7 11h.01M11 11h.01M15 11h.01M8 15h8","palette":"M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2s-.5-2 1-2h2a4 4 0 0 0 4-4c0-5-4-10-9-10zM8 10h.01M12 7h.01M16 10h.01","food":"M6 3v8a3 3 0 0 0 3 0V3M7.5 3v18M17 3c-2 1-3 4-3 8h3v10","bot":"M5 9h14v10H5zM12 5v4M9 14h.01M15 14h.01M2 13v3M22 13v3","tap":"M9 11V5a2 2 0 0 1 4 0v6l5 1.5a2 2 0 0 1 1.4 2.3L18 21H9l-4-6a1.6 1.6 0 0 1 2.5-2z","sparkles":"M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8zM18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z","loader":"M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8","chevron":"M9 6l6 6-6 6","calendar":"M4 6h16v15H4zM4 10h16M8 3v5M16 3v5","rocket":"M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09zM12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2zM9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5"}</script>
+<script type="application/json" id="icons">{"power":"M12 3v9M6.3 6.3a8 8 0 1 0 11.4 0","home":"M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6","user":"M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0","users":"M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20a7 7 0 0 1 14 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14a7 7 0 0 1 4 6","settings":"M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4M16 4v4M8 10v4M14 16v4","play":"M7 4l13 8-13 8z","trophy":"M7 4h10v6a5 5 0 0 1-10 0zM7 6H3v2a4 4 0 0 0 4 4M17 6h4v2a4 4 0 0 1-4 4M12 15v4M8 21h8","star":"M12 3l2.8 5.8 6.2.9-4.5 4.4 1 6.3-5.5-3-5.5 3 1-6.3L3 9.7l6.2-.9z","gift":"M3 9h18v4H3zM5 13v8h14v-8M12 9v12M12 9S10 3 7 4s0 5 5 5M12 9s2-6 5-5 0 5-5 5","coin":"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 6.5v11M15 9.5c0-1.4-1.3-2.2-3-2.2s-3 .9-3 2.3 1.3 2 3 2.4 3 1 3 2.4-1.3 2.3-3 2.3-3-.8-3-2.2","gem":"M6 3h12l4 6-10 12L2 9zM2 9h20M9 3L7 9l5 12 5-12-2-6","shop":"M3 4h2l2.5 12h11l2-8H6.5M9 20.5h.01M17 20.5h.01","wifi":"M2 8.5a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0M12 20h.01","alert":"M12 3L2 20h20zM12 10v5M12 17.5h.01","chat":"M4 4h16v12H9l-5 4z","bell":"M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4","clock":"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2","target":"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 12h.01","flag":"M5 21V4h13l-3 4 3 4H5","dice":"M4 4h16v16H4zM8.5 8.5h.01M15.5 8.5h.01M12 12h.01M8.5 15.5h.01M15.5 15.5h.01","grid":"M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z","cards":"M4 7h11v14H4zM8 7V3h12v14h-5","ball":"M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9 9h.01M13 8h.01M12 12h.01","music":"M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z","volume":"M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12","haptic":"M8 4h8v16H8zM4 8v8M20 8v8","mic":"M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3","eye":"M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z","book":"M4 5a2 2 0 0 1 2-2h14v14H6a2 2 0 0 0-2 2zM4 19a2 2 0 0 0 2 2h14v-4","map":"M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0zM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z","switch":"M8 3L4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4","city":"M3 21h18M4 21V10h5v11M9 21V4h6v17M15 21v-8h5v8M12 8v.01M12 12v.01M12 16v.01","route":"M6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 15V9a3 3 0 0 1 3-3h6M18 9v6a3 3 0 0 1-3 3H9","refresh":"M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5","exit":"M10 4H5v16h5M15 8l4 4-4 4M19 12H9","zap":"M13 2L4 14h7l-1 8 9-12h-7z","sword":"M20 4l-1 5L9 19l-4-4L15 5zM5 15l-2 2M9 19l-2 2M6 18l-3 3","shield":"M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z","heart":"M12 20S3 14.5 3 8.5A4.5 4.5 0 0 1 12 6a4.5 4.5 0 0 1 9 2.5C21 14.5 12 20 12 20z","pencil":"M4 20l1-5L16 4l4 4L9 19zM14 6l4 4","search":"M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-5-5","crown":"M3 8l4 4 5-7 5 7 4-4-2 11H5z","megaphone":"M4 10v4l12 5V5zM16 9a3 3 0 0 1 0 6M7 15l1 5h3l-1-4","lock":"M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4","share":"M6 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8.6 10.5l6.8-4M8.6 13.5l6.8 4","chart":"M4 20V4M4 20h16M8 16v-5M13 16V7M18 16v-8","list":"M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01","layers":"M12 3l9 5-9 5-9-5zM3 13l9 5 9-5","screen":"M3 5h18v12H3zM8 21h8M12 17v4","keyboard":"M3 7h18v11H3zM7 11h.01M11 11h.01M15 11h.01M8 15h8","palette":"M12 3a9 9 0 0 0 0 18c1.5 0 2-1 2-2s-.5-2 1-2h2a4 4 0 0 0 4-4c0-5-4-10-9-10zM8 10h.01M12 7h.01M16 10h.01","food":"M6 3v8a3 3 0 0 0 3 0V3M7.5 3v18M17 3c-2 1-3 4-3 8h3v10","bot":"M5 9h14v10H5zM12 5v4M9 14h.01M15 14h.01M2 13v3M22 13v3","tap":"M9 11V5a2 2 0 0 1 4 0v6l5 1.5a2 2 0 0 1 1.4 2.3L18 21H9l-4-6a1.6 1.6 0 0 1 2.5-2z","sparkles":"M11 3l1.8 5.2L18 10l-5.2 1.8L11 17l-1.8-5.2L4 10l5.2-1.8zM18 15l.8 2.2L21 18l-2.2.8L18 21l-.8-2.2L15 18l2.2-.8z","loader":"M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M5.6 18.4l2.8-2.8M15.6 8.4l2.8-2.8","chevron":"M9 6l6 6-6 6","calendar":"M4 6h16v15H4zM4 10h16M8 3v5M16 3v5","rocket":"M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09zM12 15l-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2zM9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5","plug":"M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0V8zM12 17v4"}</script>
 <script type="application/json" id="system">{}</script>
 <script type="application/json" id="kind">"security"</script>
 <script type="application/json" id="project">{"name":"GMS MCP","icon":"","home":"maps-home.html"}</script>
-<script type="application/json" id="map-kinds">[{"kind":"system","label":"System map","icon":"city","about":"Every part, and how the parts connect"},{"kind":"fun","label":"Fun map","icon":"sparkles","about":"Every moment of play, and how each one feels"},{"kind":"ux","label":"UX map","icon":"eye","about":"Every screen and state, and how well each works"},{"kind":"audio","label":"Audio map","icon":"volume","about":"Every sound and haptic cue, and the ones missing"},{"kind":"flow","label":"Flow map","icon":"route","about":"Every journey, step by step, and how it flows"},{"kind":"code","label":"Code map","icon":"layers","about":"Every module: its structure, tests and safety"},{"kind":"ship","label":"Ship map","icon":"rocket","about":"Every stage from a commit to a release"},{"kind":"security","label":"Security map","icon":"shield","about":"Every control, and how well it resists attack"},{"kind":"marketing","label":"Marketing map","icon":"megaphone","about":"Every campaign, ad and trailer, and what lands"},{"kind":"economy","label":"Economy map","icon":"coin","about":"Every earn, spend and purchase, and their balance"},{"kind":"privacy","label":"Privacy map","icon":"lock","about":"Every privacy obligation, and how well it is met"},{"kind":"agent","label":"Agent map","icon":"bot","about":"Every way in for AI agents, and how well it works"},{"kind":"content","label":"Content map","icon":"pencil","about":"Every set of words, and what needs a second look"},{"kind":"asset","label":"Asset map","icon":"palette","about":"Every asset: its fit, weight, source and rights"}]</script>
+<script type="application/json" id="map-kinds">[{"kind":"system","label":"System map","icon":"city","about":"Every part, and how the parts connect"},{"kind":"fun","label":"Fun map","icon":"sparkles","about":"Every moment of play, and how each one feels"},{"kind":"ux","label":"UX map","icon":"eye","about":"Every screen and state, and how well each works"},{"kind":"audio","label":"Audio map","icon":"volume","about":"Every sound and haptic cue, and the ones missing"},{"kind":"flow","label":"Flow map","icon":"route","about":"Every journey, step by step, and how it flows"},{"kind":"code","label":"Code map","icon":"layers","about":"Every module: its structure, tests and safety"},{"kind":"ship","label":"Ship map","icon":"rocket","about":"Every stage from a commit to a release"},{"kind":"security","label":"Security map","icon":"shield","about":"Every control, and how well it resists attack"},{"kind":"marketing","label":"Marketing map","icon":"megaphone","about":"Every campaign, ad and trailer, and what lands"},{"kind":"economy","label":"Economy map","icon":"coin","about":"Every earn, spend and purchase, and their balance"},{"kind":"privacy","label":"Privacy map","icon":"lock","about":"Every privacy obligation, and how well it is met"},{"kind":"agent","label":"Agent map","icon":"bot","about":"Every way in for AI agents, and how well it works"},{"kind":"content","label":"Content map","icon":"pencil","about":"Every set of words, and what needs a second look"},{"kind":"asset","label":"Asset map","icon":"palette","about":"Every asset: its fit, weight, source and rights"},{"kind":"integration","label":"Integration map","icon":"plug","about":"Every connection, plugin and mod seam, and how well they work together"}]</script>
 <script type="application/json" id="score-bands">{"tops":[1.75,2.5,3.5,4.25],"key":[[1,"1–1.7"],[2,"1.8–2.4"],[3,"2.5–3.4"],[4,"3.5–4.2"],[5,"4.3–5"]]}</script>
 <script type="application/json" id="row-ids">{"shape":"[A-Za-z0-9][A-Za-z0-9._-]*"}</script>
 
@@ -7006,24 +7134,44 @@ return { band, bandKey, bandRanges, chip, scoreText };
 if (!module4) return;
 const { band, bandKey, bandRanges, chip, scoreText } = module4;
 const module5 = (() => {
-// The appearance switch every map page, the city and the site's index pages share: "Dark", on or off.
+// The appearance switch every map page, the city and the site's index pages share: a compact sun/moon toggle.
 // startTheme() dresses the page's #theme button and makes it work; themeSwitch() makes another switch for the same
 // choice (the phone dock's sheet), kept in step with it.
 // @gives startTheme, themeSwitch
-// @uses $, el, transition
+// @uses $, el, sv, transition
 
-// The appearance follows the device until the reader picks one: one switch, "Dark", on or off, so its word never
-// names the other state; its knob slides along the track. A press that sets the other appearance from the
-// device's keeps it, across maps and visits; a press back to the device's own appearance hands the choice back to
-// the device, so the page follows it again. Two states, never a third hidden one.
+// The appearance follows the device until the reader picks one: one switch, sun or moon, sliding along the track.
+// A press that sets the other appearance from the device's keeps it, across maps and visits; a press back to the
+// device's own appearance hands the choice back to the device, so the page follows it again. Two states, never a
+// third hidden one.
 const deviceShade = () => (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
 const isDark = () => (document.documentElement.dataset.theme || deviceShade()) === "dark";
 const switches = () => document.querySelectorAll("#theme, .theme-switch");
+const SUN_RAYS =
+  "M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41" +
+  "M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41";
+function themeIcon(cls, draw) {
+  const s = sv("svg", { viewBox: "0 0 24 24", class: `ico ${cls}`, "aria-hidden": "true" });
+  draw(s);
+  return s;
+}
 function dressSwitch(b) {
   if (!b.querySelector(".track")) {
     const track = el("span", "track");
+    track.dataset.glass = "switch";
     track.setAttribute("aria-hidden", "true");
-    b.replaceChildren(track, el("span", "", "Dark"));
+    const thumb = el("span", "thumb");
+    thumb.append(
+      themeIcon("ico-sun", (s) => {
+        sv("circle", { cx: "12", cy: "12", r: "4" }, s);
+        sv("path", { d: SUN_RAYS }, s);
+      }),
+      themeIcon("ico-moon", (s) => {
+        sv("path", { d: "M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" }, s);
+      }),
+    );
+    track.append(thumb);
+    b.replaceChildren(track);
   }
   b.setAttribute("role", "switch");
   b.setAttribute("aria-checked", String(isDark()));
@@ -7099,8 +7247,8 @@ const dockViews = () => [...document.querySelectorAll(".map-nav button")];
 const dockStops = () => [...$("map-switch").children, ...dockViews()];
 const dockMore = () => document.querySelector(".more-pick");
 // The maps and the views are one Tab stop each (the current one). Arrow keys move to the item beside or above or
-// below on screen, wrapping round at the ends; Home and End go to the first and last. The appearance switch lives in
-// the page's head, so the arrows never leave the navigation for it.
+// below on screen, wrapping round at the ends; Home and End go to the first and last. The appearance switch keeps
+// its own Tab stop in the navigation head, so the arrows never leave the maps and views for it.
 const dockItems = () =>
   [...dockStops(), dockMore()]
     .filter((b) => b && $("map-bar").contains(b))
@@ -7345,26 +7493,21 @@ function projectFavicon(project) {
   }
   link.href = href;
 }
-// Two levels under the project: the maps, then this map's views under it. On the rail the views sit indented under
-// the current map, in the list itself, so which map they belong to is where they are; each map after the current one
-// follows its views (--o). In the dock the maps are a row of small names over the views' tabs.
+// Two levels under the project: the maps, then this map's views under it. On the rail the project's mark and the
+// appearance switch sit together in the rail's head (.nav-brand), then the maps, with the views indented under the
+// current map (--o). In the dock the maps are a row of small names over the views' tabs.
 function dockLevels(project) {
-  if (project?.name) $("map-switch").before(projectMark(project));
+  const brand = el("div", "nav-brand");
+  if (project?.name) brand.append(projectMark(project));
+  brand.append($("theme"));
+  $("map-switch").before(brand);
   const maps = [...$("map-switch").children];
   const here = maps.findIndex((a) => a.getAttribute("aria-current") === "page");
   maps.forEach((a, i) => a.style.setProperty("--o", i > here ? "3" : "1"));
 }
-// The appearance switch has one place at every size: the page's head, at its far end before Print (LOOK-01: it sat
-// at the rail's foot, the dock's end or the head by screen size). A page with no head keeps it in the navigation.
-function placeTheme() {
-  const head = document.querySelector(".head-top");
-  if (head) head.insertBefore($("theme"), head.querySelector(":scope > .print-btn"));
-}
-// On a phone held upright the head's top line (the way to every map of the product, the appearance switch, Print)
-// would sit in the top corner, out of the thumb's reach (NAV-07, LOOK-01, LOOK-02), so it is not shown there
-// (dock.css) and the dock's maps row ends with More instead, which raises the same three as a sheet just above the
-// dock: one place for each, never two in sight (NAV-03). The sheet is filled as it opens, from the head as it is
-// then. Elsewhere More does not show: the head is in reach.
+// On a phone held upright the head's top line (Print) and the appearance switch sit out of the thumb's reach, so the
+// dock's maps row ends with More instead, which raises the project and appearance switch, any spare maps and Print as
+// a sheet just above the dock: one place for each, never two in sight (NAV-03). The sheet is filled as it opens.
 const DOT = (x) => `M${x} 12a1.2 1.2 0 1 0 2.4 0a1.2 1.2 0 1 0-2.4 0`;
 const DOTS = [5, 10.8, 16.6].map(DOT).join("");
 const PRINTER = "M7 9V4h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v6H7z";
@@ -7390,8 +7533,10 @@ function spareMaps() {
 function moreItems(sheet) {
   const head = document.querySelector(".head-top");
   const own = $("map-bar").querySelector(".nav-project");
-  const items = own ? [own.cloneNode(true), ...spareMaps()] : spareMaps();
-  items.push(themeSwitch("more-item"));
+  const sheetHead = el("div", "sheet-head");
+  if (own) sheetHead.append(own.cloneNode(true));
+  sheetHead.append(themeSwitch("sheet-theme"));
+  const items = [sheetHead, ...spareMaps()];
   const print = head.querySelector(":scope > .print-btn");
   if (print) {
     const b = el("button", "more-item");
@@ -7408,6 +7553,7 @@ function moreItems(sheet) {
 function dockPageSheet() {
   if (!document.querySelector(".head-top")) return;
   const sheet = el("div", "page-sheet");
+  sheet.dataset.glass = "popup";
   sheet.id = "page-sheet";
   sheet.popover = "auto";
   const more = el("button", "more-pick");
@@ -7440,7 +7586,6 @@ const phoneUpright = matchMedia("(orientation: portrait) and (max-width: 599px)"
 function startDock(project) {
   $("map-switch").hidden = $("map-switch").children.length < 2;
   for (const b of dockViews()) b.dataset.name = b.textContent;
-  placeTheme();
   dockPageSheet();
   dockLevels(project);
   projectFavicon(project);
@@ -8015,6 +8160,7 @@ function viewTop() {
 // The map prints from the page itself: a Print action at the head, beside the way to the site's index.
 {
   const pr = el("button", "print-btn", "Print");
+  pr.dataset.glass = "control";
   pr.type = "button";
   pr.addEventListener("click", () => window.print());
   document.querySelector(".head-top").append(pr);
@@ -8932,7 +9078,9 @@ if (scorers.length > 1) {
 const prioLabel = document.querySelector('label[for="f-prio"]');
 $("filter-content").prepend(prioLabel);
 const sheetHead = el("div", "sheet-head");
-const sheetDone = el("button", "", "Done");
+const sheetDone = el("button");
+sheetDone.append(el("span", "", "Done"));
+sheetDone.dataset.glass = "primary";
 sheetDone.type = "button";
 sheetDone.addEventListener("click", () => {
   closeSheet();
@@ -9110,6 +9258,8 @@ function pickerEvents(p) {
 // head; `name` names the control where its label has no words.
 function pickerFor(sel, { mark, count, note, name } = {}) {
   const b = el("button", "pick");
+  b.dataset.glass = "field";
+  b.dataset.glassSize = "lg";
   b.type = "button";
   b.id = `${sel.id}-pick`;
   b.setAttribute("aria-haspopup", "listbox");
@@ -9120,6 +9270,7 @@ function pickerFor(sel, { mark, count, note, name } = {}) {
   if (mark) b.append(lead);
   b.append(words, pathIcon("M6 9l6 6 6-6", "ico pick-chev"));
   const menu = el("div", "pick-menu");
+  menu.dataset.glass = "popup";
   menu.id = `${sel.id}-menu`;
   menu.popover = "auto";
   menu.setAttribute("role", "listbox");
@@ -9271,6 +9422,7 @@ for (const f of FILTERS.slice(1))
 // value the list, the badge and the address read.
 const prioSel = $("f-prio");
 const prioChips = el("div", "prio-chips");
+prioChips.dataset.glass = "tabs";
 prioChips.setAttribute("role", "group");
 prioChips.setAttribute("aria-label", "Priority");
 for (const o of prioSel.options) {
@@ -9290,7 +9442,8 @@ prioSel.setAttribute("aria-hidden", "true");
 prioSel.after(prioChips);
 // The chips show the select's value however it was set (a press, Reset, an address).
 function syncChips() {
-  for (const b of prioChips.children) b.setAttribute("aria-pressed", String(b.dataset.value === prioSel.value));
+  for (const b of prioChips.querySelectorAll("button"))
+    b.setAttribute("aria-pressed", String(b.dataset.value === prioSel.value));
 }
 syncChips();
 return { FILTERS, classified, fa, hay, levelBars, picked, rank, searchWords, syncChips, wordAt };
@@ -9848,6 +10001,7 @@ function viewShot(src, alt, from, id = "") {
   img.src = src;
   img.alt = alt;
   const x = el("button", "shot-close");
+  x.dataset.glass = "compact";
   x.append(icon("close", "ico"));
   x.querySelector("path").setAttribute("d", "M6 6l12 12M18 6L6 18");
   x.type = "button";
@@ -10589,6 +10743,7 @@ document.addEventListener(
 );
 function playButton(r) {
   const b = el("button", "play");
+  b.dataset.glass = "sheen";
   glyph(b, false);
   b.type = "button";
   b.dataset.title = r[V.title_column];
@@ -10628,6 +10783,7 @@ const clock = (s, long) =>
 // The position bar: a range over a thousand steps, named for its clip.
 function seekBar(name) {
   const seek = el("input", "seek");
+  seek.dataset.glass = "range";
   Object.assign(seek, { type: "range", min: "0", max: "1000", step: "1", value: "0" });
   seek.setAttribute("aria-label", `Position in ${name}`);
   return seek;
@@ -10692,6 +10848,7 @@ function clipPlayer(clip, r) {
 }
 function playerButton(name) {
   const b = el("button", "play big");
+  b.dataset.glass = "sheen";
   glyph(b, false);
   b.type = "button";
   b.dataset.label = `Play ${name}`;
@@ -11133,11 +11290,7 @@ function filterStatus(sort) {
   syncPickers();
   const active = picked().filter((f) => $("filter-content").contains($(f.id))).length;
   const badge = $("more-filters").querySelector("summary .badge");
-  if (badge) badge.remove();
-  if (active)
-    $("more-filters")
-      .querySelector("summary")
-      .append(el("span", "badge", String(active)));
+  badge.textContent = active ? String(active) : "";
   document.querySelector(".list-head span:nth-child(3)").textContent =
     sort && sort !== AVERAGE ? COLUMN[sort] || sort : "Average";
   // The count answers every choice, even one that leaves the same rows (FIX-08: High picked over rows already all
@@ -11164,6 +11317,7 @@ function emptyResults(list, kept) {
   }
   const e = el("div", "empty");
   const out = el("button", "empty-out", clear);
+  out.dataset.glass = "control";
   out.type = "button";
   out.addEventListener("click", () => {
     clearAll();
@@ -11486,7 +11640,7 @@ function listDone(rs, sort, filtered) {
   $("count").replaceChildren(`${rs.length} of ${countOf(DATA.length)}`);
   orderNote.textContent = sort ? $("sort").selectedOptions[0]?.text || "" : "";
   orderNote.hidden = !sort;
-  sheetDone.textContent = rs.length ? `Show ${rs.length}` : "Done";
+  sheetDone.querySelector("span").textContent = rs.length ? `Show ${rs.length}` : "Done";
   markFound();
 }
 // What a search found is marked where it stands in each row's name and story, as a map marks a place searched for
@@ -11616,6 +11770,7 @@ for (const id of ["q", "sort", ...FILTERS.map((f) => f.id)])
 // the sheet so its result shows.
 const action = (label, fn) => {
   const b = el("button", "", label);
+  b.dataset.glass = "control";
   b.type = "button";
   b.dataset.act = label.split(" ")[0].toLowerCase(); // the template draws its icon
   b.addEventListener("click", () => {
@@ -11703,6 +11858,9 @@ function placeTools() {
   const head = document.querySelector(".list-head");
   const sortLabel = document.querySelector('label[for="sort"]');
   const sysLabel = document.querySelector('label[for="f-area"]');
+  // Only the floating sheet needs a material of its own. Inline, filters sit on the page.
+  if (compact.matches) $("filter-content").dataset.glass = "popup";
+  else delete $("filter-content").dataset.glass;
   sheetHead.after(prioLabel);
   if (compact.matches) {
     $("map-bar").prepend(bar);
@@ -11777,8 +11935,8 @@ const module22 = (() => {
 // Overview figures: the headline numbers and the weakest groups first.
 // @gives held
 // @uses $, areas, AVERAGE, AVG, chev, chip, clearFilters, countOf, DATA, DIMS, drawRelief, due, el, fa, FIRST_VISIT,
-// @uses faultMark, GROUP, groupIcon, icon, isOpen, leaving, mean, meter, named, P, PLACED, render, RUBRIC, scoreText,
-// @uses reduced, showPanel, territories, V
+// @uses faultMark, GROUP, groupIcon, icon, isOpen, KIND, leaving, mean, meter, named, P, PLACED, render, RUBRIC,
+// @uses reduced, scoreText, showPanel, territories, V
 // @later focusList, showSheet
 const avg = mean(AVERAGE);
 // A map scored in levels (marketing: campaign, asset, moment) scores each level on different
@@ -11808,7 +11966,7 @@ const stats =
         P && mean(AVG) != null
           ? [
               mean(AVG).toFixed(1) + " / 5",
-              `${V.promise_tile || "Promise"} score`, // its measures are named, each with its score, in the promise
+              KIND === "code" ? "Brief average · equal weight per module" : `${V.promise_tile || "Promise"} score`,
               true,
               mean(AVG),
             ]
@@ -12086,6 +12244,7 @@ function mapKeys(land) {
 // weakest group.
 function startNext(first) {
   const go = el("button", "start-next");
+  go.dataset.glass = "primary";
   go.type = "button";
   go.dataset.area = first;
   const what = el("span", "sn-what");
@@ -12222,6 +12381,7 @@ function listSwitch(fold) {
   const top = $("panel-overview").querySelector(":scope > section > .section-top");
   if (!fig || !top) return;
   const b = el("button", "map-as");
+  b.dataset.glass = "control";
   b.type = "button";
   top.querySelector("h2").after(b);
   fig.prepend(top);
@@ -13317,6 +13477,7 @@ const SHORT_LIST = 3;
 const rescore = DATA.filter(due).length;
 if (rescore) {
   const b = el("button", "rescore");
+  b.dataset.glass = "compact";
   b.type = "button";
   // Worded as what it does: it lists the rows waiting for a re-score. The search term is the mark the engine writes.
   b.append(icon("refresh"), `Show ${rescore} to re-score`);
@@ -13608,6 +13769,7 @@ const fixItem = (r, body, i, kind) => {
     [`${i + 1}. ${r.ID} ${r[V.title_column]}`, r.Priority && `${r.Priority} priority`, lead].filter(Boolean).join(". "),
   );
   const b = el("button", "btn-open", "Open the row");
+  b.dataset.glass = "control";
   b.setAttribute("aria-label", `Open ${r[V.title_column]}`);
   if (body.classList.contains("fault")) b.prepend(icon("map", "ico assessment-pin"));
   b.type = "button";
@@ -14717,6 +14879,7 @@ for (const s of document.querySelectorAll('#panel-overview > section[data-place=
   s.querySelector(":scope > p.lede")?.remove();
   if (!journeys) continue;
   const go = el("button", "to-tables");
+  go.dataset.glass = "control";
   go.type = "button";
   go.append(icon("list"), "The curves as tables");
   go.addEventListener("click", () => {
@@ -15231,6 +15394,7 @@ function runPicker(t) {
   if (fold || document.querySelector(".flagged .fix")) prepareSheetPress();
   if (fold || document.querySelector(".flagged .fix")) {
     const motion = el("button", "sheet-motion");
+    motion.dataset.glass = "compact";
     motion.type = "button";
     motion.setAttribute("aria-label", "Pause sheet motion");
     const pause = el("span", "motion-pause");
@@ -15424,6 +15588,7 @@ function sheets(panes, label, first) {
   if (panes.length < 2) return null;
   const set = { panes, bar: el("div", "sheet-tabs") };
   set.bar.setAttribute("role", "tablist");
+  set.bar.dataset.glass = "tabs";
   set.bar.setAttribute("aria-label", label);
   set.bar.classList.add("edge-fade");
   new ResizeObserver(() => markTab(set, false)).observe(set.bar);
@@ -15837,6 +16002,869 @@ addEventListener(
     }),
   { once: true },
 );
+})();
+(() => {
+/*! Liquid Glass • github.com/bilalgursen/liquid-glass
+MIT License
+
+Copyright (c) 2026 Bilal Abdullah Gürşen
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+(() => {
+  // controls/glass/runtime.ts, with the original GLSL expressions. Every control shares
+  // one offscreen context. Its foreground remains native HTML, outside the texture.
+  const QUAD = new Float32Array([-1, 1, 0, 1, -1, -1, 0, 0, 1, 1, 1, 1, -1, -1, 0, 0, 1, -1, 1, 0, 1, 1, 1, 1]);
+
+  const VERTEX = `#version 300 es
+in vec2 aPos;
+in vec2 aUv;
+out vec2 vUv;
+void main() {
+  vUv = aUv;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}
+`;
+
+  // Hero slider constants (params.ts), as they stand in the shader: centre flatness 1.4 (its
+  // inverse, 0.7142857142857143), normal strength 42, edge distortion 1.6, fresnel power 6, rim
+  // width 1.1. The engine darkens linear colour; on sRGB values the same factor is k^(1 / 2.2),
+  // the 0.45454545454545453 below. q… is the rounded box's distance, written out where it is used:
+  // ( length( max( q, 0 ) ) + min( max( q.x, q.y ), 0 ) ) - radius.
+  //
+  // Do not tidy this source. A GPU's compiler rounds by the shape of an expression: the same maths
+  // in helper functions, or the values as plain uniforms and not a block, came out one level of
+  // colour off in a few pixels of every thousand controls. As it stands it matches three's output
+  // on every pixel. (No backtick may appear in it: it is a template string.)
+  //
+  // Two things were changed in it since, both where GLSL leaves the result undefined and some GPUs
+  // answer with a stray pixel: a squared value goes through abs() first (pow() of a negative base),
+  // and the slope under sdfDir is not normalized where it is ( 0, 0 ). On a GPU that drew them right
+  // the pixels are the same. perf/glsl/check.mjs finds such places.
+  const FRAGMENT = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+
+layout( std140 ) uniform Lens {
+  vec2 uSize;
+  float uUnit;
+  vec2 uCenter;
+  vec2 uStretch;
+  vec2 uHalf;
+  float uRadius;
+  float uBevel;
+  float uRefract;
+  vec2 uShift;
+  float uMag;
+  float uDisp;
+  float uBlurC;
+  float uBlurE;
+  float uBlurShift;
+  vec3 uSurface;
+  float uTopRefl;
+  vec3 uFrostCenter;
+  vec3 uFrostEdge;
+  float uFrost;
+  float uInner;
+  vec2 uLightDir;
+  float uLightMix;
+  float uDevicePx;
+  float uRim;
+  float uCaustic;
+  vec4 uLight;
+  float uLensOn;
+  float uFgHide;
+  float uShSoft;
+  float uShOff;
+  float uShOp;
+};
+uniform sampler2D uBack;
+uniform sampler2D uFront;
+
+in vec2 vUv;
+out vec4 outColor;
+
+vec2 px;
+vec2 p;
+vec2 st;
+vec2 stBack;
+vec4 baseTexel;
+vec4 base;
+vec2 local;
+vec2 q;
+float dist;
+vec2 qH;
+float h;
+vec2 qHx;
+vec2 qHy;
+vec3 normal;
+float depth;
+float edge;
+vec2 qDx;
+vec2 qDy;
+vec2 sdfSlope;
+vec2 sdfDir;
+vec2 refr;
+vec2 origin;
+vec2 magnified;
+vec2 atG;
+vec2 uvG;
+float disp;
+vec2 atR;
+vec2 uvR;
+vec2 stR;
+float lod;
+vec4 texelR;
+vec2 uvGreen;
+vec2 stG;
+vec4 texelG;
+vec2 atB;
+vec2 uvB;
+vec2 stB;
+vec4 texelB;
+vec3 glass;
+float nx;
+float up;
+float left;
+float right;
+float down;
+float lightCos;
+float facing;
+vec3 rimCol;
+float away;
+float lean;
+float rimW;
+float aa;
+float mask;
+vec2 stFg;
+vec2 stFront;
+vec4 fgTexel;
+vec4 fg;
+vec2 qNear;
+vec2 qFar;
+float keep;
+vec4 col;
+
+void main() {
+  px = ( vec2( vUv.x, ( 1.0 - vUv.y ) ) * uSize );
+  p = ( px / vec2( uUnit ) );
+  st = vec2( vUv.x, vUv.y );
+  stBack = st;
+  baseTexel = texture( uBack, stBack );
+  base = baseTexel;
+
+  // The lens: this pixel from its centre, and how far outside its edge (negative inside)
+  local = ( ( p - uCenter ) / uStretch );
+  q = ( ( abs( local ) - uHalf ) + vec2( uRadius ) );
+  dist = ( ( length( max( q, 0.0 ) ) + min( max( q.x, q.y ), 0.0 ) ) - uRadius );
+
+  // Surface normal from the bevel height field (0 at the rim, 1 across the flat middle)
+  qH = ( ( abs( local ) - uHalf ) + vec2( uRadius ) );
+  h = sqrt( ( 1.0 - pow( ( 1.0 - pow( clamp( ( ( - ( ( length( max( qH, 0.0 ) ) + min( max( qH.x, qH.y ), 0.0
+    ) ) - uRadius ) ) / uBevel ), 0.0, 1.0 ), 0.7142857142857143 ) ), 2.0 ) ) );
+  qHx = ( ( abs( ( local + vec2( 1.25, 0.0 ) ) ) - uHalf ) + vec2( uRadius ) );
+  qHy = ( ( abs( ( local + vec2( 0.0, 1.25 ) ) ) - uHalf ) + vec2( uRadius ) );
+  normal = normalize( vec3( ( - ( ( vec2( ( sqrt( ( 1.0 - pow( ( 1.0 - pow( clamp( ( ( - ( ( length( max( qHx,
+    0.0 ) ) + min( max( qHx.x, qHx.y ), 0.0 ) ) - uRadius ) ) / uBevel ), 0.0, 1.0 ), 0.7142857142857143 ) ),
+    2.0 ) ) ) - h ), ( sqrt( ( 1.0 - pow( ( 1.0 - pow( clamp( ( ( - ( ( length( max( qHy, 0.0 ) ) + min( max(
+    qHy.x, qHy.y ), 0.0 ) ) - uRadius ) ) / uBevel ), 0.0, 1.0 ), 0.7142857142857143 ) ), 2.0 ) ) ) - h ) ) /
+    vec2( 1.25 ) ) * vec2( 42.0 ) ) ), 1.0 ) );
+  depth = clamp( ( 1.0 - h ), 0.0, 1.0 );
+  edge = smoothstep( ( uBevel * 0.35 ), 0.0, ( - dist ) );
+  qDx = ( ( abs( ( local + vec2( 1.25, 0.0 ) ) ) - uHalf ) + vec2( uRadius ) );
+  qDy = ( ( abs( ( local + vec2( 0.0, 1.25 ) ) ) - uHalf ) + vec2( uRadius ) );
+  // On the diagonal of a box's flat middle a step to either side leaves the distance as it was:
+  // the slope is ( 0, 0 ), and normalize() of that is not a number, which some GPUs draw as a
+  // stray pixel. There the glass is flat, so it faces nowhere. Every other pixel is as it was.
+  sdfSlope = vec2( ( ( ( length( max( qDx, 0.0 ) ) + min( max( qDx.x, qDx.y ), 0.0 ) ) - uRadius ) - dist ), (
+    ( ( length( max( qDy, 0.0 ) ) + min( max( qDy.x, qDy.y ), 0.0 ) ) - uRadius ) - dist ) );
+  sdfDir = ( dot( sdfSlope, sdfSlope ) > 0.0 ) ? normalize( sdfSlope ) : vec2( 0.0 );
+
+  // Refraction with chromatic dispersion; the layers are read where nothing was drawn as the
+  // surface the control sits on
+  refr = ( - ( ( sdfDir * vec2( uRefract ) ) * vec2( pow( edge, 1.6 ) ) ) );
+  origin = ( uCenter + uShift );
+  magnified = ( local * vec2( ( 1.0 / ( ( uMag * h ) + 1.0 ) ) ) );
+  atG = ( ( ( origin + magnified ) + refr ) * vec2( uUnit ) );
+  uvG = clamp( vec2( ( atG.x / uSize.x ), ( 1.0 - ( atG.y / uSize.y ) ) ), vec2( 0.0005, 0.0005 ), vec2(
+    0.9995, 0.9995 ) );
+  disp = ( uDisp * 0.35 );
+  atR = ( ( ( origin + magnified ) + ( refr * vec2( ( disp + 1.0 ) ) ) ) * vec2( uUnit ) );
+  uvR = clamp( vec2( ( atR.x / uSize.x ), ( 1.0 - ( atR.y / uSize.y ) ) ), vec2( 0.0005, 0.0005 ), vec2(
+    0.9995, 0.9995 ) );
+  stR = uvR;
+  lod = max( ( mix( uBlurC, uBlurE, pow( edge, 1.3 ) ) + uBlurShift ), 0.0 );
+  texelR = textureLod( uBack, stR, lod );
+  uvGreen = uvG;
+  stG = uvGreen;
+  texelG = textureLod( uBack, stG, lod );
+  atB = ( ( ( origin + magnified ) + ( refr * vec2( ( 1.0 - disp ) ) ) ) * vec2( uUnit ) );
+  uvB = clamp( vec2( ( atB.x / uSize.x ), ( 1.0 - ( atB.y / uSize.y ) ) ), vec2( 0.0005, 0.0005 ), vec2(
+    0.9995, 0.9995 ) );
+  stB = uvB;
+  texelB = textureLod( uBack, stB, lod );
+  glass = vec3( ( texelR.xyz + ( vec3( ( 1.0 - texelR.w ) ) * uSurface ) ).x, ( texelG.xyz + ( vec3( ( 1.0 -
+    texelG.w ) ) * uSurface ) ).y, ( texelB.xyz + ( vec3( ( 1.0 - texelB.w ) ) * uSurface ) ).z );
+
+  // Top reflection
+  nx = ( local.x / uHalf.x );
+  glass = ( glass * pow( clamp( ( vec3( 1.0 ) - ( vec3( 1.0, 1.0, 0.72 ) * vec3( ( ( ( ( smoothstep( 0.75,
+    -0.05, ( local.y / uHalf.y ) ) * ( ( nx * -0.12 ) + 1.0 ) ) * uTopRefl ) * 0.6 ) + 0.02 ) ) ) ), vec3( 0.0
+    ), vec3( 1.0 ) ), vec3( 0.45454545454545453 ) ) );
+
+  // Frosted resting state
+  glass = mix( glass, mix( uFrostCenter, uFrostEdge, pow( depth, 1.6 ) ), uFrost );
+
+  // Inner shading
+  up = clamp( ( - sdfDir.y ), 0.0, 1.0 );
+  left = clamp( ( - sdfDir.x ), 0.0, 1.0 );
+  right = clamp( sdfDir.x, 0.0, 1.0 );
+  down = clamp( sdfDir.y, 0.0, 1.0 );
+  glass = ( glass * vec3( pow( clamp( ( 1.0 - ( ( ( smoothstep( ( uBevel * -0.19 ), ( uBevel * -0.024 ), dist
+    ) * ( ( ( up + ( left * 0.6 ) ) + ( right * 0.3 ) ) + ( down * 0.15 ) ) ) * uInner ) * 2.2 ) ), 0.0, 1.0
+    ), 0.45454545454545453 ) ) );
+  glass = ( glass * vec3( pow( clamp( ( 1.0 - ( ( ( smoothstep( ( uBevel * -0.73 ), ( uBevel * -0.13 ), dist )
+    * left ) * uInner ) * 2.0 ) ), 0.0, 1.0 ), 0.45454545454545453 ) ) );
+  glass = ( glass * vec3( pow( clamp( ( 1.0 - ( ( ( exp( ( - pow( abs( ( ( dist + ( uBevel * 0.45 ) ) / (
+    uBevel * 0.26 ) ) ), 2.0 ) ) ) * ( ( ( ( right * 0.9 ) + ( up * 0.5 ) ) + ( left * 0.4 ) ) + ( down * 0.3
+    ) ) ) * uInner ) * 1.5 ) ), 0.0, 1.0 ), 0.45454545454545453 ) ) );
+
+  // Rim light + fresnel. With a pointer on the page the rim faces the cursor instead: a bright
+  // lit side and a faint cool bounce on the far side, so the highlight drifts a little as the
+  // cursor moves. Only lean the fixed studio lighting toward the cursor (0.4): a full swing
+  // reads as fake.
+  lightCos = dot( sdfDir, uLightDir );
+  facing = clamp( lightCos, 0.0, 1.0 );
+  rimCol = mix( vec3( 1.0, 1.0, 1.0 ), mix( vec3( 0.82, 0.9, 1.08 ), vec3( 1.2, 0.95, 0.78 ), smoothstep( 0.1,
+    -0.5, nx ) ), ( down * 0.6 ) );
+  away = clamp( ( - lightCos ), 0.0, 1.0 );
+  lean = ( uLightMix * 0.4 );
+  rimCol = mix( rimCol, vec3( 0.12, 0.6, 1.2 ), ( mix( left, away, lean ) * 0.85 ) );
+  rimW = max( ( uDevicePx * 1.1 ), 1.0 );
+  glass = ( glass + ( rimCol * vec3( ( ( ( smoothstep( ( rimW * 1.6 ), 0.0, abs( ( dist + ( rimW * 1.8 ) ) ) )
+    * mix( ( ( ( ( pow( right, 2.0 ) * exp( ( - pow( abs( ( local.y / 30.0 ) ), 2.0 ) ) ) ) * 0.9 ) + ( pow(
+    down, 2.0 ) * 0.2 ) ) + ( pow( left, 2.0 ) * 0.55 ) ), ( ( pow( facing, 2.0 ) * 0.9 ) + ( pow( away, 2.0 )
+    * 0.55 ) ), lean ) ) * uRim ) + ( ( pow( clamp( ( 1.0 - normal.z ), 0.0, 1.0 ), 6.0 ) * mix( right,
+    facing, lean ) ) * 0.02 ) ) ) ) );
+
+  // Caustic
+  glass = ( glass + ( vec3( 1.0, 0.92, 0.86 ) * vec3( ( ( smoothstep( 0.72, 0.98, depth ) * down ) * uCaustic ) ) ) );
+
+  // Pointer light (LIGHT in engine.ts): white laid over the glass, strongest under the
+  // pointer and falling off evenly to nothing at its radius.
+  glass = mix( glass, vec3( 1.0, 1.0, 1.0 ), ( uLight.w * max( ( 1.0 - ( length( ( ( p - uCenter ) - uLight.xy
+    ) ) / max( uLight.z, 0.001 ) ) ), 0.0 ) ) );
+
+  // The edge of the lens, one pixel soft
+  aa = max( fwidth( dist ), 0.0001 );
+  mask = ( smoothstep( aa, ( - aa ), dist ) * uLensOn );
+
+  // Foreground layer on top (optionally hidden inside the clear lens)
+  stFg = vec2( vUv.x, vUv.y );
+  stFront = stFg;
+  fgTexel = texture( uFront, stFront );
+  fg = ( fgTexel * vec4( ( 1.0 - ( ( mask * ( 1.0 - uFrost ) ) * uFgHide ) ) ) );
+
+  // Glass drop shadow (tight + ambient), kept close to the glass and faded at the canvas border
+  qNear = ( ( abs( ( local - vec2( 0.0, uShOff ) ) ) - uHalf ) + vec2( uRadius ) );
+  qFar = ( ( abs( ( local - vec2( 0.0, ( uShOff * 1.6 ) ) ) ) - uHalf ) + vec2( uRadius ) );
+  keep = pow( clamp( ( 1.0 - ( ( clamp( ( ( ( ( ( 1.0 - smoothstep( -6.0, uShSoft, ( ( length( max( qNear, 0.0
+    ) ) + min( max( qNear.x, qNear.y ), 0.0 ) ) - uRadius ) ) ) * uShOp ) + ( ( 1.0 - smoothstep( -10.0, (
+    uShSoft * 1.5 ), ( ( length( max( qFar, 0.0 ) ) + min( max( qFar.x, qFar.y ), 0.0 ) ) - uRadius ) ) ) *
+    uShOp ) ) * ( ( smoothstep( -0.1, 0.9, ( local.y / uHalf.y ) ) * 0.92 ) + 0.08 ) ) * smoothstep( -4.0,
+    14.0, dist ) ), 0.0, 0.85 ) * smoothstep( 0.0, 14.0, min( min( px.x, px.y ), min( ( uSize.x - px.x ), (
+    uSize.y - px.y ) ) ) ) ) * uLensOn ) ), 0.0, 1.0 ), 0.45454545454545453 );
+
+  // Outside the lens the backdrop under its shadow, inside it the glass, and the foreground over both
+  col = ( fg + ( mix( vec4( ( base.xyz * vec3( keep ) ), ( base.w + ( ( 1.0 - base.w ) * ( 1.0 - keep ) ) ) ),
+    vec4( clamp( glass, vec3( 0.0 ), vec3( 1.0 ) ), 1.0 ), mask ) * vec4( ( 1.0 - fg.w ) ) ) );
+  outColor = max( vec4( col.xyz, col.w ), 0.0 );
+}
+`;
+
+  const UNIFORMS = [...FRAGMENT.matchAll(/^  (?:float|vec[234]) (u\w+);/gm)].map((match) => match[1]);
+  function createRenderer(lost) {
+    const target = document.createElement("canvas");
+    const gl = target.getContext("webgl2", { alpha: true, antialias: false, depth: false, stencil: false });
+    if (!gl) return null;
+    target.addEventListener("webglcontextlost", lost);
+    let at, block;
+    function setUp() {
+      const compile = (type, src) => {
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        return sh;
+      };
+      const vs = compile(gl.VERTEX_SHADER, VERTEX);
+      const fs = compile(gl.FRAGMENT_SHADER, FRAGMENT);
+      const program = gl.createProgram();
+      gl.attachShader(program, vs);
+      gl.attachShader(program, fs);
+      gl.bindAttribLocation(program, 0, "aPos");
+      gl.bindAttribLocation(program, 1, "aUv");
+      gl.linkProgram(program);
+      // A shader's own status is asked for only when linking fails (as in engine.ts).
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        if (gl.isContextLost()) return false;
+        return false;
+      }
+      gl.useProgram(program);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+      gl.bufferData(gl.ARRAY_BUFFER, QUAD, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(0);
+      gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 16, 0);
+      gl.enableVertexAttribArray(1);
+      gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 16, 8);
+      const lens = gl.getUniformBlockIndex(program, "Lens");
+      gl.uniformBlockBinding(program, lens, 0);
+      const offsets = gl.getActiveUniforms(
+        program,
+        gl.getUniformIndices(program, [...UNIFORMS]),
+        gl.UNIFORM_OFFSET,
+      );
+      at = Object.fromEntries(UNIFORMS.map((name, i) => [name, offsets[i] / 4]));
+      block = new Float32Array(gl.getActiveUniformBlockParameter(program, lens, gl.UNIFORM_BLOCK_DATA_SIZE) / 4);
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, gl.createBuffer());
+      gl.bufferData(gl.UNIFORM_BUFFER, block.byteLength, gl.DYNAMIC_DRAW);
+      gl.uniform1i(gl.getUniformLocation(program, "uBack"), 0);
+      gl.uniform1i(gl.getUniformLocation(program, "uFront"), 1);
+      // The glass is opaque where it draws and the canvas is see-through elsewhere: nothing blends.
+      gl.disable(gl.BLEND);
+      gl.disable(gl.DEPTH_TEST);
+      // The layers are 2D canvases: top row at v = 1, colour already multiplied by alpha, untouched.
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+      return true;
+    }
+    if (!setUp()) return null;
+
+    /** Uploads a layer into its texture (made on first use), the backdrop with its mipmaps for the blur. */
+    function upload(tex, unit, layer, mipmapped) {
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      if (!tex) {
+        tex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mipmapped ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+      } else gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, layer);
+      if (mipmapped) gl.generateMipmap(gl.TEXTURE_2D);
+      return tex;
+    }
+
+    // Transparent foreground. Only the backdrop changes between draws.
+    upload(null, 1, document.createElement("canvas"), false);
+    let texture, previous;
+    return (out, image, lens, refresh) => {
+      if (gl.isContextLost()) return false;
+      const { width: w, height: h } = image;
+      if (w > target.width) target.width = w;
+      if (h > target.height) target.height = h;
+      gl.viewport(0, target.height - h, w, h);
+      if (refresh || previous !== image) {
+        texture = upload(texture, 0, image, true);
+        previous = image;
+      }
+      const { x, y, width, height, radius, dpr, press, light, base, edge, frost } = lens;
+      const unit = Math.min(60, height) / 120;
+      const scale = dpr * unit;
+      const half = [width / (2 * unit), height / (2 * unit)];
+      const uniforms = {
+        uSize: [w, h],
+        uUnit: scale,
+        uCenter: [x / unit, y / unit],
+        uHalf: half,
+        uStretch: [1, 1],
+        uRadius: Math.max(0, Math.min(radius / unit, ...half) - 0.5),
+        uBevel: Math.max(2, Math.min(50 + 12 * press, ...half)),
+        uRefract: 6 + 31 * press,
+        uDisp: 0.12,
+        uBlurC: 0.35,
+        uBlurE: 2.2,
+        uBlurShift: Math.log2(scale / 2.27),
+        uDevicePx: 1 / scale,
+        uSurface: base,
+        uFrostCenter: base,
+        uFrostEdge: edge,
+        uFrost: frost * (1 - 0.85 * press),
+        uInner: 0.1,
+        uRim: 0.55,
+        uCaustic: 0.08,
+        uTopRefl: 0.3,
+        uLightDir: light,
+        uLightMix: 1,
+        uLight: [0, 0, 180, 0.12 * press],
+        uLensOn: 1,
+        uShSoft: 34,
+        uShOff: 22,
+        uShOp: 0.12,
+      };
+      for (const [name, value] of Object.entries(uniforms)) {
+        if (typeof value === "number") block[at[name]] = value;
+        else block.set(value, at[name]);
+      }
+      gl.bufferSubData(gl.UNIFORM_BUFFER, 0, block);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      if (gl.isContextLost()) return false;
+      out.clearRect(0, 0, w, h);
+      out.save();
+      out.beginPath();
+      out.roundRect((x - width / 2) * dpr, (y - height / 2) * dpr, width * dpr, height * dpr, radius * dpr);
+      out.clip();
+      out.drawImage(target, 0, 0, w, h, 0, 0, w, h);
+      out.restore();
+      return true;
+    };
+  }
+  globalThis[Symbol.for("mapkit.glass")] = { createRenderer };
+})();
+})();
+(() => {
+// Spring motion adapted from Liquid Glass (MIT, full notice in glass-engine.js).
+(() => {
+  const glass = globalThis[Symbol.for("mapkit.glass")];
+  if (!glass) return;
+  function stepSpring(s, target, omega, zeta, dt) {
+    const d = s.x - target;
+    if (zeta > 0.9995) {
+      const b = s.v + omega * d;
+      const e = Math.exp(-omega * dt);
+      s.x = target + (d + b * dt) * e;
+      s.v = (s.v - omega * b * dt) * e;
+    } else {
+      const wd = omega * Math.sqrt(1 - zeta * zeta);
+      const b = (s.v + zeta * omega * d) / wd;
+      const e = Math.exp(-zeta * omega * dt);
+      const cos = Math.cos(wd * dt);
+      const sin = Math.sin(wd * dt);
+      const x = (d * cos + b * sin) * e;
+      s.x = target + x;
+      s.v = e * wd * (b * cos - d * sin) - zeta * omega * x;
+    }
+    const settled = Math.abs(s.x - target) < 5e-4 * Math.max(1, Math.abs(target)) && Math.abs(s.v) < 0.005;
+    if (settled) {
+      s.x = target;
+      s.v = 0;
+    }
+    return !settled;
+  }
+
+  const active =
+    "[aria-selected=true],[aria-current=page],[aria-pressed=true],[role=radio][aria-checked=true]";
+  const spring = (x) => ({ x, v: 0 });
+  function measure(host, kind, box) {
+    const { clientWidth: w, clientHeight: h } = host;
+    if (kind === "tabs") {
+      const visible = node => node.getClientRects().length;
+      const current = [...host.querySelectorAll("[data-glass-active]")].find(visible)
+        || [...host.querySelectorAll(active)].find(visible);
+      if (!current) return null;
+      const rect = current.getBoundingClientRect();
+      return [
+        rect.left - box.left + rect.width / 2 - host.clientLeft + host.scrollLeft,
+        rect.top - box.top + rect.height / 2 - host.clientTop + host.scrollTop,
+        rect.width,
+        rect.height,
+      ];
+    }
+    if (kind === "switch") {
+      const on = host.dataset.on === "true" || Boolean(host.closest("[aria-checked=true],[aria-pressed=true]"));
+      return [on ? w - h / 2 : h / 2, h / 2, h - 3, h - 3];
+    }
+    return [w / 2, h / 2, w, h];
+  }
+
+  // Read only painted geometry under this piece of glass. No serialised page, form values,
+  // external images or network access. The city is a vector scene, even on offline pages.
+  function city(ctx, box, svg) {
+    if (!svg || !svg.getClientRects().length) return;
+    ctx.save();
+    ctx.translate(-box.left, -box.top);
+    for (const shape of svg.querySelectorAll("path,polygon,rect")) {
+      const r = shape.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      if (r.right < box.left || r.left > box.right || r.bottom < box.top || r.top > box.bottom) continue;
+      const style = getComputedStyle(shape);
+      if (style.visibility === "hidden" || !Number(style.opacity)) continue;
+      const m = shape.getScreenCTM();
+      if (!m) continue;
+      const path = new Path2D(shape.getAttribute("d") || "");
+      if (shape.tagName === "polygon") {
+        for (const point of shape.points) path.lineTo(point.x, point.y);
+        path.closePath();
+      } else if (shape.tagName === "rect") {
+        path.rect(
+          shape.x.baseVal.value,
+          shape.y.baseVal.value,
+          shape.width.baseVal.value,
+          shape.height.baseVal.value,
+        );
+      }
+      ctx.save();
+      ctx.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+      ctx.globalAlpha = Number(style.opacity);
+      if (style.fill !== "none") {
+        ctx.fillStyle = style.fill;
+        ctx.fill(path);
+      }
+      if (style.stroke !== "none") {
+        ctx.strokeStyle = style.stroke;
+        ctx.lineWidth = parseFloat(style.strokeWidth);
+        ctx.stroke(path);
+      }
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function backdrop(view, box, style) {
+    const { image, host, kind, dpr } = view;
+    const ctx = image.getContext("2d", { willReadFrequently: true });
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = image.width / dpr, h = image.height / dpr;
+    // Resolve the page's actual light-dark() colours through a computed property.
+    const tint = getComputedStyle(view.canvas);
+    const sample = (colour) => {
+      ctx.clearRect(0, 0, 2, 2);
+      ctx.fillStyle = colour;
+      ctx.fillRect(0, 0, 2, 2);
+      return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3), (v) => v / 255);
+    };
+    ctx.clearRect(0, 0, w, h);
+    view.edge = sample(tint.borderTopColor);
+    view.base = sample(tint.color);
+    const fill = ctx.createLinearGradient(0, 0, w, h);
+    fill.addColorStop(0, tint.color);
+    fill.addColorStop(1, tint.borderTopColor);
+    ctx.fillStyle = fill;
+    ctx.fillRect(0, 0, w, h);
+    if (kind === "primary" || kind === "switch") {
+      ctx.fillStyle = style.backgroundColor;
+      ctx.fillRect(0, 0, w, h);
+      view.base = sample(style.backgroundColor);
+      ctx.fillRect(0, 0, 2, 2);
+    } else if (kind === "clear") {
+      city(ctx, box, document.querySelector("svg[data-glass-source]"));
+      // Capture local fills and rules under a floating dock, without traversing a long table.
+      const sampled = new Set();
+      for (let x = 10; x < w; x += 42)
+        for (let y = 10; y < h; y += 32) {
+          const stack = document.elementsFromPoint(box.left + x, box.top + y);
+          for (const node of stack.reverse()) {
+            if (sampled.has(node) || host.contains(node) || node.contains(host) || node instanceof SVGElement)
+              continue;
+            sampled.add(node);
+            const r = node.getBoundingClientRect();
+            if (r.width > w && r.height > h) continue;
+            ctx.fillStyle = getComputedStyle(node).backgroundColor;
+            ctx.fillRect(r.left - box.left, r.top - box.top, r.width, r.height);
+          }
+        }
+    } else if (kind === "tabs") {
+      for (const tab of host.querySelectorAll("button,a,[role=tab],[role=radio]")) {
+        const r = tab.getBoundingClientRect();
+        const x = r.left - box.left + host.scrollLeft,
+          y = r.top - box.top + host.scrollTop;
+        ctx.fillStyle = getComputedStyle(tab).color;
+        ctx.globalAlpha = 0.1;
+        ctx.fillRect(x + 2, y + r.height * 0.25, 1, r.height * 0.5);
+        ctx.globalAlpha = 1;
+      }
+    }
+  }
+
+  glass.refresh = (view) => {
+    const { host, canvas, image } = view;
+    const box = host.getBoundingClientRect();
+    const kind = (view.kind = host.dataset.glass);
+    // Keep an old texture out of the scroll extent when a long tab strip becomes shorter.
+    if (kind === "tabs") canvas.style.width = canvas.style.height = "0px";
+    const w = kind === "tabs" ? host.scrollWidth : host.clientWidth;
+    const h = kind === "tabs" ? host.scrollHeight : host.clientHeight;
+    if (!w || !h || w * h > 220000 || Math.max(w, h) > 2048) return false;
+    const target = measure(host, kind, box);
+    if (!target || target[2] < 1 || target[3] < 1) return false;
+    view.target = target;
+    view.coords ??= target.map(spring);
+    view.press ??= spring(0);
+    const style = getComputedStyle(host);
+    view.radius = kind === "switch" || kind === "tabs" ? h / 2 : parseFloat(style.borderTopLeftRadius) || 0;
+    view.dpr = Math.min(2, window.devicePixelRatio || 1);
+    const width = Math.round(w * view.dpr),
+      height = Math.round(h * view.dpr);
+    if (image.width !== width || image.height !== height) {
+      canvas.width = image.width = width;
+      canvas.height = image.height = height;
+    }
+    canvas.style.width = w + "px";
+    canvas.style.height = h + "px";
+    backdrop(view, box, style);
+    return true;
+  };
+
+  glass.advance = (view, dt) => {
+    let moving = stepSpring(view.press, view.down ? 1 : 0, 16, 0.6, dt);
+    view.coords.forEach((s, i) => {
+      if (stepSpring(s, view.target[i], 14, 0.75, dt)) moving = true;
+    });
+    const [x, y, width, height] = view.coords.map((s) => s.x);
+    const press = Math.max(0, Math.min(1, view.press.x));
+    const stretch = Math.min(0.08, Math.abs(view.coords[0].v) / 8000) + press * 0.025;
+    const frost = view.kind === "clear" ? 0.28 : view.kind === "primary" ? 0.7 : 0.56;
+    view.lens = {
+      x,
+      y,
+      width: Math.max(1, width * (1 + stretch)),
+      height: Math.max(1, height * (1 - stretch / 2)),
+      press,
+      frost,
+      radius: view.radius,
+      dpr: view.dpr,
+      light: view.light,
+      base: view.base,
+      edge: view.edge,
+    };
+    return moving;
+  };
+})();
+})();
+(() => {
+// A single observer owns the decorative layers. Application code keeps focus, values,
+// selection and keyboard handling, including after a route or an entire toolbar changes.
+(() => {
+  const glass = globalThis[Symbol.for("mapkit.glass")];
+  if (
+    !glass ||
+    typeof document === "undefined" ||
+    typeof WebGL2RenderingContext === "undefined" ||
+    typeof ResizeObserver === "undefined" ||
+    typeof IntersectionObserver === "undefined"
+  )
+    return;
+  const plain = matchMedia(
+    "(prefers-reduced-motion: reduce), (forced-colors: active), " +
+      "(prefers-reduced-transparency: reduce), print",
+  );
+  const fixed = "[data-glass=tabs],[data-glass=switch],[data-glass=clear]";
+  const button = "button:is([data-glass=primary],[data-glass=control],[data-glass=compact])";
+  const views = new Map(),
+    pending = new Set();
+  let renderer,
+    glassFrame,
+    last,
+    heldGlass,
+    failed = false;
+
+  function queue(view, refresh = true) {
+    if (!view?.visible || failed || plain.matches) return;
+    view.dirty ||= refresh;
+    pending.add(view);
+    glassFrame ||= requestAnimationFrame(paint);
+  }
+  function detach(host) {
+    const view = views.get(host);
+    if (!view) return;
+    size.unobserve(host);
+    visible.unobserve(host);
+    views.delete(host);
+    pending.delete(view);
+    view.canvas.remove();
+    if (heldGlass === view) heldGlass = null;
+  }
+  function stop() {
+    for (const host of views.keys()) detach(host);
+    cancelAnimationFrame(glassFrame);
+    glassFrame = 0;
+  }
+  function lost() {
+    failed = true;
+    stop();
+    renderer = null;
+  }
+  function paint(now) {
+    glassFrame = 0;
+    const dt = Math.min((now - last) / 1000 || 1 / 60, 0.05);
+    last = now;
+    const batch = [...pending];
+    pending.clear();
+    for (const view of batch) {
+      if (!view.visible || !view.host.isConnected) continue;
+      try {
+        const refresh = view.dirty;
+        if (refresh && !glass.refresh(view)) {
+          view.canvas.dataset.glassLens = "";
+          continue;
+        }
+        view.dirty = false;
+        renderer ??= glass.createRenderer(lost);
+        if (!renderer) return lost();
+        const moving = glass.advance(view, dt);
+        if (!renderer(view.out, view.image, view.lens, refresh)) return lost();
+        if (view.canvas.dataset.glassLens !== "ready") view.canvas.dataset.glassLens = "ready";
+        if (moving) queue(view, false);
+        else if (view.transient && !view.down && !view.hover) detach(view.host);
+      } catch {
+        // A missing graphics capability must never interrupt the page's own controls.
+        return lost();
+      }
+    }
+    if (!glassFrame) last = undefined;
+  }
+  const visible = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const view = views.get(entry.target);
+      if (!view) continue;
+      view.visible = entry.isIntersecting;
+      queue(view);
+    }
+  });
+  const size = new ResizeObserver((entries) => {
+    for (const entry of entries) queue(views.get(entry.target));
+  });
+  function attach(host) {
+    if (plain.matches || failed || !host.isConnected || host.matches("input,select,textarea")) return;
+    if (views.has(host)) return views.get(host);
+    const canvas = document.createElement("canvas");
+    canvas.dataset.glassLens = "";
+    canvas.setAttribute("aria-hidden", "true");
+    const view = {
+      canvas,
+      host,
+      image: document.createElement("canvas"),
+      out: canvas.getContext("2d"),
+      visible: false,
+      dirty: true,
+      transient: host.matches(button),
+      light: [-0.6, -0.8],
+    };
+    views.set(host, view);
+    host.append(canvas);
+    visible.observe(host);
+    size.observe(host);
+    return view;
+  }
+  function scan(node) {
+    if (!(node instanceof Element) || node.matches("canvas[data-glass-lens]")) return;
+    if (node.matches(fixed)) attach(node);
+    node.querySelectorAll(fixed).forEach(attach);
+  }
+  function refreshAll() {
+    for (const view of views.values()) queue(view);
+  }
+  function refreshFloating() {
+    for (const view of views.values()) if (view.host.dataset.glass === "clear") queue(view);
+  }
+  let settle;
+  function afterScroll() {
+    clearTimeout(settle);
+    settle = setTimeout(refreshFloating, 100);
+  }
+  const changes = new MutationObserver((records) => {
+    if (plain.matches || failed) return;
+    let removed = false;
+    for (const record of records) {
+      const node = record.target;
+      if (record.attributeName === "data-theme") refreshAll();
+      if (record.attributeName === "data-glass") {
+        if (node.matches(fixed)) attach(node);
+        else detach(node);
+      }
+      if (node.closest("[data-glass-source]")) afterScroll();
+      if (record.removedNodes.length) removed = true;
+      for (const child of record.addedNodes) scan(child);
+      queue(views.get(node.closest(fixed)));
+      if (["aria-checked","aria-pressed"].includes(record.attributeName))
+        queue(views.get(node.querySelector("[data-glass=switch]")));
+    }
+    if (removed)
+      for (const [host, view] of views) {
+        if (!host.isConnected || view.canvas.parentNode !== host) {
+          detach(host);
+          if (host.isConnected && host.matches(fixed)) attach(host);
+        }
+      }
+  });
+  changes.observe(document.documentElement, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: [
+      "data-theme",
+      "data-glass",
+      "aria-checked",
+      "aria-pressed",
+      "aria-selected",
+      "aria-current",
+      "data-glass-active","data-on",
+      "hidden",
+      "transform",
+    ],
+  });
+  function release() {
+    if (heldGlass) {
+      heldGlass.down = false;
+      queue(heldGlass, false);
+      heldGlass = null;
+    }
+  }
+  function point(event) {
+    if (plain.matches || failed || !(event.target instanceof Element)) return;
+    const host = event.target.closest(button + "," + fixed);
+    if (!host || host.matches(":disabled,[aria-disabled=true]")) return;
+    const view = attach(host);
+    if (!view) return;
+    if (event.type === "pointerdown") {
+      release();
+      heldGlass = view;
+      heldGlass.down = true;
+    }
+    const box = host.getBoundingClientRect();
+    const dx = event.clientX - box.left - box.width / 2,
+      dy = event.clientY - box.top - box.height / 2;
+    const length = Math.hypot(dx, dy) || 1;
+    view.light = [dx / length, dy / length];
+    view.hover = event.pointerType !== "touch";
+    queue(view, false);
+  }
+  document.addEventListener("pointermove", point, { passive: true });
+  document.addEventListener("pointerdown", point, { passive: true, capture: true });
+  document.addEventListener("pointerout", (event) => {
+    const host = event.target.closest?.(button);
+    const view = views.get(host);
+    if (!view || host.contains(event.relatedTarget)) return;
+    view.hover = false;
+    queue(view, false);
+  });
+  window.addEventListener("pointerup", release, true);
+  window.addEventListener("pointercancel", release, true);
+  window.addEventListener("blur", release);
+  window.addEventListener("scroll", afterScroll, true);
+  window.addEventListener("resize", refreshAll);
+  matchMedia("(prefers-color-scheme: light)").addEventListener("change", refreshAll);
+  plain.addEventListener("change", () => (plain.matches ? stop() : scan(document.documentElement)));
+  scan(document.documentElement);
+})();
 })();
 })();
 </script>

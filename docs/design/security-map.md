@@ -88,3 +88,18 @@ The page is `docs/design/security-map.html`, built with `secmap view`.
 - SHARE-06: GitHub private vulnerability reporting is now on; `SECURITY.md` is in open PR #205, so the row stays Missing until that merges.
 - Secrets: the 10 checkout hits are names and fixtures, and the 2 history-only hits are a constant's key name and a log reason label; one image over 512 KB and one past version of it not scanned. Dependency audits (pip-audit runtime, dev and build; npm audit) found nothing.
 - Repository settings still off: Dependabot alerts, code scanning (no analysis), secret scanning for non-provider patterns and validity checks.
+
+### 2026-12-19 · commit 809d3b7 · Rating 3.5/5
+
+- Prior: 3.4/5 on 2026-12-18
+- Brief average 3.50/5 across 43 controls
+- Open: 0 broken, 0 missing (0 high severity)
+- Against HEAD: 2 rows moved, 0 added, 0 removed
+  - API2-06: Detection -→3. PR #205 (06c6ec4) adds 100%-sampled structured JSON security/admin logs, optional SECURITY_ALERT_WEBHOOK_URL delivery, and services/telemetry/notifications.json
+  - SHARE-06: Detection 0→4, Response 0→4. PR #205 (06c6ec4) adds SECURITY.md and Security Incident Response Runbook in documentation/RELEASING.md; GitHub private vulnerability reporting enabled (live-verified 2026-12-19)
+- Reviewed `#205` (security policy, telemetry structured logging/staging, `mcp_apps.py`, CLI `-P` wrappers) and `#213` (verified-tree promotion fast-path `verify_promoted_tree.py`, `promote_release.py`, `ci.yml`, `publish.yml`) alongside a full-codebase sweep.
+- Two confirmed issues reproduced and fixed in this batch (marked `Needs rescore` for a separate fresh scorer, alongside `AI-06`):
+  - `AI-02`: `gm_build_stop` and `gm_live_reload_stop` were not in `_DESTRUCTIVE_STATE_OPERATIONS`, so `GMS_MCP_REQUIRE_DRY_RUN=1` allowed them while blocking `gm_run_stop` and `gm_game_stop`. Added both with regression tests.
+  - `API2-01` / `API2-04`: `services/telemetry/src/index.js` compared `TELEMETRY_ARCHIVE_TOKEN` and `TELEMETRY_RETENTION_TOKEN` with plain string equality, accepted plain HTTP on production hosts without redirect/refusal, omitted HSTS/CSP/Referrer-Policy/Permissions-Policy/X-Frame-Options headers, and followed redirects on security alert webhooks. Hardened and deployed to staging (`d97a406c`) and production (`b75d815d`, `ingest-security-v11`); live probes for both `Headers` and `HTTP redirect` now pass.
+- Secrets: 11 checkout hits are non-secret names/fixtures (`invalid_token`, `local-test-token`, `TextureGroups`, etc.); 1 history-only hit is the previously reviewed key name; `documentation/assets/gms-mcp-icon.png` (>512 KB) and its 1 past version were not scanned. `pip-audit --strict` (upgraded `uv.lock`) and `npm audit --audit-level=low` (`services/telemetry`) are clean.
+- Repository settings still off: Dependabot alerts (`vulnerability-alerts` 404), code scanning (`code-scanning/alerts` 404), secret scanning non-provider patterns, and secret scanning validity checks. Private vulnerability reporting, secret scanning, push protection, and Dependabot security updates are on; 0 open secret scanning alerts.
