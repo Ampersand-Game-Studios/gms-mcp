@@ -288,6 +288,7 @@ def add_included_files(
     progress_callback: Callable[[str, int, int], None] | None = None,
 ) -> dict[str, Any]:
     """Register files under ``datafiles/``. A directory registers every file below it."""
+
     def _emit(stage: str, done: int, total: int) -> None:
         if progress_callback is not None:
             progress_callback(stage, done, total)
@@ -464,9 +465,7 @@ def check_registry(
     def _check_deadline(stage: str, done: int = 0, total: int = 0) -> None:
         if deadline is not None and time.monotonic() >= deadline:
             detail = f" ({done}/{total})" if total > 0 else ""
-            raise TimeoutError(
-                f"gm_project_check timed out after {int(timeout_seconds or 0)}s during {stage}{detail}."
-            )
+            raise TimeoutError(f"gm_project_check timed out after {int(timeout_seconds or 0)}s during {stage}{detail}.")
 
     _emit("Loading project file (.yyp)", 0, 6)
     root = Path(project_root).resolve()

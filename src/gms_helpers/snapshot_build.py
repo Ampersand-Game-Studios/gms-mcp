@@ -903,9 +903,7 @@ def _default_run_igor(command: list[str], log_path: Path, timeout_seconds: float
                     return code
                 if time.monotonic() >= deadline:
                     _end_process_tree(process)
-                    log.write(
-                        f"\n{_IGOR_TIMEOUT_MARKER}{int(timeout_seconds)}s without finishing.\n".encode()
-                    )
+                    log.write(f"\n{_IGOR_TIMEOUT_MARKER}{int(timeout_seconds)}s without finishing.\n".encode())
                     return -9
         finally:
             _end_process_tree(process)
