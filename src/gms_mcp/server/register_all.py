@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import os
 from typing import Any, Callable
 
@@ -9,25 +10,13 @@ from . import prompts, resources
 from .project import ProjectAccessPolicy
 from .resolution import ResolutionRuntime
 from .tools import (
-    asset_creation,
-    bridge,
     capabilities,
     code_intel,
-    docs,
-    events,
     introspection,
-    live_game,
-    live_reload,
-    maintenance,
-    map as map_tools,
     project_health,
     project_registry,
-    rooms,
     runner,
-    runtime,
-    resourcetool,
     snapshot,
-    texture_groups,
     verification,
     workflow,
 )
@@ -37,19 +26,25 @@ class ServerConfigurationError(ValueError):
     """The server environment asks for an unsupported configuration."""
 
 
-_OPTIONAL_TOOLSETS = {
-    "assets": asset_creation,
-    "bridge": bridge,
-    "docs": docs,
-    "events": events,
-    "live-reload": live_reload,
-    "maintenance": maintenance,
-    "map": map_tools,
-    "rooms": rooms,
-    "resourcetool": resourcetool,
-    "runtime": runtime,
-    "texture-groups": texture_groups,
+# Optional toolsets are imported lazily only when enabled via GMS_MCP_TOOLSETS
+# so default startup stays fast and never times out MCP initialize / tools/list.
+_OPTIONAL_TOOLSETS: dict[str, str] = {
+    "assets": "asset_creation",
+    "bridge": "bridge",
+    "docs": "docs",
+    "events": "events",
+    "live-reload": "live_reload",
+    "maintenance": "maintenance",
+    "map": "map",
+    "rooms": "rooms",
+    "resourcetool": "resourcetool",
+    "runtime": "runtime",
+    "texture-groups": "texture_groups",
 }
+
+
+def _load_tool_module(module_name: str) -> Any:
+    return importlib.import_module(f".tools.{module_name}", package=__package__)
 
 
 def enabled_toolsets() -> tuple[str, ...]:
@@ -98,18 +93,19 @@ def register_all(
     introspection.register(mcp, Context)
     code_intel.register(mcp, Context, read_only=read_only)
     for toolset in toolsets:
-        module = _OPTIONAL_TOOLSETS.get(toolset)
-        if module is not None:
-            if module in {asset_creation, rooms, texture_groups}:
+        module_name = _OPTIONAL_TOOLSETS.get(toolset)
+        if module_name is not None:
+            module = _load_tool_module(module_name)
+            if module_name in {"asset_creation", "rooms", "texture_groups"}:
                 module.register(mcp, Context, resolution_runtime)
-                if module is asset_creation:
+                if module_name == "asset_creation":
                     project_registry.register(mcp, Context)
-            elif module is resourcetool:
+            elif module_name == "resourcetool":
                 module.register(mcp, Context, project_access_policy=project_access_policy)
             else:
                 module.register(mcp, Context)
-                if module is bridge:
-                    live_game.register(mcp, Context)
+                if module_name == "bridge":
+                    _load_tool_module("live_game").register(mcp, Context)
     prompts.register(mcp, enabled_toolsets=toolsets, read_only=read_only)
     resources.register(
         mcp,
