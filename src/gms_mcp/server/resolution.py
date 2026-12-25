@@ -9,12 +9,13 @@ from __future__ import annotations
 import hashlib
 import inspect
 import json
+import os
 import re
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from enum import Enum
-from pathlib import Path
+from pathlib import PurePosixPath
 from typing import Any, Literal, Protocol, TypeVar, cast
 
 from mcp.server.mcpserver import Context, Elicit
@@ -265,18 +266,24 @@ def _room_delete_evidence(project_root: Any, arguments: Mapping[str, Any]) -> Re
 
 def _name_collision_evidence(project_root: Any, arguments: Mapping[str, Any]) -> ResolutionEvidence:
     """Read the project index for an exact current resource-name collision."""
-    from gms_helpers.introspection import list_assets_by_type
-    from gms_helpers.utils import find_yyp, load_json_loose
+    from gms_helpers.introspection import ProjectPaths, _safe_load_yyp
+    from gms_helpers.path_safety import project_files
+    from gms_helpers.utils import find_yyp
 
-    requested_name = str(arguments.get("new_name") or "")
-    assets = list_assets_by_type(project_root, include_included_files=False)
-    registered_matches = {
-        str(item.get("path") or item.get("name") or "").replace("\\", "/").casefold()
-        for entries in assets.values()
-        if isinstance(entries, list)
-        for item in entries
-        if isinstance(item, Mapping) and str(item.get("name", "")).casefold() == requested_name.casefold()
-    }
+    requested_folded = str(arguments.get("new_name") or "").casefold()
+    _yyp_path, project_data = _safe_load_yyp(project_root)
+    if project_data is None:
+        find_yyp(project_root)  # Says why there is no project file to read.
+        project_data = {}
+    paths = ProjectPaths(project_root)
+    registered_matches: set[str] = set()
+    for resource in project_data.get("resources", []):
+        resource_id = resource.get("id", {})
+        resource_name, resource_path = resource_id.get("name"), resource_id.get("path")
+        if resource_name and resource_path and str(resource_name).casefold() == requested_folded:
+            relative = paths.relative(resource_path)
+            if relative is not None:
+                registered_matches.add(relative.casefold())
     resource_directories = {
         "animcurves",
         "fonts",
@@ -292,31 +299,37 @@ def _name_collision_evidence(project_root: Any, arguments: Mapping[str, Any]) ->
         "tilesets",
         "timelines",
     }
-    requested_folded = requested_name.casefold()
     physical_matches: set[str] = set()
     for resource_directory in resource_directories:
         directory = project_root / resource_directory
         if not directory.is_dir():
             continue
-        for candidate in directory.iterdir():
-            if candidate.name.casefold() == requested_folded:
-                physical_matches.add(candidate.relative_to(project_root).as_posix().casefold())
-            if candidate.is_dir():
-                for yy_path in candidate.glob("*.yy"):
-                    if yy_path.stem.casefold() == requested_folded:
-                        physical_matches.add(yy_path.relative_to(project_root).as_posix().casefold())
+        linked_folders = []
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                if entry.name.casefold() == requested_folded:
+                    physical_matches.add(f"{resource_directory}/{entry.name}".casefold())
+                if entry.is_symlink() and entry.is_dir():
+                    linked_folders.append(entry.name)
+        metadata = project_files(project_root, (".yy",), below=resource_directory)
+        for folder in linked_folders:
+            metadata += [f"{resource_directory}/{folder}/{path.name}" for path in (directory / folder).glob("*.yy")]
+        for relative in metadata:
+            if relative.count("/") == 2 and relative.rsplit("/", 1)[1][:-3].casefold() == requested_folded:
+                physical_matches.add(relative.casefold())
     folder_matches: set[str] = set()
-    project_data = load_json_loose(find_yyp(project_root))
-    if isinstance(project_data, Mapping):
-        raw_folders = project_data.get("Folders", project_data.get("folders", []))
-        if isinstance(raw_folders, list):
-            for folder in raw_folders:
-                if not isinstance(folder, Mapping):
-                    continue
-                folder_name = str(folder.get("name") or "")
-                folder_path = str(folder.get("folderPath") or "").replace("\\", "/")
-                if folder_name.casefold() == requested_folded or Path(folder_path).stem.casefold() == requested_folded:
-                    folder_matches.add(folder_path.casefold())
+    raw_folders = project_data.get("Folders", project_data.get("folders", []))
+    if isinstance(raw_folders, list):
+        for project_folder in raw_folders:
+            if not isinstance(project_folder, Mapping):
+                continue
+            folder_name = str(project_folder.get("name") or "")
+            folder_path = str(project_folder.get("folderPath") or "").replace("\\", "/")
+            if (
+                folder_name.casefold() == requested_folded
+                or PurePosixPath(folder_path).stem.casefold() == requested_folded
+            ):
+                folder_matches.add(folder_path.casefold())
     matches = len(registered_matches | physical_matches | folder_matches)
     return ResolutionEvidence(
         summary=(
@@ -438,7 +451,7 @@ class ResolutionRuntime:
     ) -> tuple[Any, ResolutionEvidence, str, bool, int]:
         # Do these checks before each evidence read.  The resolver can run again on
         # every input round, and an echoed request_state is never an authorization.
-        authorized_root = self.project_access_policy.authorize(project_root)
+        authorized_root = self.project_access_policy.authorize(project_root, reading=True)
         reader = self._evidence_readers[policy]
         result = reader(authorized_root, arguments)
         evidence = await result if inspect.isawaitable(result) else result
@@ -446,7 +459,7 @@ class ResolutionRuntime:
             raise TypeError("Resolution evidence readers must return ResolutionEvidence.")
         # A reader must not grant itself durable authority. Revalidate the pinned
         # boundary and capability after it completes, before rendering a prompt.
-        authorized_root = self.project_access_policy.authorize(project_root)
+        authorized_root = self.project_access_policy.authorize(project_root, reading=True)
         key = _scenario_key(policy, arguments)
         fingerprint = _fingerprint(policy, evidence)
         previous = self._previous_evidence.pop(key, None)

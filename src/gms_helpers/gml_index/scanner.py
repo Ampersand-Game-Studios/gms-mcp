@@ -2,24 +2,41 @@
 
 import re
 from pathlib import Path
-from typing import List, Tuple, Optional
+from typing import Dict, List, Tuple, Optional
 
 from .symbols import Symbol, SymbolKind, SymbolLocation, SymbolReference
+
+
+# Everything whose text is not code. Each branch starts with a plain character, which lets the
+# regex engine skip ordinary code at full speed.
+_NOT_CODE = re.compile(
+    r"""//[^\n]*
+    |/\*(?:.*?\*/|.*)
+    |\#(?:end)?region[^\n]*
+    |@"([^"]*)
+    |@'([^']*)
+    |"([^"\\\n]*(?:\\.?[^"\\\n]*)*)"?
+    |'([^'\\\n]*(?:\\.?[^'\\\n]*)*)'?""",
+    re.VERBOSE | re.DOTALL,
+)
+_NOT_NEWLINE = re.compile(r"[^\n]")
+_CONSTRUCTOR = re.compile(r"\s*(?::\s*\w+\s*\([^)]*\)\s*)?constructor\b")
 
 
 class GMLScanner:
     """Scans GML files to extract symbol definitions and references."""
 
-    # Regex patterns for symbol detection
+    # Regex patterns for symbol detection. The indentation part stays on one line: letting it run
+    # on over blank lines finds nothing more and is quadratic in a long comment, which is blank here.
     PATTERNS = {
         # function name(args) { or function name(args) constructor {
-        "function": re.compile(r"^\s*function\s+(\w+)\s*\(", re.MULTILINE),
+        "function": re.compile(r"^[^\S\n]*function\s+(\w+)\s*\(", re.MULTILINE),
         # enum EnumName { VALUE1, VALUE2 }
-        "enum": re.compile(r"^\s*enum\s+(\w+)\s*\{([^}]*)\}", re.MULTILINE | re.DOTALL),
+        "enum": re.compile(r"^[^\S\n]*enum\s+(\w+)\s*\{([^}]*)\}", re.MULTILINE | re.DOTALL),
         # #macro NAME value
-        "macro": re.compile(r"^\s*#macro\s+(\w+)\s+(.+?)$", re.MULTILINE),
+        "macro": re.compile(r"^[^\S\n]*#macro\s+(\w+)\s+(.+?)$", re.MULTILINE),
         # globalvar name;
-        "globalvar": re.compile(r"^\s*globalvar\s+(\w+)\s*;", re.MULTILINE),
+        "globalvar": re.compile(r"^[^\S\n]*globalvar\s+(\w+)\s*;", re.MULTILINE),
     }
 
     # Pattern for identifying word tokens (potential references)
@@ -86,54 +103,26 @@ class GMLScanner:
         GML verbatim strings (@"..." / @'...') and multi-line template strings
         ($"...") without interpolation analysis.
         """
-        out = list(content)
-        i = 0
-        n = len(content)
-
-        def blank(start: int, end: int) -> None:
-            for k in range(start, end):
-                if out[k] != "\n":
-                    out[k] = " "
-
-        while i < n:
-            ch = content[i]
-            nxt = content[i + 1] if i + 1 < n else ""
-            if ch == "/" and nxt == "/":
-                end = content.find("\n", i)
-                end = n if end == -1 else end
-                blank(i, end)
-                i = end
-            elif (
-                ch == "#"
-                and content.startswith(("#region", "#endregion"), i)
-                and not content[content.rfind("\n", 0, i) + 1 : i].strip()
-            ):
+        masked: List[str] = []
+        copied = 0
+        position = 0
+        while (match := _NOT_CODE.search(content, position)) is not None:
+            position = match.end()
+            # The text of a string is the group that matched; a comment or label is blanked whole.
+            start, end = match.span(match.lastindex or 0)
+            if content[start : start + 1] == "#" and match.lastindex is None:
                 # A region's label is free text, like a comment: its words are not references.
-                end = content.find("\n", i)
-                end = n if end == -1 else end
-                blank(i, end)
-                i = end
-            elif ch == "/" and nxt == "*":
-                end = content.find("*/", i + 2)
-                end = n if end == -1 else end + 2
-                blank(i, end)
-                i = end
-            elif ch == "@" and nxt in ("'", '"'):
-                quote = nxt
-                end = content.find(quote, i + 2)
-                end = n if end == -1 else end
-                blank(i + 2, end)
-                i = end + 1
-            elif ch in ("'", '"'):
-                j = i + 1
-                while j < n and content[j] != ch and content[j] != "\n":
-                    j += 2 if content[j] == "\\" else 1
-                end = min(j, n)
-                blank(i + 1, end)
-                i = end + 1
-            else:
-                i += 1
-        return "".join(out)
+                if content[content.rfind("\n", 0, start) + 1 : start].strip():
+                    position = start + 1
+                    continue
+            elif match.lastindex is not None and content[match.start()] == "@":
+                position = end + 1  # Past the closing quote.
+            text = content[start:end]
+            masked.append(content[copied:start])
+            masked.append(" " * len(text) if "\n" not in text else _NOT_NEWLINE.sub(" ", text))
+            copied = end
+        masked.append(content[copied:])
+        return "".join(masked)
 
     @staticmethod
     def split_parameters(params_str: str, source: Optional[str] = None) -> List[str]:
@@ -176,16 +165,21 @@ class GMLScanner:
 
     def scan_content(self, content: str, file_path: Path) -> Tuple[List[Symbol], List[SymbolReference]]:
         """Scan provided GML content for symbols and references."""
+        masked = self.scan_definitions(content, file_path)
+        self._scan_references(masked, file_path, content.split("\n"))
+        return self.symbols, self.references
+
+    def scan_definitions(self, content: str, file_path: Path) -> str:
+        """Find what ``content`` defines, leaving it in ``symbols``; return the masked text."""
         self.symbols = []
         self.references = []
 
-        lines = content.split("\n")
         # Symbol and reference scans run on masked text so comments and strings
         # cannot produce symbols; offsets stay aligned with ``content``.
         masked = self.mask_comments_and_strings(content)
 
         # Extract doc comments for functions (from the real text)
-        doc_comments = self._extract_doc_comments(lines)
+        doc_comments = self._extract_doc_comments(content.split("\n")) if "/" in content else {}
 
         # Find function definitions
         self._scan_functions(masked, file_path, doc_comments, content)
@@ -199,10 +193,7 @@ class GMLScanner:
         # Find globalvar declarations
         self._scan_globalvars(masked, file_path)
 
-        # Find references (word tokens that could be symbol usages)
-        self._scan_references(masked, file_path, lines)
-
-        return self.symbols, self.references
+        return masked
 
     def scan_file(self, file_path: Path) -> Tuple[List[Symbol], List[SymbolReference]]:
         """Scan a single GML file for symbols and references.
@@ -261,14 +252,13 @@ class GMLScanner:
             close_index = self._balanced_close(content, open_index) if open_index != -1 else -1
             if close_index == -1:
                 continue
-            after = content[close_index + 1 :]
-            is_constructor = re.match(r"\s*(?::\s*\w+\s*\([^)]*\)\s*)?constructor\b", after) is not None
+            is_constructor = _CONSTRUCTOR.match(content, close_index + 1) is not None
 
             # Parse parameters on top-level commas
             params = self.split_parameters(content[open_index + 1 : close_index], source[open_index + 1 : close_index])
 
             # Calculate line number
-            line_num = content[: match.start(1)].count("\n") + 1
+            line_num = content.count("\n", 0, match.start(1)) + 1
 
             # Check for doc comment
             doc = doc_comments.get(line_num - 1) or doc_comments.get(line_num)
@@ -294,7 +284,7 @@ class GMLScanner:
             enum_name = match.group(1)
             enum_body = match.group(2)
 
-            line_num = content[: match.start(1)].count("\n") + 1
+            line_num = content.count("\n", 0, match.start(1)) + 1
 
             # Add the enum itself
             self.symbols.append(
@@ -312,7 +302,7 @@ class GMLScanner:
                 name_match = re.match(r"([A-Za-z_]\w*)", item)
                 if name_match:
                     value_name = name_match.group(1)
-                    value_line = content[: body_offset + item_index].count("\n") + 1
+                    value_line = content.count("\n", 0, body_offset + item_index) + 1
                     self.symbols.append(
                         Symbol(
                             name=value_name,
@@ -326,7 +316,7 @@ class GMLScanner:
         """Scan for macro definitions."""
         for match in self.PATTERNS["macro"].finditer(content):
             name = match.group(1)
-            line_num = content[: match.start(1)].count("\n") + 1
+            line_num = content.count("\n", 0, match.start(1)) + 1
 
             self.symbols.append(
                 Symbol(name=name, kind=SymbolKind.MACRO, location=SymbolLocation(file_path=file_path, line=line_num))
@@ -336,7 +326,7 @@ class GMLScanner:
         """Scan for globalvar declarations."""
         for match in self.PATTERNS["globalvar"].finditer(content):
             name = match.group(1)
-            line_num = content[: match.start(1)].count("\n") + 1
+            line_num = content.count("\n", 0, match.start(1)) + 1
 
             self.symbols.append(
                 Symbol(
@@ -344,29 +334,40 @@ class GMLScanner:
                 )
             )
 
+    def reference_places(self, masked: str) -> Dict[str, List[Tuple[int, int]]]:
+        """Every word of masked GML that could name a symbol, with the (line, column) of each use.
+
+        Call it after the definitions were scanned: a short name counts only if this file defines it.
+        """
+        defined_here = {s.name for s in self.symbols}
+        places: Dict[str, List[Tuple[int, int]]] = {}
+        for line_num, line in enumerate(masked.split("\n"), start=1):
+            for match in self.WORD_PATTERN.finditer(line):
+                word = match.group()
+                if word in places:
+                    places[word].append((line_num, match.start()))
+                else:
+                    places[word] = [(line_num, match.start())]
+        # Judged once per name, not once per use. A short lowercase name is most likely a local
+        # variable; this is a heuristic, not perfect.
+        return {
+            word: uses
+            for word, uses in places.items()
+            if word not in self.BUILTINS
+            and len(word) >= 2
+            and not (word[0].islower() and len(word) < 4 and word not in defined_here)
+        }
+
     def _scan_references(self, content: str, file_path: Path, lines: List[str]):
         """Scan masked ``content`` for potential symbol references (context from ``lines``)."""
-        # Get names of symbols defined in this file to help with filtering
-        defined_here = {s.name for s in self.symbols}
-
-        for line_num, clean_line in enumerate(content.split("\n"), start=1):
-            line = lines[line_num - 1] if line_num - 1 < len(lines) else clean_line
-            for match in self.WORD_PATTERN.finditer(clean_line):
-                word = match.group(1)
-
-                # Skip builtins and very short names
-                if word in self.BUILTINS or len(word) < 2:
-                    continue
-
-                # Skip if it looks like a local variable (lowercase start, short)
-                # This is a heuristic - not perfect
-                if word[0].islower() and len(word) < 4 and word not in defined_here:
-                    continue
-
-                self.references.append(
-                    SymbolReference(
-                        symbol_name=word,
-                        location=SymbolLocation(file_path=file_path, line=line_num, column=match.start()),
-                        context=line.strip()[:100],  # First 100 chars for context
-                    )
-                )
+        uses = sorted(
+            (line, column, word) for word, places in self.reference_places(content).items() for line, column in places
+        )
+        self.references.extend(
+            SymbolReference(
+                symbol_name=word,
+                location=SymbolLocation(file_path=file_path, line=line, column=column),
+                context=lines[line - 1].strip()[:100],  # First 100 chars for context
+            )
+            for line, column, word in uses
+        )
