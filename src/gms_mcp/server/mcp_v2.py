@@ -239,6 +239,7 @@ class MCPV2Runtime:
     @asynccontextmanager
     async def lifespan(self, _server):
         """Own the demand-driven watcher and cancel it deterministically."""
+        self.project_access_policy.list_ahead()
         async with anyio.create_task_group() as task_group:
             task_group.start_soon(self.watch_project)
             try:

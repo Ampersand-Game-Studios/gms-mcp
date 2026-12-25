@@ -58,6 +58,27 @@ def settled(monkeypatch):
 # ---------------------------------------------------------------------------
 
 
+def test_a_server_starts_before_listing_a_project_and_still_refuses_an_unsafe_one(project, tmp_path, monkeypatch):
+    from gms_mcp.server.project import ProjectAccessError, ProjectAccessPolicy
+
+    outside = tmp_path / "outside.gml"
+    outside.write_text("secret")
+    try:
+        (project / "objects/o_0/Step_0.gml").symlink_to(outside)
+    except OSError as exc:
+        pytest.skip(f"Cannot create symlink: {exc}")
+    monkeypatch.setenv("GM_PROJECT_ROOT", str(project))
+
+    policy = ProjectAccessPolicy.from_server_environment()
+    policy.list_ahead()
+    for reading in (True, False):
+        with pytest.raises(ProjectAccessError):
+            policy.authorize(".", reading=reading)
+
+    (project / "objects/o_0/Step_0.gml").unlink()
+    assert policy.authorize(".") == project
+
+
 @pytest.mark.skipif(os.name == "nt", reason="the shortcut is off on Windows")
 def test_reading_check_lists_only_changed_directories(project, settled, monkeypatch):
     assert_project_tree_contained(project, reading=True)

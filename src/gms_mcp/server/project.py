@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
@@ -96,12 +98,22 @@ class ProjectAccessPolicy:
 
     @classmethod
     def from_server_environment(cls) -> "ProjectAccessPolicy":
-        from gms_helpers.path_safety import assert_project_tree_contained
-
+        """Pin the project. Its files are checked by every call, so starting does not wait for a walk of them."""
         default_candidate = _server_default_candidate()
         project_root = resolve_project_directory(default_candidate).resolve(strict=True)
-        assert_project_tree_contained(project_root, reading=True)
         return cls(project_root=project_root, lexical_root=_lexical_server_path(default_candidate))
+
+    def list_ahead(self) -> None:
+        """List the project in the background, so that the first call finds it already listed."""
+        threading.Thread(target=self._list_ahead, name="gms-project-listing", daemon=True).start()
+
+    def _list_ahead(self) -> None:
+        from gms_helpers.exceptions import ValidationError
+        from gms_helpers.path_safety import keep_project_listing
+
+        # Whatever is wrong with the project, the first call that needs it reports.
+        with contextlib.suppress(OSError, ValueError, ValidationError):
+            keep_project_listing(self.project_root)
 
     def authorize(self, project_root: str | None, *, reading: bool = False) -> Path:
         """Resolve a request to the pinned project and check its files; see the two parts below."""
