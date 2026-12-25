@@ -1,14 +1,13 @@
-"""One worker process kept for the handlers that only read the project.
+"""One worker process kept for typed handlers.
 
-A disposable worker spends most of a small read starting Python, and forgets what it learned about
+A disposable worker spends most of a small call starting Python, and forgets what it learned about
 thousands of unchanged files. The kept one answers the same requests the same way, one at a time.
-It is only a shortcut: whenever it is busy, gone or gives no answer, the caller runs the request in
-a disposable worker, which a read allows.
+It is only a shortcut: whenever it is busy or gone, the caller runs the request in a disposable
+worker. It says when it has taken a request, so one that may have changed something is never run twice.
 """
 
 from __future__ import annotations
 
-import argparse
 import atexit
 import contextlib
 import json
@@ -19,39 +18,36 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
-# Each of these returns what it found and writes nothing to the project, unless asked to fix it.
-READ_ONLY_HANDLERS = frozenset(
-    {
-        ("gms_helpers.commands.diagnostics_commands", "handle_diagnostics"),
-        ("gms_helpers.commands.event_commands", "handle_event_list"),
-        ("gms_helpers.commands.event_commands", "handle_event_validate"),
-        ("gms_helpers.commands.maintenance_commands", "handle_maintenance_lint"),
-        ("gms_helpers.commands.maintenance_commands", "handle_maintenance_list_orphans"),
-        ("gms_helpers.commands.maintenance_commands", "handle_maintenance_validate_json"),
-        ("gms_helpers.commands.maintenance_commands", "handle_maintenance_validate_paths"),
-        ("gms_helpers.commands.room_commands", "handle_room_instance_list"),
-        ("gms_helpers.commands.room_commands", "handle_room_layer_list"),
-        ("gms_helpers.commands.room_commands", "handle_room_list"),
-        ("gms_helpers.commands.sprite_commands", "handle_sprite_frame_count"),
-        ("gms_helpers.commands.symbol_commands", "handle_find_definition"),
-        ("gms_helpers.commands.symbol_commands", "handle_find_references"),
-        ("gms_helpers.commands.symbol_commands", "handle_list_symbols"),
-    }
-)
+# What the worker writes, on a line of its own, once it has taken a request and before it runs it.
+_TAKEN = b"taken\n"
 
 
-def only_reads(module_name: str, qualname: str, args: argparse.Namespace) -> bool:
-    """Whether this call is one of the reads that the kept process may answer."""
-    if (module_name, qualname) not in READ_ONLY_HANDLERS:
-        return False
-    from gms_helpers.operation_policy import is_project_mutation
+class KeptCall:
+    """One request handed to the kept process."""
 
-    return not is_project_mutation(qualname.removeprefix("handle_").replace("_", "-"), args)
+    def __init__(self, process: subprocess.Popen[bytes], lines: queue.SimpleQueue[bytes]):
+        self.process = process
+        self.taken = False
+        self.answered = False
+        self._lines = lines
+
+    def wait(self, seconds: float | None) -> bytes | None:
+        """The answer, None when the time is up, or an empty answer from a process that ended."""
+        deadline = None if seconds is None else time.monotonic() + seconds
+        while True:
+            try:
+                line = self._lines.get(timeout=None if deadline is None else max(0.0, deadline - time.monotonic()))
+            except queue.Empty:
+                return None
+            if line != _TAKEN:
+                self.answered = bool(line)
+                return line
+            self.taken = True
 
 
-class DirectReader:
+class KeptWorker:
     """The kept worker process and the one request it may be answering."""
 
     def __init__(self) -> None:
@@ -61,34 +57,24 @@ class DirectReader:
         self._answers: queue.SimpleQueue[bytes] = queue.SimpleQueue()
 
     @contextlib.contextmanager
-    def request(self, command: list[str], environment: dict[str, str], request: dict[str, Any]):
-        """Yield the process and a ``wait(seconds)`` for its answer, or None when it cannot take it.
+    def request(
+        self, command: list[str], environment: dict[str, str], request: dict[str, Any]
+    ) -> Iterator[KeptCall | None]:
+        """Yield the call that was handed over, or None when the process cannot take one now.
 
-        ``wait`` gives the answer, None when the time is up, and an empty answer from a process that
-        ended. A caller that leaves without an answer stops the process.
+        A caller that leaves without an answer stops the process.
         """
         if not self._busy.acquire(blocking=False):
             yield None
             return
-        answered = False
+        call = None
         try:
             process = self._start(command, environment)
-            if process is None or not self._send(process, request):
-                yield None
-                return
-
-            def wait(seconds: float | None) -> bytes | None:
-                nonlocal answered
-                try:
-                    answer = self._answers.get(timeout=seconds)
-                except queue.Empty:
-                    return None
-                answered = bool(answer)
-                return answer
-
-            yield process, wait
+            if process is not None and self._send(process, request):
+                call = KeptCall(process, self._answers)
+            yield call
         finally:
-            if not answered:
+            if call is None or not call.answered:
                 self._stop()
             self._busy.release()
 
@@ -114,7 +100,7 @@ class DirectReader:
         self._process, self._environment = process, environment
         self._answers = queue.SimpleQueue()
         threading.Thread(
-            target=self._read_answers, args=(process, self._answers), name="gms-mcp-reader", daemon=True
+            target=self._read_answers, args=(process, self._answers), name="gms-mcp-kept-worker", daemon=True
         ).start()
         return process
 
@@ -157,8 +143,8 @@ class DirectReader:
                 self._busy.release()
 
 
-READER = DirectReader()
-atexit.register(READER.close)
+WORKER = KeptWorker()
+atexit.register(WORKER.close)
 
 # ---------------------------------------------------------------------------
 # In the worker process
@@ -170,6 +156,7 @@ _IDLE_SECONDS = 300.0
 
 def serve(run_request: Callable[[dict[str, Any]], dict[str, Any]]) -> int:
     """Answer one JSON request per line until the input ends or none has come for a while."""
+    from gms_helpers.exceptions import GMSError
     from gms_helpers.path_safety import keep_project_listing
 
     # Only answers may reach the pipe, whatever a library or a child process prints.
@@ -180,22 +167,45 @@ def serve(run_request: Callable[[dict[str, Any]], dict[str, Any]]) -> int:
     os.dup2(nowhere, 1)
     sys.stdin = open(os.devnull, encoding="utf-8")
 
-    waiting_since: list[float | None] = [time.monotonic()]
+    # Held while a request is answered, so the process never leaves with one in its hands.
+    answering = threading.Lock()
+    idle_since = time.monotonic()
 
     def leave_when_idle() -> None:
         while True:
-            since = waiting_since[0]
-            remaining = _IDLE_SECONDS if since is None else since + _IDLE_SECONDS - time.monotonic()
-            if remaining <= 0:
-                os._exit(0)
+            with answering:
+                remaining = idle_since + _IDLE_SECONDS - time.monotonic()
+                if remaining <= 0:
+                    os._exit(0)
             time.sleep(max(remaining, 1.0))
 
     threading.Thread(target=leave_when_idle, daemon=True).start()
     for line in requests:
-        waiting_since[0] = None
-        request = json.loads(line)
-        keep_project_listing(Path(request["project_root"]))
-        answers.write(json.dumps(run_request(request)).encode("ascii") + b"\n")
-        answers.flush()
-        waiting_since[0] = time.monotonic()
+        with answering:
+            answers.write(_TAKEN)
+            answers.flush()
+            request = json.loads(line)
+            with _environment_of(request.pop("environment")):
+                # Only a head start: a project it cannot list is the handler's to report.
+                with contextlib.suppress(OSError, GMSError):
+                    keep_project_listing(Path(request["project_root"]))
+                answer = run_request(request)
+            answers.write(json.dumps(answer).encode("ascii") + b"\n")
+            answers.flush()
+            idle_since = time.monotonic()
     return 0
+
+
+@contextlib.contextmanager
+def _environment_of(request_environment: dict[str, str]) -> Iterator[None]:
+    """The process's environment with what belongs to this request, put back afterwards."""
+    before = dict(os.environ)
+    os.environ.update(request_environment)
+    try:
+        yield
+    finally:
+        for name in os.environ.keys() - before.keys():
+            del os.environ[name]
+        for name, value in before.items():
+            if os.environ.get(name) != value:
+                os.environ[name] = value

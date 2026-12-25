@@ -29,6 +29,8 @@ from mcp_types import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gms_helpers.path_safety import look_again
+
 from .project import ProjectAccessPolicy
 
 
@@ -612,6 +614,7 @@ class ResolutionRuntime:
             stale_evidence=stale,
         )
         require_form_elicitation_capability(ctx)
+        look_again()  # The answer can take as long as the person asked does.
         return Elicit(self._message(policy, evidence, fingerprint, stale, revision, authorized_root), schema)
 
     def safe_delete_resolver(self, tool_name: str):

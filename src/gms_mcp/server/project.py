@@ -104,14 +104,13 @@ class ProjectAccessPolicy:
         return cls(project_root=project_root, lexical_root=_lexical_server_path(default_candidate))
 
     def authorize(self, project_root: str | None, *, reading: bool = False) -> Path:
-        """Resolve a request to the pinned project or reject it without echoing paths.
+        """Resolve a request to the pinned project and check its files; see the two parts below."""
+        self.authorize_root(project_root)
+        self.check_tree(reading=reading)
+        return self.project_root
 
-        ``reading`` is for calls that do not write to the project, or that write through a
-        transaction, which checks the whole tree again under the project lock.
-        """
-        from gms_helpers.exceptions import ValidationError
-        from gms_helpers.path_safety import assert_project_tree_contained
-
+    def authorize_root(self, project_root: str | None) -> Path:
+        """Resolve a request to the pinned project or reject it without echoing paths."""
         raw = str(project_root or "").strip()
         if not raw or raw == ".":
             candidate = self.project_root
@@ -140,13 +139,23 @@ class ProjectAccessPolicy:
             raise ProjectAccessError(
                 "Project access denied: the requested path resolves to a different GameMaker project."
             )
+        return self.project_root
+
+    def check_tree(self, *, reading: bool = False) -> None:
+        """Reject a project whose files lead outside it, without echoing paths.
+
+        ``reading`` is for calls that do not write to the project, or that write through a
+        transaction, which checks the whole tree again under the project lock.
+        """
+        from gms_helpers.exceptions import ValidationError
+        from gms_helpers.path_safety import assert_project_tree_contained
+
         try:
             assert_project_tree_contained(self.project_root, reading=reading)
         except (OSError, ValueError, ValidationError):
             raise ProjectAccessError(
                 "Project access denied: the approved project contains an unsafe filesystem link."
             ) from None
-        return self.project_root
 
 
 def _stable_project_candidate(project_root: str | None) -> Path:

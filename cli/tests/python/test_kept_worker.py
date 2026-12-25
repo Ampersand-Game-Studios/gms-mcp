@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from gms_mcp.server import direct, direct_reader
-from gms_mcp.server.direct_reader import READ_ONLY_HANDLERS, DirectReader, only_reads
+from gms_mcp.server import direct
+from gms_mcp.server.kept_worker import KeptWorker
 
 
 def read_probe(args):
@@ -31,7 +31,13 @@ def read_probe(args):
             os._exit(3)
     if getattr(args, "fail", False):
         raise RuntimeError("broken read")
-    return {"ok": True, "pid": os.getpid(), "cwd": os.getcwd(), "text": getattr(args, "text", None)}
+    return {
+        "ok": True,
+        "pid": os.getpid(),
+        "cwd": os.getcwd(),
+        "text": getattr(args, "text", None),
+        "environment": list(os.environ) if getattr(args, "environment", False) else None,
+    }
 
 
 @pytest.fixture
@@ -42,9 +48,8 @@ def project(tmp_path):
 
 @pytest.fixture
 def reader(monkeypatch):
-    kept = DirectReader()
-    monkeypatch.setattr(direct, "READER", kept)
-    monkeypatch.setattr(direct_reader, "READ_ONLY_HANDLERS", {(read_probe.__module__, "read_probe")})
+    kept = KeptWorker()
+    monkeypatch.setattr(direct, "WORKER", kept)
     yield kept
     kept.close()
 
@@ -128,12 +133,30 @@ def test_kept_process_sees_every_change_to_the_project(project):
     assert report() == before
 
 
-def test_kept_handlers_exist_and_are_kept_for_reading_only():
-    import importlib
+def test_a_change_is_never_run_twice(project, reader, tmp_path):
+    from gms_helpers.transactions import GameMakerProjectTransaction
 
-    for module, name in READ_ONLY_HANDLERS:
-        assert callable(getattr(importlib.import_module(module), name))
-        assert only_reads(module, name, argparse.Namespace())
-    lint = ("gms_helpers.commands.maintenance_commands", "handle_maintenance_lint")
-    assert not only_reads(*lint, argparse.Namespace(fix=True))
-    assert not only_reads("gms_helpers.commands.maintenance_commands", "handle_maintenance_auto", argparse.Namespace())
+    ask(project)
+    marker = tmp_path / "die"
+    marker.write_text("", encoding="utf-8")
+    transaction = GameMakerProjectTransaction(project, "probe")
+    transaction.begin()
+    try:
+        answer = ask(project, die=str(marker))
+        assert not answer.ok and "exited without a response" in (answer.error or "")
+        assert not marker.exists()
+        again = ask(project, environment=True)
+        assert again.ok and "GMS_MCP_TRANSACTION_ROOT" in again.result["environment"]
+    finally:
+        transaction.rollback()
+        transaction.cleanup()
+    after = ask(project, environment=True)
+    assert after.pid == again.pid
+    assert "GMS_MCP_TRANSACTION_ROOT" not in after.result["environment"]
+
+
+def test_a_process_that_left_before_taking_the_call_is_replaced(project, reader):
+    ask(project)
+    reader._process.kill()
+    reader._process.wait()
+    assert ask(project).ok

@@ -25,7 +25,13 @@ from .exceptions import GMSError, ValidationError
 from .gamemaker_machine_lock import GameMakerMachineLock, _lock_path
 from .run_status import ensure_state_directory
 from .trusted_commands import windows_system_executable
-from .path_safety import project_tree_entries
+from .path_safety import (
+    ProjectView,
+    current_project_view,
+    look_again,
+    paths_that_may_differ,
+    project_tree_entries,
+)
 from .utils import load_json_loose
 
 
@@ -421,6 +427,7 @@ def _append_journal_path(
     relative = _journal_relative_path(context, raw_path, dir_fd)
     if relative is None:
         return
+    look_again()
     with _JOURNAL_WRITE_GUARD:
         if relative in context.seen_paths:
             return
@@ -545,7 +552,9 @@ def _transaction_audit_hook(event: str, args: tuple[Any, ...]) -> None:
     if context is None:
         return
 
-    if event == "open" and args and _open_event_is_write(args):
+    if event == "subprocess.Popen":
+        look_again()
+    elif event == "open" and args and _open_event_is_write(args):
         _append_journal_path(context, args[0], event)
     elif event in {"os.remove", "os.rmdir"} and args:
         _append_journal_path(context, args[0], event, args[1] if len(args) > 1 else None)
@@ -706,11 +715,17 @@ def _baseline_cache_file(project_root: Path, filename: str) -> Path:
     return project_root / ".gms_mcp" / "cache" / filename
 
 
-def _state_digest(state: Dict[str, str]) -> str:
-    return hashlib.sha256(json.dumps(state, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+def _state_json(state: Dict[str, str]) -> str:
+    return json.dumps(state, sort_keys=True, separators=(",", ":"))
 
 
-def _load_cached_errors(project_root: Path, filename: str, state: Dict[str, str]) -> List[str] | None:
+def _state_digest(state: Dict[str, str] | str) -> str:
+    """Names one state of the project, given as such or as its ``_state_json``."""
+    text = state if isinstance(state, str) else _state_json(state)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _load_cached_errors(project_root: Path, filename: str, state: Dict[str, str] | str) -> List[str] | None:
     """The errors recorded for the project in exactly this state, if any."""
     try:
         cached = json.loads(_baseline_cache_file(project_root, filename).read_text(encoding="utf-8"))
@@ -1336,9 +1351,12 @@ def _rollback_entry_matches(backup_path: Path, target_path: Path) -> bool:
     return _path_fingerprint(target_path)[0] == _path_fingerprint(backup_path)[0]
 
 
-def _summarize_changes(before: Dict[str, str], after: Dict[str, str]) -> Dict[str, Any]:
-    before_keys = set(before)
-    after_keys = set(after)
+def _summarize_changes(
+    before: Dict[str, str], after: Dict[str, str], among: Iterable[str] | None = None
+) -> Dict[str, Any]:
+    """What differs between two states, which can only be ``among`` these paths when they are given."""
+    before_keys = set(before) if among is None else {path for path in among if path in before}
+    after_keys = set(after) if among is None else {path for path in among if path in after}
     created = sorted(after_keys - before_keys)
     deleted = sorted(before_keys - after_keys)
     modified = sorted(path for path in before_keys & after_keys if before[path] != after[path])
@@ -1676,11 +1694,13 @@ def _directory_identity(path: Path) -> list[int] | None:
     return [info.st_dev, info.st_ino]
 
 
-def _write_state_file(recovery_dir: Path, payload: Dict[str, Any]) -> None:
+def _write_state_file(recovery_dir: Path, payload: Dict[str, Any], *, before_state: str | None = None) -> None:
+    """Replace the transaction's record. ``before_state`` is that member of it, already JSON."""
     temporary = recovery_dir / "state.tmp"
     with temporary.open("w", encoding="utf-8") as stream:
         # Encoded in one go: json.dump writes piece by piece, which takes ten times as long.
-        stream.write(json.dumps(payload, sort_keys=True))
+        text = json.dumps(payload, sort_keys=True)
+        stream.write(text if before_state is None else f'{{"before_state":{before_state},{text[1:]}')
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(temporary, recovery_dir / "state.json")
@@ -1894,6 +1914,10 @@ class GameMakerProjectTransaction:
         self._context_token: contextvars.Token | None = None
         self._project_lock: _ProjectMutationLock | None = None
         self._before_state: Dict[str, str] = {}
+        self._before_json: str | None = None
+        self._before_view: ProjectView | None = None
+        # The only paths that can differ between the two states, once that is known.
+        self._touched: set[str] | None = None
         self._after_state: Dict[str, str] = {}
         self._owned_mutation_state: Dict[str, tuple[Any, ...]] = {}
         self._unproven_owned_paths: set[str] = set()
@@ -1919,15 +1943,38 @@ class GameMakerProjectTransaction:
             "project_root": str(self.project_root),
             "project_root_identity": _directory_identity(self.project_root),
             "tool": self.tool_name,
-            "before_state": self._before_state,
         }
-        _write_state_file(self._tmp_dir, payload)
+        # Only recovery reads the state before the change, and a finished transaction needs none.
+        unfinished = status == "active"
+        before = (self._before_json or _state_json(self._before_state)) if unfinished else "{}"
+        _write_state_file(self._tmp_dir, payload, before_state=before)
 
-    def _recover_interrupted_locked(self) -> None:
+    def _look_for_changes(self) -> None:
+        """Bring the state after the mutation up to date by looking only where something can differ.
+
+        A name that came or went changed its directory, and every write of the mutation is in the
+        journal. An editor saving into an existing file meanwhile is not the mutation's doing; the
+        next transaction finds that file changed and judges the project afresh.
+        """
+        view = current_project_view(self.project_root) if self._before_view is not None else None
+        if view is None or self._before_view is None:
+            self._after_state, self._touched = _snapshot_state(self.project_root), None
+            return
+        prefix = len(os.fspath(self.project_root).rstrip("/")) + 1
+        touched = {path[prefix:] for path in paths_that_may_differ(self._before_view, view)} - {""}
+        touched.update(self._owned_mutation_state)
+        touched.update(parent.as_posix() for path in list(touched) for parent in Path(path).parents)
+        touched.discard(".")
+        self._after_state = _refreshed_state(self.project_root, self._before_state, touched)
+        self._touched = touched
+
+    def _recover_interrupted_locked(self) -> bool:
+        """Undo what a transaction that never finished left behind; False when there was none."""
         directory = self.project_root / ".gms_mcp" / "transactions"
         _assert_plain_infrastructure(self.project_root, directory)
         if not directory.exists():
-            return
+            return False
+        found = False
         for recovery_dir in sorted(directory.iterdir()):
             if not recovery_dir.is_dir() or recovery_dir.is_symlink():
                 raise ValidationError(f"Unsafe transaction recovery entry: {recovery_dir}")
@@ -1936,6 +1983,8 @@ class GameMakerProjectTransaction:
             # Close the lock handle before deletion (required on Windows).
             # Completed status prevents a queued child from activating writes.
             shutil.rmtree(recovery_dir)
+            found = True
+        return found
 
     def _recover_one_locked(self, recovery_dir: Path) -> None:
         state_file = recovery_dir / "state.json"
@@ -2026,7 +2075,8 @@ class GameMakerProjectTransaction:
         The result of the previous commit is reused while the project is byte-for-byte
         unchanged; any external edit invalidates it and costs one extra validation.
         """
-        cached = _load_cached_errors(self.project_root, _VALIDATION_BASELINE_FILE, self._before_state)
+        self._before_json = _state_json(self._before_state)
+        cached = _load_cached_errors(self.project_root, _VALIDATION_BASELINE_FILE, self._before_json)
         if cached is not None:
             return cached
         return list(validate_project_after_mutation(self.project_root).errors)
@@ -2064,9 +2114,11 @@ class GameMakerProjectTransaction:
         try:
             project_lock.acquire()
             # An editor may have replaced a boundary while this process waited.
+            look_again()
             assert_project_tree_contained(self.project_root)
             _assert_plain_infrastructure(self.project_root, self.project_root / ".gms_mcp" / "transactions")
-            self._recover_interrupted_locked()
+            if self._recover_interrupted_locked():
+                look_again()
             self.gamemaker_ide = detect_gamemaker_ide(self.project_root)
             if self.gamemaker_ide is not None:
                 if self.gamemaker_ide["project_open"] and _env_bool(_IDE_BLOCK_ENV, default=False):
@@ -2076,6 +2128,8 @@ class GameMakerProjectTransaction:
                     )
                 self.warnings.append(self.gamemaker_ide["message"])
             self._before_state = _snapshot_state(self.project_root)
+            if not os.environ.get("GMS_MCP_LOCK_DIR", "").strip():
+                self._before_view = current_project_view(self.project_root)
             if not self._strict_validation():
                 self._baseline_errors = self._load_baseline_errors()
             recovery_root = self.project_root / ".gms_mcp" / "transactions"
@@ -2200,6 +2254,8 @@ class GameMakerProjectTransaction:
 
         self.rollback_conflicts = []
         journal_paths = _load_journal_paths(self._journal_path)
+        look_again()
+        self._touched = None
         current_state = _snapshot_state(self.project_root)
         for relative in sorted(_changed_project_paths(self._before_state, current_state) - journal_paths):
             self._add_rollback_conflict(relative, "change was not recorded in the transaction journal")
@@ -2326,6 +2382,7 @@ class GameMakerProjectTransaction:
                 self._add_rollback_conflict(relative, "post-rollback verification did not match original content")
 
         self.rollback_complete = not self.rollback_conflicts
+        look_again()
         self._after_state = _snapshot_state(self.project_root)
         if self.rollback_complete:
             try:
@@ -2348,6 +2405,7 @@ class GameMakerProjectTransaction:
     ) -> Dict[str, Any]:
         if not self._mutation_state_captured:
             self.capture_mutation_state()
+        look_again()
         self.validation = self._validate_after_mutation()
         if not self.validation.success:
             rollback_complete = self.rollback()
@@ -2369,6 +2427,7 @@ class GameMakerProjectTransaction:
                 # their exact owned states even when verification fails.
                 self._mutation_state_captured = False
                 self.capture_mutation_state()
+                look_again()
             if self.compile_verification.get("toolchain_missing"):
                 # Without a runtime or licence nothing here can compile, so the check is owed, not failed.
                 self.warnings.append(
@@ -2378,7 +2437,10 @@ class GameMakerProjectTransaction:
             elif not self.compile_verification.get("ok"):
                 self._handle_failed_compile_verification()
 
-        self._after_state = _snapshot_state(self.project_root)
+        if verify_compile:
+            self._after_state = _snapshot_state(self.project_root)
+        else:
+            self._look_for_changes()
         try:
             if before_commit is not None:
                 try:
@@ -2392,6 +2454,8 @@ class GameMakerProjectTransaction:
                     self._after_state = _refreshed_state(
                         self.project_root, self._after_state, self._owned_mutation_state
                     )
+                    if self._touched is not None:
+                        self._touched.update(self._owned_mutation_state)
             self._sync_mutated_paths()
             self._persist_status("committed")
         except BaseException:
@@ -2490,7 +2554,7 @@ class GameMakerProjectTransaction:
             "rollback_conflicts": self.rollback_conflicts,
             "ownership_checkpoint_captured": self._mutation_state_captured,
             "owned_path_count": len(self._owned_mutation_state),
-            "changes": _summarize_changes(self._before_state, after_state),
+            "changes": _summarize_changes(self._before_state, after_state, self._touched),
             "validation": self.validation.to_dict() if self.validation else None,
             "compile_verification": self.compile_verification,
             "gamemaker_ide": self.gamemaker_ide,

@@ -2,12 +2,13 @@
 Base class for GameMaker asset creation
 """
 
+import os
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Dict, Any, Optional
 
 from .exceptions import AssetExistsError, ProjectNotFoundError
-from .utils import ensure_directory, find_yyp, load_json_loose, save_pretty_json_gm
+from .utils import ensure_directory, find_yyp, read_project_data, save_pretty_json_gm
 
 
 def preflight_asset_destination(
@@ -38,9 +39,9 @@ def preflight_asset_destination(
         collisions.append({"kind": "asset_file", "path": relative_path})
     asset_type_root = root / folder_prefix
     if asset_type_root.is_dir():
-        for sibling in asset_type_root.iterdir():
-            if sibling.name.casefold() == name.casefold() and sibling != asset_folder:
-                collisions.append({"kind": "asset_folder", "path": sibling.relative_to(root).as_posix()})
+        for sibling in os.listdir(asset_type_root):
+            if sibling.casefold() == name.casefold() and asset_type_root / sibling != asset_folder:
+                collisions.append({"kind": "asset_folder", "path": f"{folder_prefix}/{sibling}"})
 
     try:
         yyp_path = find_yyp(root)
@@ -49,7 +50,7 @@ def preflight_asset_destination(
 
         if safe_project_path(root, yyp_path.name) is None:
             raise ValidationError("Unsafe project file path")
-        yyp_data = load_json_loose(yyp_path)
+        yyp_data = read_project_data(yyp_path)
     except ProjectNotFoundError:
         # BaseAsset is also a low-level file factory used by isolated tests and
         # import flows. Without a project index we can still safely reject an

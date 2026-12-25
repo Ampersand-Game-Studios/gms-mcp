@@ -35,6 +35,7 @@ from .server.mcp_v2 import (
     MCP_CACHE_HINTS,
     MCPV2Runtime,
     MutationSerializationMiddleware,
+    OneLookMiddleware,
     ProjectWatchMiddleware,
     UnknownArgumentMiddleware,
 )
@@ -71,6 +72,7 @@ from gms_helpers.operation_policy import (
     operation_scope,
     read_only_mode_enabled,
 )
+from gms_helpers.path_safety import look_again
 
 _HTTP_MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024
 
@@ -155,11 +157,13 @@ def _bind_tool_call(
     bound = signature.bind_partial(*args, **kwargs)
     bound.apply_defaults()
     if "project_root" in bound.arguments:
-        # A project change is checked in full again by its transaction, under the project lock.
-        reading = operation_scope(tool_name) == "read" or _tool_should_use_transaction(tool_name, bound.arguments)
         bound.arguments["project_root"] = str(
-            project_access_policy.authorize(str(bound.arguments.get("project_root") or "."), reading=reading)
+            project_access_policy.authorize_root(str(bound.arguments.get("project_root") or "."))
         )
+        # A reader's files are checked once it shares the project lock, when they are looked at.
+        if operation_scope(tool_name) != "read":
+            # A project change is checked in full again by its transaction, under the project lock.
+            project_access_policy.check_tree(reading=_tool_should_use_transaction(tool_name, bound.arguments))
     normalize_mcp_tool_arguments(tool_name, bound.arguments)
     return dict(bound.arguments), bound.args, bound.kwargs
 
@@ -577,6 +581,7 @@ def _shared_project_read_lock(tool_name: str, arguments: dict[str, Any]):
     except BaseException:
         os.close(descriptor)
         raise
+    look_again()
     try:
         yield
     finally:
@@ -599,6 +604,7 @@ async def _shared_project_read_lock_async(tool_name: str, arguments: dict[str, A
     except BaseException:
         os.close(descriptor)
         raise
+    look_again()
     try:
         yield
     finally:
@@ -676,6 +682,10 @@ def _wrap_tool_registration(
 
             return record_event
 
+        def check_what_is_read(arguments: dict[str, Any]) -> None:
+            if "project_root" in arguments and operation_scope(tool_name) == "read":
+                project_access_policy.check_tree(reading=True)
+
         if inspect.iscoroutinefunction(func):
 
             @functools.wraps(func)
@@ -713,6 +723,7 @@ def _wrap_tool_registration(
                             long_call_progress(arguments.get("ctx"), tool_name, project_access_policy.project_root),
                             _shared_project_read_lock_async(tool_name, arguments),
                         ):
+                            check_what_is_read(arguments)
                             result = await func(*call_args, **call_kwargs)
                     duration_ms = int((time.monotonic() - start) * 1000)
                     execution = get_tool_execution_context() or {}
@@ -820,6 +831,7 @@ def _wrap_tool_registration(
                     )
                 else:
                     with _shared_project_read_lock(tool_name, arguments):
+                        check_what_is_read(arguments)
                         result = func(*call_args, **call_kwargs)
                 duration_ms = int((time.monotonic() - start) * 1000)
                 execution = get_tool_execution_context() or {}
@@ -979,6 +991,7 @@ def build_server(*, http_auth_value: str | None = None, http_auth_issuer_url: st
                 _request_holds_mutation_lock,
                 _is_committed_mutation_result,
             ),
+            OneLookMiddleware(),
         ],
     )
     _wrap_tool_registration(

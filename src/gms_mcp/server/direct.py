@@ -19,7 +19,7 @@ from typing import Any, Callable, TypeVar
 
 from ..telemetry import SUPPRESS_CLI_TELEMETRY_ENV_VAR
 from .child_environment import child_environment
-from .direct_reader import READER, only_reads
+from .kept_worker import WORKER
 from .project import _resolve_project_directory
 from .results import ToolRunResult
 
@@ -133,10 +133,12 @@ def _request_value(value: Any) -> Any:
     return str(value)
 
 
-def _worker_environment(module_root: Path | None) -> dict[str, str]:
-    from gms_helpers.transactions import transaction_subprocess_environment
+# These start the compiler and the game, which need a process tree of their own to be stopped with.
+_ALWAYS_DISPOSABLE = frozenset({"handle_runner_compile", "handle_runner_run", "handle_runner_stop"})
 
-    environment = child_environment(transaction_subprocess_environment())
+
+def _worker_environment(module_root: Path | None) -> dict[str, str]:
+    environment = child_environment()
     environment[SUPPRESS_CLI_TELEMETRY_ENV_VAR] = "1"
     environment["PYTHONDONTWRITEBYTECODE"] = "1"
     environment["PYTHONSAFEPATH"] = "1"
@@ -153,7 +155,9 @@ def _run_direct(
     timeout_seconds: int | None = None,
     normalize_result: bool = True,
 ) -> ToolRunResult:
-    """Run one typed handler in a disposable child process."""
+    """Run one typed handler in a child process: the kept one, or a disposable one."""
+    from gms_helpers.transactions import transaction_subprocess_environment
+
     project_directory = _resolve_project_directory(project_root)
     module_name, qualname, module_root = _handler_reference(handler)
     request = {
@@ -171,6 +175,7 @@ def _run_direct(
         "gms_mcp.server.direct_worker",
     ]
     worker_environment = _worker_environment(module_root)
+    transaction_environment = transaction_subprocess_environment()
     cancellation_requested = _DIRECT_CANCELLATION.get()
     deadline = started + timeout_seconds if timeout_seconds and timeout_seconds > 0 else None
 
@@ -225,7 +230,8 @@ def _run_direct(
             stdout=str(payload.get("stdout") or ""),
             stderr=str(payload.get("stderr") or "") + worker_stderr,
             direct_used=True,
-            exit_code=payload.get("exit_code") if payload.get("exit_code") is not None else process.returncode,
+            # The kept process has no exit code of its own: it answered, and lives on.
+            exit_code=payload.get("exit_code") if payload.get("exit_code") is not None else process.returncode or 0,
             error=str(error_text) if error_text else None,
             pid=process.pid,
             elapsed_seconds=time.monotonic() - started,
@@ -235,19 +241,39 @@ def _run_direct(
             result=result_value,
         )
 
-    if only_reads(module_name, qualname, args):
-        with READER.request([*command, "--serve"], worker_environment, request) as kept:
-            while kept is not None:
-                process, wait_for_answer = kept
-                answer = wait_for_answer(next_wait())
+    def no_answer(process: subprocess.Popen[bytes], worker_stderr: str) -> ToolRunResult:
+        return ToolRunResult(
+            ok=False,
+            stdout="",
+            stderr=worker_stderr,
+            direct_used=True,
+            exit_code=process.poll(),
+            error=f"Direct worker exited without a response (exit {process.poll()})",
+            pid=process.pid,
+            elapsed_seconds=time.monotonic() - started,
+            command=command,
+            cwd=str(project_directory),
+            execution_mode="direct:isolated",
+        )
+
+    if qualname not in _ALWAYS_DISPOSABLE:
+        kept_request = {**request, "environment": transaction_environment}
+        with WORKER.request([*command, "--serve"], worker_environment, kept_request) as call:
+            while call is not None:
+                answer = call.wait(next_wait())
                 if answer:
-                    return finished(process, json.loads(answer), "")
+                    return finished(call.process, json.loads(answer), "")
                 if answer is not None:
-                    break  # It ended without answering; a read can simply be asked again.
+                    if not call.taken or not transaction_environment:
+                        break  # Every change to the project runs in a transaction; the rest can be asked again.
+                    with contextlib.suppress(subprocess.TimeoutExpired):
+                        call.process.wait(timeout=5)
+                    return no_answer(call.process, "")
                 stop_reason = reason_to_stop()
                 if stop_reason is not None:
-                    return stopped(process, stop_reason)
+                    return stopped(call.process, stop_reason)
 
+    worker_environment.update(transaction_environment)
     with contextlib.ExitStack() as resources:
         ownership_manifest_path = None
         if getattr(handler, "__name__", "") in {"handle_runner_compile", "handle_runner_run"}:
@@ -282,24 +308,11 @@ def _run_direct(
                 cleanup_macos_ownership_manifest(ownership_manifest_path)
                 return result
 
-        elapsed = time.monotonic() - started
         if not response:
             from .macos_runner_timeout import cleanup_macos_ownership_manifest
 
             cleanup_macos_ownership_manifest(ownership_manifest_path)
-            return ToolRunResult(
-                ok=False,
-                stdout="",
-                stderr=worker_stderr.decode("utf-8", errors="replace"),
-                direct_used=True,
-                exit_code=process.returncode,
-                error=f"Direct worker exited without a response (exit {process.returncode})",
-                pid=process.pid,
-                elapsed_seconds=elapsed,
-                command=command,
-                cwd=str(project_directory),
-                execution_mode="direct:isolated",
-            )
+            return no_answer(process, worker_stderr.decode("utf-8", errors="replace"))
 
         try:
             payload = json.loads(response)
@@ -317,7 +330,7 @@ def _run_direct(
                 exit_code=process.returncode,
                 error=f"Direct worker returned an invalid response: {exc}",
                 pid=process.pid,
-                elapsed_seconds=elapsed,
+                elapsed_seconds=time.monotonic() - started,
                 command=command,
                 cwd=str(project_directory),
                 execution_mode="direct:isolated",

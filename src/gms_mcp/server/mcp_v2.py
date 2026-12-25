@@ -306,6 +306,24 @@ class MutationSerializationMiddleware:
             return result
 
 
+class OneLookMiddleware:
+    """Let everything one tool call does share one pass over the project's folders.
+
+    It comes after the wait for other mutations, so the pass sees what they did. Compiles and games
+    outlast any one look, and make their own.
+    """
+
+    async def __call__(self, ctx: ServerRequestContext[Any, Any], call_next: CallNext) -> HandlerResult:
+        from gms_helpers.operation_policy import operation_scope
+        from gms_helpers.path_safety import one_look
+
+        name = ctx.params.get("name") if isinstance(ctx.params, Mapping) else getattr(ctx.params, "name", None)
+        if ctx.method != "tools/call" or operation_scope(str(name)) not in {"project", "read", "cache"}:
+            return await call_next(ctx)
+        with one_look():
+            return await call_next(ctx)
+
+
 class UnknownArgumentMiddleware:
     """Refuse a tool call that names an argument the tool does not have.
 
