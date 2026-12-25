@@ -317,7 +317,10 @@ def test_file_memory_asks_again_only_after_a_change(tmp_path, settled):
     target = tmp_path / "a.txt"
     target.write_text("one", encoding="utf-8")
     assert [memory(target), memory(target)] == ["one", "one"] and len(asked) == 1
+    before = target.stat().st_mtime_ns
     target.write_text("two", encoding="utf-8")
+    # Both writes can fall within one step of a coarse clock; the next test covers that case.
+    os.utime(target, ns=(before + 1_000_000_000, before + 1_000_000_000))
     assert memory(target) == "two"
     target.unlink()
     with pytest.raises(FileNotFoundError):

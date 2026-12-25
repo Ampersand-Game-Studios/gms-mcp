@@ -56,7 +56,9 @@ def ask(project, timeout=30, **args):
 def test_one_process_answers_every_read(project, reader):
     first, second = ask(project, text="é\u2028\n", noise=True), ask(project)
     assert first.ok and second.ok
-    assert first.result["pid"] == second.result["pid"] == first.pid != os.getpid()
+    # A Windows virtual environment starts Python through a launcher, which has an id of its own.
+    assert first.pid == second.pid
+    assert first.result["pid"] == second.result["pid"] != os.getpid()
     assert Path(first.result["cwd"]) == project
     assert first.result["text"] == "é\u2028\n"
     assert first.stdout.endswith("printed\n")
@@ -65,7 +67,7 @@ def test_one_process_answers_every_read(project, reader):
 def test_a_failed_read_is_reported_and_the_process_stays(project, reader):
     failed = ask(project, fail=True)
     assert not failed.ok and "broken read" in (failed.error or "")
-    assert ask(project).result["pid"] == failed.pid
+    assert ask(project).pid == failed.pid
 
 
 def test_a_process_that_dies_is_replaced_by_a_disposable_worker(project, reader, tmp_path):
@@ -84,9 +86,9 @@ def test_a_changed_environment_starts_another_process(project, reader, monkeypat
 
 
 def test_a_timeout_stops_the_process(project, reader):
-    pid = ask(project).result["pid"]
+    kept = ask(project).pid
     late = ask(project, timeout=1, sleep=30)
-    assert late.timed_out and not late.ok and late.pid == pid
+    assert late.timed_out and not late.ok and late.pid == kept
     assert reader._process is None
     assert ask(project).ok
 
