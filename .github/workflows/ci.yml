@@ -139,7 +139,12 @@ jobs:
         run: |
           $files = @(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 3)
           if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { exit 1 }
-          uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q @files
+          uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q @files --junit-xml junit.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: t-win-${{ matrix.python-version }}-${{ matrix.shard }}
+          path: junit.xml
 
   package_and_smoke:
     name: Package & MCP Smoke (${{ matrix.os }})
@@ -581,7 +586,12 @@ jobs:
         env:
           UV_PROJECT_ENVIRONMENT: .venv-3.12
           PYTHONDONTWRITEBYTECODE: "1"
-        run: uv run --frozen python3 cli/tests/python/run_all_tests.py -m "not wheel"
+        run: uv run --frozen python3 cli/tests/python/run_all_tests.py -m "not wheel" --junit-xml junit.xml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: t-mac
+          path: junit.xml
 
       - name: Run macOS runner, session, and process-safety tests (Py3.11 & Py3.13)
         env:
