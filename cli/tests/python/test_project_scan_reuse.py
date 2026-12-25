@@ -442,6 +442,7 @@ def test_a_project_kept_in_the_home_folder_itself_still_works(project, monkeypat
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the shortcut is off on Windows")
 def test_one_call_looks_at_the_folders_once_until_it_is_told_to_look_again(project, settled, monkeypatch):
     passes = []
     look_at = path_safety._current_view
@@ -464,6 +465,7 @@ def test_one_call_looks_at_the_folders_once_until_it_is_told_to_look_again(proje
         assert len(passes) == 2
 
 
+@pytest.mark.skipif(os.name == "nt", reason="the shortcut is off on Windows")
 def test_another_process_lists_only_the_folders_this_one_listed_again(project, settled, monkeypatch):
     root_text = os.fspath(project)
     ours, theirs = {}, {}
