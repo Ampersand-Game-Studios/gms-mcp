@@ -538,19 +538,11 @@ jobs:
           if-no-files-found: error
 
   mac_runner_session:
-    name: macOS Suite (Py3.12 shard ${{ matrix.shard }}/2) & Runner/Session (Py${{ matrix.session_python }})
+    name: macOS Runner/Session (Py3.11, 3.12, 3.13)
     needs: [preflight]
     if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
     runs-on: macos-15
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - shard: 1
-            session_python: "3.11"
-          - shard: 2
-            session_python: "3.13"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -559,25 +551,22 @@ jobs:
           version: "0.14.0"
           enable-cache: true
           cache-dependency-glob: uv.lock
-          cache-suffix: macos-py3.12-py${{ matrix.session_python }}
+          cache-suffix: macos-all-py
 
-      - name: Install both Python environments
+      - name: Install Python 3.11, 3.12, and 3.13 environments
         run: |
           UV_PROJECT_ENVIRONMENT=.venv-3.12 uv sync --frozen --all-extras --python 3.12
-          UV_PROJECT_ENVIRONMENT=.venv-session uv sync --frozen --all-extras --python ${{ matrix.session_python }}
+          UV_PROJECT_ENVIRONMENT=.venv-3.11 uv sync --frozen --all-extras --python 3.11
+          UV_PROJECT_ENVIRONMENT=.venv-3.13 uv sync --frozen --all-extras --python 3.13
 
-      - name: Run macOS suite shard (Py3.12)
+      - name: Run full macOS suite (Py3.12)
         env:
           UV_PROJECT_ENVIRONMENT: .venv-3.12
           PYTHONDONTWRITEBYTECODE: "1"
-          GMS_TEST_SUITE: "1"
-        run: |
-          files="$(uv run --frozen python3 scripts/select_test_shard.py --index ${{ matrix.shard }} --total 2)"
-          uv run --frozen python3 -m pytest -n auto --dist=worksteal -m "not wheel" -q $files
+        run: uv run --frozen python3 cli/tests/python/run_all_tests.py -m "not wheel"
 
-      - name: Run macOS runner, session, and process-safety tests (Py${{ matrix.session_python }})
+      - name: Run macOS runner, session, and process-safety tests (Py3.11 & Py3.13)
         env:
-          UV_PROJECT_ENVIRONMENT: .venv-session
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
           suite=(
@@ -592,7 +581,14 @@ jobs:
             cli/tests/python/test_verification_policy.py
             cli/tests/python/test_security_process_install.py
           )
-          uv run --frozen python3 -m pytest -n auto --dist=worksteal -q "${suite[@]}"
+          UV_PROJECT_ENVIRONMENT=.venv-3.11 uv run --frozen python3 -m pytest -n auto --dist=worksteal -q "${suite[@]}" &
+          p311=$!
+          UV_PROJECT_ENVIRONMENT=.venv-3.13 uv run --frozen python3 -m pytest -n auto --dist=worksteal -q "${suite[@]}" &
+          p313=$!
+          rc=0
+          wait "$p311" || rc=1
+          wait "$p313" || rc=1
+          exit "$rc"
 
   real_gamemaker_smoke:
     name: Real GameMaker Smoke (${{ matrix.host_platform }})
