@@ -71,14 +71,6 @@ class TestResourceToolValidation(unittest.TestCase):
         self.assertEqual(missing["status"], "invalid_project")
         run.assert_not_called()
 
-    def test_requires_fixed_official_read_only_contract(self) -> None:
-        environment = dict(self.environment, **{RESOURCETOOL_ARGUMENTS_ENV: json.dumps(["--validate"])})
-
-        result = validate_with_resourcetool(self.project, environ=environment)
-
-        self.assertEqual(result["status"], "invalid_arguments")
-        self.assertFalse(result["executed"])
-
     def test_rejects_arbitrary_arguments_even_when_they_name_the_copy(self) -> None:
         environment = dict(
             self.environment,

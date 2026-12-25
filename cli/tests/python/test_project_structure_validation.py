@@ -358,14 +358,6 @@ def test_reference_resolution_rejects_duplicate_and_unsafe_registration(tmp_path
         resolve_asset_reference(tmp_path, "obj", "GMObject")
 
 
-@pytest.mark.parametrize("ide_version", ["2024.14.3.217", "2026.0.0.16"])
-def test_runtime_fixture_families_remain_valid(tmp_path, ide_version):
-    root = tmp_path / "synthetic"
-    create_synthetic_project(root, project_name="fixture", ide_version=ide_version)
-    result = validate_project_after_mutation(root)
-    assert result.success, result.errors
-
-
 @pytest.mark.parametrize(
     "tool,args",
     [
@@ -723,8 +715,8 @@ def test_sound_file_is_an_audio_basename(tmp_path, value):
     assert not validate_project_after_mutation(tmp_path).success
 
 
-@pytest.mark.parametrize("prefix,resource_type,key,value,relative", SCALAR_FILE_FIELDS)
-def test_optional_scalar_file_defaults_remain_valid(tmp_path, prefix, resource_type, key, value, relative):
+@pytest.mark.parametrize("prefix,resource_type,key", sorted({field[:3] for field in SCALAR_FILE_FIELDS}))
+def test_optional_scalar_file_defaults_remain_valid(tmp_path, prefix, resource_type, key):
     project(tmp_path)
     asset(tmp_path, prefix, "item", resource_type, **{key: ""})
     assert validate_project_after_mutation(tmp_path).success

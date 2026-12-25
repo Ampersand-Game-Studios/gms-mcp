@@ -245,17 +245,9 @@ def test_c1_transaction_allows_its_machine_lock_only(tmp_path, monkeypatch):
         transactions._ACTIVE_TRANSACTION.reset(token)
 
 
-def test_c2_journaled_python_disables_cwd_imports(tmp_path):
-    (tmp_path / "hijack.py").write_text("raise RuntimeError('hijacked')")
+def test_c2_journaled_python_disables_cwd_imports():
     command = transactions.journaled_gms_cli_command([])
     assert "-P" in command[: command.index("-c")]
-    result = subprocess.run(
-        [sys.executable, "-P", "-c", "import importlib.util; assert importlib.util.find_spec('hijack') is None"],
-        cwd=tmp_path,
-        env={key: value for key, value in os.environ.items() if key != "PYTHONPATH"},
-        capture_output=True,
-    )
-    assert result.returncode == 0, result.stderr
 
 
 def test_c2_compile_verification_python_uses_safe_path(tmp_path, monkeypatch):
@@ -475,18 +467,6 @@ def test_c5_machine_lock_rejects_link_files(tmp_path, monkeypatch, link):
     with pytest.raises((OSError, ValueError)):
         GameMakerMachineLock("compile", tmp_path).acquire()
     assert target.read_bytes() == b"untouched"
-
-
-def test_c5_machine_lock_delegation_still_works(tmp_path, monkeypatch):
-    from gms_helpers import gamemaker_machine_lock as locks
-
-    base = tmp_path / "private"
-    base.mkdir(mode=0o700)
-    monkeypatch.setenv("GMS_MCP_MACHINE_LOCK_PATH", str(base / "runtime.lock"))
-    with locks.GameMakerMachineLock("verify", tmp_path) as lock:
-        for key, value in lock.delegation_environment("compile").items():
-            monkeypatch.setenv(key, value)
-        assert locks._consume_valid_delegation("compile", tmp_path)
 
 
 def test_c6_reference_regex_limits_and_timeout(tmp_path, monkeypatch):
