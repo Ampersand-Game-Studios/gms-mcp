@@ -14,8 +14,8 @@ _NOT_CODE = re.compile(
     r"""//[^\n]*
     |/\*(?:.*?\*/|.*)
     |\#(?:end)?region[^\n]*
-    |@"([^"]*)
-    |@'([^']*)
+    |@"([^"]*)"?
+    |@'([^']*)'?
     |"([^"\\\n]*(?:\\.?[^"\\\n]*)*)"?
     |'([^'\\\n]*(?:\\.?[^'\\\n]*)*)'?""",
     re.VERBOSE | re.DOTALL,
@@ -25,6 +25,8 @@ _CONSTRUCTOR = re.compile(r"\s*(?::\s*\w+\s*\([^)]*\)\s*)?constructor\b")
 
 
 _WORDS = re.compile(r"\w+")
+# In plain ASCII text the same words, found several times faster by blanking everything between them.
+_WORDS_ONLY = {code: " " for code in range(128) if _WORDS.fullmatch(chr(code)) is None}
 _WORD_START = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")
 _DOC_START = re.compile(r"/(?://|\*\*)")
 
@@ -123,24 +125,26 @@ class GMLScanner:
         ($"...") without interpolation analysis.
         """
         masked: List[str] = []
+        keep = masked.append
         copied = 0
-        position = 0
-        while (match := _NOT_CODE.search(content, position)) is not None:
-            position = match.end()
-            # The text of a string is the group that matched; a comment or label is blanked whole.
-            start, end = match.span(match.lastindex or 0)
-            if content[start : start + 1] == "#" and match.lastindex is None:
-                # A region's label is free text, like a comment: its words are not references.
-                if content[content.rfind("\n", 0, start) + 1 : start].strip():
-                    position = start + 1
-                    continue
-            elif match.lastindex is not None and content[match.start()] == "@":
-                position = end + 1  # Past the closing quote.
-            text = content[start:end]
-            masked.append(content[copied:start])
-            masked.append(" " * len(text) if "\n" not in text else _NOT_NEWLINE.sub(" ", text))
-            copied = end
-        masked.append(content[copied:])
+        position: Optional[int] = 0
+        while position is not None:
+            matches = _NOT_CODE.finditer(content, position)
+            position = None
+            for match in matches:
+                # The text of a string is the group that matched; a comment or label is blanked whole.
+                group = match.lastindex
+                start, end = match.span(group or 0)
+                if group is None and content[start] == "#":
+                    # A region's label is free text, like a comment: its words are not references.
+                    if content[content.rfind("\n", 0, start) + 1 : start].strip():
+                        position = start + 1
+                        break
+                text = content[start:end]
+                keep(content[copied:start])
+                keep(_NOT_NEWLINE.sub(" ", text) if "\n" in text else " " * (end - start))
+                copied = end
+        keep(content[copied:])
         return "".join(masked)
 
     @staticmethod
@@ -241,17 +245,19 @@ class GMLScanner:
         doc_comments: Dict[int, str] = {}
         if "///" not in content and "/**" not in content:
             return doc_comments
-        lines = content.split("\n")
         line_of = _LineNumbers(content)
-        read_to = 0
-        for match in _DOC_START.finditer(content):
-            # Only where nothing but space comes before it on its line, and not within the last comment.
+        position = 0
+        while (match := _DOC_START.search(content, position)) is not None:
             index = line_of(match.start()) - 1
-            if index < read_to or lines[index][: match.start() - line_of.line_start].strip():
+            line_start: int = line_of.line_start
+            if content[line_start : match.start()].strip():
+                # Something comes before it on its line.
+                position = content.find("\n", match.end()) + 1 or len(content)
                 continue
             current_doc = []
-            for line in lines[index:]:
-                stripped = line.strip()
+            while True:
+                line_end = content.find("\n", line_start)
+                stripped = content[line_start : line_end if line_end != -1 else len(content)].strip()
                 if stripped.startswith(("///", "/**")):
                     current_doc.append(stripped.lstrip("/*").strip())
                 elif stripped.startswith(("*", "//")):
@@ -260,8 +266,11 @@ class GMLScanner:
                     # Store doc comment for the next non-empty line
                     doc_comments[index] = "\n".join(current_doc)
                     break
+                if line_end == -1:
+                    return doc_comments
                 index += 1
-            read_to = index
+                line_start = line_end + 1
+            position = line_start
         return doc_comments
 
     def _line_starts_with(self, pattern: str, keyword: str, content: str) -> Iterator[re.Match[str]]:
@@ -384,9 +393,10 @@ class GMLScanner:
         A short lowercase name is most likely a local variable; this is a heuristic, not perfect.
         """
         defined_here = {s.name for s in self.symbols}
+        words = masked.translate(_WORDS_ONLY).split() if masked.isascii() else _WORDS.findall(masked)
         return {
             word: uses
-            for word, uses in Counter(_WORDS.findall(masked)).items()
+            for word, uses in Counter(words).items()
             if len(word) >= 2
             and word[0] in _WORD_START
             and word not in self.BUILTINS

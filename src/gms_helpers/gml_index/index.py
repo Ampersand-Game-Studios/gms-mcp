@@ -42,6 +42,13 @@ _TABLES = {"files", "definitions", "refs"}
 _PLAIN_RELATIVE_PATH = re.compile(r"\w[\w .-]*(?:/\w[\w .-]*)*")
 
 
+def _read_code(path: str) -> str:
+    """A code file's text with every line ending as a newline."""
+    with open(path, "rb", buffering=0) as handle:
+        text = handle.read().decode("utf-8", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n") if "\r" in text else text
+
+
 class GMLIndex:
     """Manages the symbol index for a GameMaker project.
 
@@ -277,11 +284,12 @@ class GMLIndex:
             for index_name in _INDEXES:
                 connection.execute(f"DROP INDEX {index_name}")
         files_scanned = 0
+        root_text = os.fspath(self.project_root)
         for rel_path in rel_paths:
-            file_path = self.project_root / rel_path
+            path = os.path.join(root_text, rel_path)
             try:
-                info = file_path.stat()
-                content = file_path.read_text(encoding="utf-8", errors="replace")
+                info = os.stat(path)
+                content = _read_code(path)
                 masked = self.scanner.scan_definitions(content, Path(rel_path))
                 counts = self.scanner.reference_counts(masked)
             except Exception:
@@ -374,7 +382,7 @@ class GMLIndex:
         references = []
         for (file,) in rows.fetchall():
             try:
-                text = (self.project_root / file).read_text(encoding="utf-8", errors="replace")
+                text = _read_code(os.path.join(self.project_root, file))
             except OSError:
                 continue
             lines = text.split("\n")
