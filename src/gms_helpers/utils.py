@@ -10,7 +10,7 @@ import struct
 import zlib
 import secrets
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Iterable, Any, List
 import os
 import stat
 
@@ -553,6 +553,14 @@ def _is_json(path: str) -> bool:
     return True
 
 
+def json_problems(project_root: str | Path, relative_paths: Iterable[str]) -> Dict[str, str]:
+    """The project files that ``load_json`` refuses, each with the reason."""
+    prefix = os.path.join(os.path.abspath(project_root), "")
+    refused = [relative for relative in relative_paths if not _is_json(prefix + relative)]
+    found = {relative: json_problem(os.fspath(Path(project_root) / relative)) for relative in refused}
+    return {relative: problem for relative, problem in found.items() if problem is not None}
+
+
 def json_problem(file_path) -> str | None:
     """Why ``load_json`` refuses a file, or None when it reads it."""
     if _is_json(os.path.abspath(file_path)):
@@ -571,6 +579,12 @@ def _load_json_for_reading(path: str) -> Dict[str, Any] | None:
 # A .yyp takes longer to parse than the rest of a small read, and one tool call can ask for it
 # several times. Callers only look at what they are given.
 read_project_data = FileMemory(_load_json_for_reading, max_files=2)
+
+
+def read_json_shared(file_path) -> Dict[str, Any]:
+    """What ``load_json`` returns for a project file, shared with other callers: it must not be changed."""
+    data = read_project_data(os.path.abspath(file_path))
+    return load_json(file_path) if data is None else data
 
 
 def detect_asset_format_version(project_root: Path, asset_type: str) -> str | None:

@@ -133,10 +133,7 @@ def maint_validate_paths_command(args):
 
 def maint_dedupe_resources_command(args):
     """Remove duplicate resource entries from project file."""
-    try:
-        from ..utils import load_json, save_json, find_yyp_file, dedupe_resources
-    except ImportError:
-        from ..utils import load_json, save_json, find_yyp_file, dedupe_resources
+    from ..utils import dedupe_resources, find_yyp_file, load_json, read_json_shared, save_json
 
     action = "Scanning for" if args.dry_run else "Removing"
     mode = "automatic" if args.auto else "interactive"
@@ -144,7 +141,8 @@ def maint_dedupe_resources_command(args):
 
     try:
         yyp_file = find_yyp_file()
-        project_data = load_json(yyp_file)
+        # Deduplication replaces the list in the data it is given and leaves the entries alone.
+        project_data = dict(read_json_shared(yyp_file)) if args.dry_run else load_json(yyp_file)
 
         # Run deduplication
         modified_data, removed_count, report = dedupe_resources(

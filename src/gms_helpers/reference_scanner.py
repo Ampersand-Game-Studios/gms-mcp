@@ -64,13 +64,13 @@ def read_gml_source(path: Path) -> str:
         raise ValidationError(f"GML source is not valid UTF-8; fix its encoding before rewriting: {path}") from exc
 
 
+def _is_not_scanned(name: str, at_root: bool) -> bool:
+    return name in _IGNORED_DIRECTORIES or (at_root and name in _IGNORED_ROOT_DIRECTORIES)
+
+
 def scanned_project_files(project_root: Path, *suffixes: str) -> List[str]:
     """Project-relative paths of the scanned project content ending in ``suffixes``, in path order."""
-
-    def skip(name: str, at_root: bool) -> bool:
-        return name in _IGNORED_DIRECTORIES or (at_root and name in _IGNORED_ROOT_DIRECTORIES)
-
-    return project_files(project_root, suffixes, skip=skip)
+    return project_files(project_root, suffixes, skip=_is_not_scanned)
 
 
 def load_project_json_naming(path: Path, names: Iterable[str], *, require_valid: bool = False) -> Any:

@@ -773,8 +773,12 @@ def assert_project_tree_contained(project_root: Path, *, reading: bool = False) 
     return root
 
 
+def is_hidden(name: str, _at_root: bool = False) -> bool:
+    return name.startswith(".")
+
+
 def _listed_project_files(
-    project_root: Path, suffixes: tuple[str, ...], below: str, skip: Callable[[str, bool], bool] | None
+    project_root: Path, suffixes: tuple[str, ...], below: str, skip: Callable[[str, bool], bool] | frozenset[str] | None
 ) -> list[str] | None:
     """``project_files`` from the listings of a project already checked in this process, else None."""
     root_text = os.path.abspath(project_root)
@@ -784,12 +788,14 @@ def _listed_project_files(
     if view is None or start not in view.subdirectories:
         return None
     # A function that is made anew for every call would never be found again.
-    key = ("files", suffixes, below, skip) if skip is None or "<" not in skip.__qualname__ else None
+    lasting = skip is None or isinstance(skip, frozenset) or "<" not in skip.__qualname__
+    key = ("files", suffixes, below, skip) if lasting else None
     if key is not None and key in view.memo:
         return list(view.memo[key])
 
     def enter(path: str, at_root: bool) -> bool:
-        return skip is None or not skip(path[path.rindex("/") + 1 :], at_root)
+        name = path[path.rindex("/") + 1 :]
+        return skip is None or not (name in skip if isinstance(skip, frozenset) else skip(name, at_root))
 
     directories = _directories_below(view, start, enter if skip is not None else None)
     found = [
@@ -839,12 +845,13 @@ def project_files(
     suffixes: tuple[str, ...] = (),
     *,
     below: str = "",
-    skip: Callable[[str, bool], bool] | None = None,
+    skip: Callable[[str, bool], bool] | frozenset[str] | None = None,
 ) -> list[str]:
     """Project-relative POSIX paths of the files under ``project_root/below`` ending in ``suffixes``.
 
     One listing per directory, in the order ``sorted(Path)`` gives, without entering linked
-    directories. ``skip(name, at_root)`` names the directories that are not entered at all.
+    directories. ``skip`` names the directories that are not entered at all: a set of names, or
+    ``skip(name, at_root)``.
     """
     listed = _listed_project_files(project_root, suffixes, below, skip)
     if listed is not None:
@@ -862,7 +869,9 @@ def project_files(
                     name = entry.name
                     relative = f"{prefix}/{name}" if prefix else name
                     if entry.is_dir(follow_symlinks=False):
-                        if skip is None or not skip(name, not prefix):
+                        if skip is None or not (
+                            name in skip if isinstance(skip, frozenset) else skip(name, not prefix)
+                        ):
                             pending.append(relative)
                     elif (not suffixes or (name.lower() if windows else name).endswith(suffixes)) and entry.is_file():
                         found.append((relative.split("/"), relative))

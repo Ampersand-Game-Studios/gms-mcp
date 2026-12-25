@@ -18,5 +18,5 @@ def register(mcp: Any, ContextType: Any, *, project_access_policy: ProjectAccess
     ) -> Dict[str, Any]:
         """Validate the configured project through ResourceTool using a disposable copy."""
         _ = ctx
-        approved_project = project_access_policy.authorize(".")
+        approved_project = project_access_policy.authorize(".", reading=True)
         return validate_with_resourcetool(approved_project)

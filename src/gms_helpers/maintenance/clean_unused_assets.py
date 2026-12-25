@@ -10,9 +10,9 @@ import os
 from pathlib import Path
 import sys
 
-from ..utils import load_json_loose, find_yyp, resolve_project_directory
+from ..utils import load_json_loose, find_yyp, read_project_data, resolve_project_directory
 from ..exceptions import ProjectNotFoundError, GMSError, ValidationError
-from ..path_safety import assert_project_tree_contained, project_relative_path
+from ..path_safety import assert_project_tree_contained, project_files, project_relative_path
 from .trash import move_to_trash
 
 
@@ -71,7 +71,7 @@ def clean_unused_folders(project_root, asset_type, do_delete=False):
     if asset_type not in allowed_types:
         raise ValidationError(f"Invalid asset directory type: {asset_type}")
     yyp_path = find_yyp(project_root)
-    yyp_data = load_json_loose(yyp_path)
+    yyp_data = read_project_data(yyp_path)
     if not yyp_data:
         return 0, 0
 
@@ -82,9 +82,9 @@ def clean_unused_folders(project_root, asset_type, do_delete=False):
         return 0, 0
     found = 0
     unused = []
-    for folder in sorted(asset_dir.iterdir()):
-        if not folder.is_dir():
-            continue
+    with os.scandir(asset_dir) as entries:
+        folders = sorted(Path(entry.path) for entry in entries if entry.is_dir())
+    for folder in folders:
         found += 1
         if folder.name.casefold() in referenced or not _is_asset_folder(folder):
             continue
@@ -157,7 +157,8 @@ def clean_old_yy_files(project_root: str, do_delete: bool = False) -> tuple[int,
         dir_path = project_path / d
         if not dir_path.exists():
             continue
-        for file_path in sorted(dir_path.rglob("*.old.yy")):
+        for relative in project_files(project_path, (".old.yy",), below=d):
+            file_path = project_path / relative
             old_files.append(file_path)
             if not do_delete:
                 print(f"[OLD FILE] {file_path}")

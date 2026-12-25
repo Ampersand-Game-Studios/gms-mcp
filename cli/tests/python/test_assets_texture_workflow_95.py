@@ -388,6 +388,9 @@ class TestTextureGroups95Coverage(unittest.TestCase):
                 ],
             }
         )
+        sprite_before = self.sprite_yy.read_text(encoding="utf-8")
+        as_text = json.dumps({"name": "old", "path": "texturegroups/old"})
+        self.sprite_yy.write_text(json.dumps({"name": "spr_ok", "textureGroupId": as_text}), encoding="utf-8")
         with patch(
             "gms_helpers.texture_group.mutations._iter_resource_assets",
             return_value=[
@@ -395,20 +398,10 @@ class TestTextureGroups95Coverage(unittest.TestCase):
                 {"name": "spr_ok", "path": "sprites/spr_ok/spr_ok.yy", "type": "sprite"},
             ],
         ):
-            with patch(
-                "gms_helpers.texture_group.mutations.read_asset_yy",
-                side_effect=["bad", {"textureGroupId": {"name": "old", "path": "texturegroups/old"}}],
-            ):
-                with patch("gms_helpers.texture_group.mutations.get_asset_yy_path", side_effect=[None, self.sprite_yy]):
-                    with patch(
-                        "gms_helpers.texture_group.mutations._replace_asset_group_references",
-                        return_value=(True, ["warned"]),
-                    ):
-                        rename_res = texture_group_rename(
-                            self.project_root, "old", "new", update_references=True, dry_run=True
-                        )
+            rename_res = texture_group_rename(self.project_root, "old", "new", update_references=True, dry_run=True)
+        self.sprite_yy.write_text(sprite_before, encoding="utf-8")
         self.assertTrue(rename_res["ok"])
-        self.assertTrue(any("warned" in warning for warning in rename_res["warnings"]))
+        self.assertTrue(any("normalized to dict" in warning for warning in rename_res["warnings"]))
 
         with patch("gms_helpers.texture_group.mutations.get_asset_yy_path", return_value=None):
             assign_res = texture_group_assign(

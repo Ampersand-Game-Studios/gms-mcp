@@ -69,6 +69,7 @@ from .update_notifier import get_mcp_update_hint, refresh_update_cache_async
 from gms_helpers.operation_policy import (
     canonical_operation_name,
     is_project_mutation,
+    is_write_free_operation,
     is_real_destructive_operation,
     operation_scope,
     read_only_mode_enabled,
@@ -161,8 +162,8 @@ def _bind_tool_call(
         bound.arguments["project_root"] = str(
             project_access_policy.authorize_root(str(bound.arguments.get("project_root") or "."))
         )
-        # A reader's files are checked once it shares the project lock, when they are looked at.
-        if operation_scope(tool_name) != "read":
+        # What a reader or a preview looks at is checked once it shares the project lock.
+        if not is_write_free_operation(tool_name, bound.arguments):
             # A project change is checked in full again by its transaction, under the project lock.
             project_access_policy.check_tree(reading=_tool_should_use_transaction(tool_name, bound.arguments))
     normalize_mcp_tool_arguments(tool_name, bound.arguments)
@@ -684,7 +685,7 @@ def _wrap_tool_registration(
             return record_event
 
         def check_what_is_read(arguments: dict[str, Any]) -> None:
-            if "project_root" in arguments and operation_scope(tool_name) == "read":
+            if "project_root" in arguments and is_write_free_operation(tool_name, arguments):
                 project_access_policy.check_tree(reading=True)
 
         if inspect.iscoroutinefunction(func):

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..naming_config import get_config
-from ..utils import find_yyp, load_json_loose, validate_name
+from ..utils import find_yyp, read_project_data, validate_name
 from ..workflow import rename_asset
 
 _ASSET_TYPES_BY_RESOURCE_DIR = {
@@ -79,7 +79,7 @@ def plan_name_normalization(
 
     root = Path(project_root).resolve()
     yyp_path = find_yyp(root)
-    yyp_data = load_json_loose(yyp_path)
+    yyp_data = read_project_data(yyp_path)
     if not isinstance(yyp_data, dict):
         return {"ok": False, "error": f"Could not read project file: {yyp_path}", "planned": [], "skipped": []}
 

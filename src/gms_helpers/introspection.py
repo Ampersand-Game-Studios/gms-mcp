@@ -575,8 +575,8 @@ def search_references(
         "extensions": ("extensions", ()),
         "datafiles": ("datafiles", ()),
     }.get(scope, ("", (".gml", ".yy", ".yyp")))
-    skipped = {".git", "node_modules", ".cursor", ".gms_mcp", "__pycache__"}
-    listed = project_files(project_root, suffixes, below=folder, skip=lambda name, _at_root: name in skipped)
+    skipped = frozenset({".git", "node_modules", ".cursor", ".gms_mcp", "__pycache__"})
+    listed = project_files(project_root, suffixes, below=folder, skip=skipped)
     if len(suffixes) > 1:
         # All the code comes first, then the asset files, then the project file.
         listed.sort(key=lambda path: suffixes.index(path[path.rindex(".") :].lower()))
@@ -944,8 +944,8 @@ def _names_used_in_code(gml_path: str) -> List[str]:
 
 def _scan_gml_references(project_root: Path, asset_names: Dict[str, str], add_edge):
     """Scan all GML files for code references to assets."""
-    ignored = {".git", "node_modules", ".cursor"}
-    gml_files = project_files(project_root, (".gml",), skip=lambda name, _at_root: name in ignored)
+    ignored = frozenset({".git", "node_modules", ".cursor"})
+    gml_files = project_files(project_root, (".gml",), skip=ignored)
     paths = ProjectPaths(project_root)
 
     for gml_path in gml_files:
