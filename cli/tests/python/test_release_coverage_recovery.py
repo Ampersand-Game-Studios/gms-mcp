@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import io
 import json
 import os
@@ -292,6 +293,7 @@ def test_direct_worker_fails_closed_for_missing_or_invalid_response(tmp_path: Pa
         patch.object(direct, "_resolve_project_directory", return_value=tmp_path),
         patch.object(direct, "_handler_reference", return_value=("module", "handler", None)),
         patch.object(direct.subprocess, "Popen", side_effect=popen),
+        patch.object(direct.WORKER, "request", return_value=contextlib.nullcontext()),
     ):
         result = direct._run_direct(_importable_handler, argparse.Namespace(path=tmp_path), str(tmp_path))
 
@@ -310,6 +312,7 @@ def test_direct_worker_timeout_reports_verified_termination(tmp_path: Path) -> N
         patch.object(direct, "_handler_reference", return_value=("module", "handler", None)),
         patch.object(direct.subprocess, "Popen", return_value=process),
         patch.object(subprocess_runner, "_terminate_process_tree", return_value=True),
+        patch.object(direct.WORKER, "request", return_value=contextlib.nullcontext()),
     ):
         result = direct._run_direct(
             _importable_handler,

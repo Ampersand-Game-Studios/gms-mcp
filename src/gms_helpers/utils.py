@@ -10,7 +10,7 @@ import struct
 import zlib
 import secrets
 from pathlib import Path
-from typing import Dict, Any, List
+from typing import Dict, Iterable, Any, List
 import os
 import stat
 
@@ -188,7 +188,9 @@ def _render_json_for_existing_path(
             # A file with no trailing commas at all ("{}", strict JSON) proves nothing.
             layout = gm_json.detect_layout(original) if _has_trailing_commas(original) else None
             if layout is not None:
-                return gm_json.dumps(data, layout)
+                rendered = gm_json.dumps(data, layout)
+                gm_json.remember_layout(rendered, layout)
+                return rendered
         elif os.path.splitext(str(path))[1].lower() in {".yy", ".yyp"} and gm_json.looks_like_modern_resource(data):
             return gm_json.dumps(data)
     except (TypeError, ValueError):
@@ -362,23 +364,29 @@ _DEFAULT_ASSET_FOLDER_NAMES = {
 }
 
 
+@FileMemory
+def _logical_parent_path(asset_file: str) -> str | None:
+    data = load_json_loose(Path(asset_file), for_writing=False)
+    parent = data.get("parent") if isinstance(data, dict) else None
+    path = parent.get("path") if isinstance(parent, dict) else None
+    return path if isinstance(path, str) else None
+
+
 def ensure_default_asset_parent(project_root: Path, asset_kind: str, folder_prefix: str) -> str:
     """Resolve or create a deterministic logical folder for an unparented asset."""
-    from .path_safety import project_child_path, project_file_path
-
     root = Path(project_root).resolve()
     yyp_path = find_yyp(root)
     from .project_validation import safe_project_path
 
     if safe_project_path(root, yyp_path.name) is None:
         raise ValidationError("Unsafe project file path")
-    project_data = load_json_loose(yyp_path)
+    project_data = read_project_data(yyp_path)
     if not isinstance(project_data, dict):
         raise ValidationError(f"Could not load GameMaker project: {yyp_path}")
 
     folders = project_data.get("Folders")
     if folders is None:
-        folders = project_data.pop("folders", [])
+        folders = project_data.get("folders", [])
     if not isinstance(folders, list):
         raise ValidationError(f"GameMaker project has an invalid Folders list: {yyp_path}")
 
@@ -397,25 +405,27 @@ def ensure_default_asset_parent(project_root: Path, asset_kind: str, folder_pref
             return defined_path
 
     comparable_parents: Dict[str, int] = {}
+    plain_directories: set[str] = set()
     resource_prefix = f"{folder_prefix}/"
     for resource in project_data.get("resources", []) or []:
         resource_id = resource.get("id") if isinstance(resource, dict) else None
         resource_path = resource_id.get("path") if isinstance(resource_id, dict) else None
         if not isinstance(resource_path, str) or not resource_path.replace("\\", "/").startswith(resource_prefix):
             continue
-        try:
-            asset_path = project_file_path(resource_path, project_root=root, kind="asset path")
-        except ValidationError:
-            continue
-        asset_data = load_json_loose(asset_path)
-        parent = asset_data.get("parent") if isinstance(asset_data, dict) else None
-        parent_path = parent.get("path") if isinstance(parent, dict) else None
-        if isinstance(parent_path, str) and parent_path in defined_paths:
+        asset_path = safe_project_path(root, resource_path, resolved_root=root, plain_directories=plain_directories)
+        parent_path = _logical_parent_path(asset_path) if asset_path is not None else None
+        if parent_path in defined_paths:
             comparable_parents[parent_path] = comparable_parents.get(parent_path, 0) + 1
 
     if comparable_parents:
         return sorted(comparable_parents, key=lambda path: (-comparable_parents[path], path.casefold()))[0]
 
+    project_data = load_json_loose(yyp_path)  # To change; what was looked at above is shared.
+    if not isinstance(project_data, dict):
+        raise ValidationError(f"Could not load GameMaker project: {yyp_path}")
+    folders = project_data.get("Folders")
+    if folders is None:
+        folders = project_data.pop("folders", [])
     if not insert_into_folders(folders, canonical_name, canonical_path):
         raise ValidationError(f"Could not create default GameMaker folder: {canonical_path}")
     project_data["Folders"] = folders
@@ -543,6 +553,14 @@ def _is_json(path: str) -> bool:
     return True
 
 
+def json_problems(project_root: str | Path, relative_paths: Iterable[str]) -> Dict[str, str]:
+    """The project files that ``load_json`` refuses, each with the reason."""
+    prefix = os.path.join(os.path.abspath(project_root), "")
+    refused = [relative for relative in relative_paths if not _is_json(prefix + relative)]
+    found = {relative: json_problem(os.fspath(Path(project_root) / relative)) for relative in refused}
+    return {relative: problem for relative, problem in found.items() if problem is not None}
+
+
 def json_problem(file_path) -> str | None:
     """Why ``load_json`` refuses a file, or None when it reads it."""
     if _is_json(os.path.abspath(file_path)):
@@ -561,6 +579,12 @@ def _load_json_for_reading(path: str) -> Dict[str, Any] | None:
 # A .yyp takes longer to parse than the rest of a small read, and one tool call can ask for it
 # several times. Callers only look at what they are given.
 read_project_data = FileMemory(_load_json_for_reading, max_files=2)
+
+
+def read_json_shared(file_path) -> Dict[str, Any]:
+    """What ``load_json`` returns for a project file, shared with other callers: it must not be changed."""
+    data = read_project_data(os.path.abspath(file_path))
+    return load_json(file_path) if data is None else data
 
 
 def detect_asset_format_version(project_root: Path, asset_type: str) -> str | None:

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated, Any, Dict
 
@@ -48,14 +49,25 @@ def _workspace_identity(project_directory: Path) -> Dict[str, Any]:
         project_folder = None
     # "project_folder" is the project's place inside the workspace ("." when they are the same).
     identity: Dict[str, Any] = {"folder": _SERVER_START_DIRECTORY.name, "project_folder": project_folder}
-    branch = _git_lines(project_directory, "rev-parse", "--abbrev-ref", "HEAD")
-    commit = _git_lines(project_directory, "rev-parse", "--short", "HEAD")
-    git_dirs = _git_lines(project_directory, "rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
-    if branch and commit and len(git_dirs) == 2:
-        identity["git_branch"] = branch[0].strip()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        # git answers these two together only when both are abbreviated the same way.
+        abbreviated = pool.submit(_git_lines, project_directory, "rev-parse", "--short", "HEAD")
+        place = _git_lines(
+            project_directory,
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-dir",
+            "--git-common-dir",
+            "--abbrev-ref",
+            "HEAD",
+        )
+        commit = abbreviated.result()
+    if commit and len(place) == 3:
+        git_directory, shared_directory, branch = place
+        identity["git_branch"] = branch.strip()
         identity["git_commit"] = commit[0].strip()
         # A linked worktree keeps its own git directory beside the repository's shared one.
-        identity["git_linked_worktree"] = Path(git_dirs[0]) != Path(git_dirs[1])
+        identity["git_linked_worktree"] = Path(git_directory) != Path(shared_directory)
     return identity
 
 

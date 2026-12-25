@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import fnmatch
+import os
 import time
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Iterable
@@ -26,9 +27,9 @@ from .gm_order import (
     insert_ordered,
     matching_orderings,
 )
-from .path_safety import project_file_path, project_relative_path
+from .path_safety import FileMemory, PlainPaths, project_file_path, project_files, project_relative_path
 from .project_validation import ASSET_RESOURCE_TYPES, safe_project_path
-from .utils import _read_text_preserving_newlines, find_yyp, load_json_loose, save_json
+from .utils import _read_text_preserving_newlines, find_yyp, load_json_loose, read_project_data, save_json
 
 INCLUDED_PREFIX = "included:"
 
@@ -36,10 +37,11 @@ INCLUDED_PREFIX = "included:"
 # ----------------------------------------------------------------------
 # Loading / saving
 # ----------------------------------------------------------------------
-def load_yyp(project_root: str | Path) -> tuple[Path, dict[str, Any]]:
+def load_yyp(project_root: str | Path, *, for_writing: bool = True) -> tuple[Path, dict[str, Any]]:
+    """The project file and what it holds; without ``for_writing``, that is shared and must not be changed."""
     root = Path(project_root).resolve()
     yyp_path = find_yyp(root)
-    data = load_json_loose(yyp_path)
+    data = load_json_loose(yyp_path) if for_writing else read_project_data(yyp_path)
     if not isinstance(data, dict):
         raise ValidationError(
             f"{yyp_path.name} is not valid GameMaker JSON. Run gm_maintenance_validate_json to find the "
@@ -48,9 +50,10 @@ def load_yyp(project_root: str | Path) -> tuple[Path, dict[str, Any]]:
     for key in ("resources", "Folders", "IncludedFiles"):
         if key in data and not isinstance(data[key], list):
             raise ValidationError(f"{yyp_path.name}: '{key}' must be an array.")
+    plain = PlainPaths(root)
     for entry in data.get("resources", []):
         ref = _resource_ref(entry)
-        if ref is not None:
+        if ref is not None and not plain.holds(ref["path"]):
             project_relative_path(ref["path"], project_root=root, kind="resource path")
     return yyp_path, data
 
@@ -270,7 +273,7 @@ def _included_template(data: dict[str, Any]) -> dict[str, Any]:
 
 def list_included_files(project_root: str | Path, prefix: str = "") -> dict[str, Any]:
     root = Path(project_root).resolve()
-    _yyp_path, data = load_yyp(root)
+    _yyp_path, data = load_yyp(root, for_writing=False)
     wanted = _norm(prefix)
     files = sorted(
         key
@@ -365,7 +368,7 @@ def remove_included_files(project_root: str | Path, paths: Iterable[str]) -> dic
 # Configurations and audio groups
 # ----------------------------------------------------------------------
 def list_configs(project_root: str | Path) -> dict[str, Any]:
-    _yyp_path, data = load_yyp(project_root)
+    _yyp_path, data = load_yyp(project_root, for_writing=False)
 
     def walk(node: Any, prefix: str = "") -> list[str]:
         if not isinstance(node, dict):
@@ -411,7 +414,7 @@ def add_config(project_root: str | Path, name: str, parent: str = "Default") -> 
 
 
 def list_audio_groups(project_root: str | Path) -> dict[str, Any]:
-    _yyp_path, data = load_yyp(project_root)
+    _yyp_path, data = load_yyp(project_root, for_writing=False)
     groups = [g for g in data.get("AudioGroups", []) if isinstance(g, dict)]
     return {"ok": True, "count": len(groups), "audio_groups": groups}
 
@@ -444,6 +447,51 @@ def add_audio_group(project_root: str | Path, name: str) -> dict[str, Any]:
 # ----------------------------------------------------------------------
 # Integrity check
 # ----------------------------------------------------------------------
+def _read_heading(path: str) -> tuple[Any, str, Any] | tuple[()] | None:
+    """An asset's own name and its parent's path and name; () when it is not JSON, None when it is no file."""
+    if not os.path.isfile(path):
+        return None
+    asset = load_json_loose(Path(path))
+    if not isinstance(asset, dict):
+        return ()
+    parent = _as_dict(asset.get("parent"))
+    return asset.get("name"), _norm(str(parent.get("path", ""))), parent.get("name")
+
+
+_HEADINGS = FileMemory(_read_heading)
+_HAS_NATIVE_LAYOUT = FileMemory(
+    lambda path: gm_json.is_native_layout(_read_text_preserving_newlines(Path(path))), max_files=16
+)
+
+
+def _heading_of(root: Path, path: str, plain: PlainPaths) -> tuple[Any, str, Any] | tuple[()] | None:
+    if plain.holds(path):
+        return _HEADINGS(f"{root}/{path}")
+    target = safe_project_path(root, path)
+    return _read_heading(os.fspath(target)) if target is not None else None
+
+
+def _asset_files_on_disk(root: Path, kind: str) -> list[str]:
+    """The ``.yy`` file of each asset folder of one kind: the one named like its folder, or else the first."""
+    directory = root / kind
+    if not directory.is_dir():
+        return []
+    held: dict[str, list[str]] = {}
+    for relative in project_files(root, (".yy",), below=kind):
+        parts = relative.split("/")
+        if len(parts) == 3:
+            held.setdefault(parts[1], []).append(relative)
+    with os.scandir(directory) as entries:
+        # The listing above does not enter linked folders.
+        for name in [entry.name for entry in entries if entry.is_symlink() and entry.is_dir()]:
+            held[name] = [f"{kind}/{name}/{found.name}" for found in sorted((directory / name).glob("*.yy"))]
+    chosen = []
+    for name in sorted(held):
+        named = f"{kind}/{name}/{name}.yy"
+        chosen += [named] if named in held[name] else held[name][:1]
+    return chosen
+
+
 def check_registry(
     project_root: str | Path,
     *,
@@ -469,7 +517,7 @@ def check_registry(
 
     _emit("Loading project file (.yyp)", 0, 6)
     root = Path(project_root).resolve()
-    yyp_path, data = load_yyp(root)
+    yyp_path, data = load_yyp(root, for_writing=False)
     problems: list[dict[str, str]] = []
     warnings: list[dict[str, str]] = []
 
@@ -500,6 +548,7 @@ def check_registry(
                 "Create the parent with gm_create_folder.",
             )
 
+    plain = PlainPaths(root)
     names: dict[str, str] = {}
     paths: set[str] = set()
     registered_lower: set[str] = set()
@@ -525,8 +574,8 @@ def check_registry(
         names[name.lower()] = path
         paths.add(path)
         registered_lower.add(path.lower())
-        target = safe_project_path(root, path)
-        if target is None or not target.is_file():
+        heading = _heading_of(root, path, plain)
+        if heading is None:
             problem(
                 "missing_on_disk",
                 path,
@@ -534,19 +583,17 @@ def check_registry(
                 "Restore the asset files, or remove the registration with gm_yyp_unregister.",
             )
             continue
-        asset = load_json_loose(target)
-        if not isinstance(asset, dict):
+        if not heading:
             problem("invalid_json", path, "The .yy file is not valid GameMaker JSON.", "Repair the file.")
             continue
-        if asset.get("name") != name:
+        own_name, parent_path, parent_name = heading
+        if own_name != name:
             problem(
                 "name_mismatch",
                 path,
-                f"Registered as '{name}' but the file says '{asset.get('name')}'.",
+                f"Registered as '{name}' but the file says '{own_name}'.",
                 "Make name and %Name in the .yy match the file name.",
             )
-        parent = _as_dict(asset.get("parent"))
-        parent_path = _norm(str(parent.get("path", "")))
         if parent_path == yyp_path.name:
             if not any(fnmatch.fnmatch(name, pattern) for pattern in allowed_root):
                 warning(
@@ -562,36 +609,29 @@ def check_registry(
                 f"Parent folder '{parent_path}' is not registered.",
                 "Create the folder with gm_create_folder or move the asset with gm_asset_move.",
             )
-        elif parent.get("name") != folders[parent_path]:
+        elif parent_name != folders[parent_path]:
             warning(
                 "parent_name_mismatch",
                 path,
-                f"parent.name is '{parent.get('name')}' but the folder is called '{folders[parent_path]}'.",
+                f"parent.name is '{parent_name}' but the folder is called '{folders[parent_path]}'.",
                 "Run gm_asset_move with the same folder to rewrite the parent reference.",
             )
 
     _emit("Scanning disk for unregistered assets", 3, 6)
     for kind in sorted(ASSET_RESOURCE_TYPES):
         _check_deadline(f"scanning {kind}")
-        directory = root / kind
-        if not directory.is_dir():
-            continue
-        for child in sorted(directory.iterdir()):
-            candidate = child / f"{child.name}.yy"
-            if not child.is_dir():
-                continue
-            yy_files = [candidate] if candidate.is_file() else sorted(child.glob("*.yy"))
-            for yy_file in yy_files[:1]:
-                relative = yy_file.relative_to(root).as_posix()
-                if relative.lower() not in registered_lower:
-                    problem(
-                        "unregistered_on_disk",
-                        relative,
-                        "Asset exists on disk but is not registered, so GameMaker ignores it.",
-                        "Register it with gm_yyp_register, or delete the folder if it is a leftover.",
-                    )
+        for relative in _asset_files_on_disk(root, kind):
+            if relative.lower() not in registered_lower:
+                problem(
+                    "unregistered_on_disk",
+                    relative,
+                    "Asset exists on disk but is not registered, so GameMaker ignores it.",
+                    "Register it with gm_yyp_register, or delete the folder if it is a leftover.",
+                )
 
     _emit("Checking included files", 4, 6)
+    datafiles = project_files(root, below="datafiles") if (root / "datafiles").is_dir() else []
+    on_disk = frozenset(datafiles)
     included_seen: set[str] = set()
     included_entries = data.get("IncludedFiles", [])
     for idx, entry in enumerate(included_entries, start=1):
@@ -604,6 +644,8 @@ def check_registry(
         if key.lower() in included_seen:
             problem("duplicate_included_file", key, "Included file is registered twice.", "Delete one entry.")
         included_seen.add(key.lower())
+        if key in on_disk and plain.holds(key):
+            continue
         target = safe_project_path(root, key)
         if target is None or not target.is_file():
             problem(
@@ -612,23 +654,17 @@ def check_registry(
                 "Registered included file does not exist on disk.",
                 "Restore the file or remove it with gm_included_file_remove.",
             )
-    datafiles = root / "datafiles"
-    if datafiles.is_dir():
-        scanned_df = 0
-        for child in sorted(datafiles.rglob("*")):
-            scanned_df += 1
-            if scanned_df % 250 == 0:
-                _check_deadline("datafiles scan", scanned_df, 0)
-                _emit(f"Scanning datafiles ({scanned_df} entries checked)", 4, 6)
-            if child.is_file() and not child.name.startswith("."):
-                relative = child.relative_to(root).as_posix()
-                if relative.lower() not in included_seen:
-                    warning(
-                        "included_file_unregistered",
-                        relative,
-                        "File under datafiles/ is not registered, so it is not shipped with the game.",
-                        "Register it with gm_included_file_add.",
-                    )
+    for scanned, relative in enumerate(datafiles, start=1):
+        if scanned % 250 == 0:
+            _check_deadline("datafiles scan", scanned, 0)
+            _emit(f"Scanning datafiles ({scanned} entries checked)", 4, 6)
+        if not relative.rpartition("/")[2].startswith(".") and relative.lower() not in included_seen:
+            warning(
+                "included_file_unregistered",
+                relative,
+                "File under datafiles/ is not registered, so it is not shipped with the game.",
+                "Register it with gm_included_file_add.",
+            )
 
     _emit("Checking registry ordering and layout", 5, 6)
     _check_deadline("ordering and layout check")
@@ -668,7 +704,7 @@ def check_registry(
                 "Run gm_yyp_normalize_order to restore the IDE's ordering.",
             )
 
-    native = gm_json.is_native_layout(_read_text_preserving_newlines(yyp_path))
+    native = _HAS_NATIVE_LAYOUT(yyp_path)
     if not native:
         warning(
             "non_native_layout",

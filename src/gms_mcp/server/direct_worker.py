@@ -1,4 +1,4 @@
-"""Single-call worker for process-isolated typed helper execution."""
+"""The worker process that runs typed handlers apart from the server."""
 
 from __future__ import annotations
 
@@ -44,7 +44,7 @@ def _captured_text(buffer: _CappedBytesIO) -> str:
 
 @contextlib.contextmanager
 def _pushd(target_directory: Path):
-    """Change cwd inside this disposable single-call worker process."""
+    """Change this worker process's working directory for one call."""
     previous_directory = Path.cwd()
     os.chdir(target_directory)
     try:
@@ -180,7 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--serve", action="store_true")
     if parser.parse_args(argv).serve:
-        from .direct_reader import serve
+        from .kept_worker import serve
 
         return serve(_answer)
     payload = _answer(None)

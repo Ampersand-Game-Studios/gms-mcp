@@ -56,21 +56,10 @@ class PolicyManager:
         for tool in runner_tools:
             self.set_policy(tool, ToolPolicy(mode=ExecutionMode.SUBPROCESS, timeout_seconds=None))
 
-        # Asset/Event creation tools default to DIRECT if global direct is enabled,
-        # but we can force them to DIRECT for speed even if global is SUBPROCESS
-        # (since they are generally safe and fast).
-        fast_write_tools = [
-            "asset-create-script",
-            "asset-create-object",
-            "asset-create-sprite",
-            "workflow-duplicate",
-            "workflow-rename",
-            "event-add",
-            "event-duplicate",
-            "event-remove",
-        ]
-        for tool in fast_write_tools:
-            self.set_policy(tool, ToolPolicy(mode=ExecutionMode.DIRECT))
+        # Everything that works on the project's own files has a typed handler. The command line does the
+        # same work after starting Python and reading the project anew, so it is only used when asked for.
+        for family in ("asset", "event", "maintenance", "room", "sprite-frames", "workflow"):
+            self.set_policy(family, ToolPolicy(mode=ExecutionMode.DIRECT))
 
     def set_policy(self, tool_name: str, policy: ToolPolicy):
         """Register or override a policy for a tool."""

@@ -22,9 +22,16 @@ from ..event_model import (
     resolve_collision_object_reference,
 )
 from ..exceptions import GMSError, ValidationError
-from ..path_safety import project_relative_path, validate_resource_name
+from ..path_safety import FileMemory, PlainPaths, project_files, project_relative_path, validate_resource_name
 from ..project_validation import resolve_asset_reference
-from ..utils import atomic_write_text, find_yyp, load_json_loose, resolve_project_directory, save_json_loose
+from ..utils import (
+    atomic_write_text,
+    find_yyp,
+    load_json_loose,
+    read_project_data,
+    resolve_project_directory,
+    save_json_loose,
+)
 
 
 def parse_gml_filename(filename: str) -> Tuple[Optional[str], Optional[int | str]]:
@@ -79,6 +86,32 @@ def _event_gml_files(object_dir: Path, object_name: str) -> Set[str]:
     }
 
 
+@FileMemory
+def _read_event_references(yy_path: str) -> Tuple[frozenset[str], Tuple[str, ...]]:
+    """The event files an object's .yy names, and what to warn about while reading them."""
+    names: Set[str] = set()
+    warnings: List[str] = []
+    try:
+        yy_data = load_json_loose(Path(yy_path))
+        for event in yy_data.get("eventList", []) if isinstance(yy_data, dict) else []:
+            if "resourceVersion" in event and "resourceType" in event:
+                try:
+                    names.add(event_filename_from_entry(event))
+                except ValidationError as exc:
+                    warnings.append(f"Warning: Invalid event entry in {yy_path}: {exc}")
+    except Exception as e:
+        warnings.append(f"Warning: Could not parse {yy_path}: {e}")
+    return frozenset(names), tuple(warnings)
+
+
+def _is_in_step(names: List[str], yy_path: Path) -> bool:
+    """Whether the files beside an object's .yy are the ones it names, with nothing to report."""
+    referenced, warnings = _read_event_references(yy_path)
+    own_code = f"{yy_path.stem}.gml".casefold()
+    code = {folded for name in names if (folded := name.casefold()).endswith(".gml")} - {own_code}
+    return not warnings and code == {name.casefold() for name in referenced}
+
+
 def scan_object_events(object_path: str) -> Tuple[Set[str], Set[str]]:
     """
     Scan an object folder (or its .yy file) for GML files and .yy event references.
@@ -91,17 +124,10 @@ def scan_object_events(object_path: str) -> Tuple[Set[str], Set[str]]:
 
     yy_events = set()
     if yy_file is not None:
-        try:
-            yy_data = load_json_loose(yy_file)
-            if yy_data and "eventList" in yy_data:
-                for event in yy_data["eventList"]:
-                    if "resourceVersion" in event and "resourceType" in event:
-                        try:
-                            yy_events.add(event_filename_from_entry(event))
-                        except ValidationError as exc:
-                            print(f"Warning: Invalid event entry in {yy_file}: {exc}")
-        except Exception as e:
-            print(f"Warning: Could not parse {yy_file}: {e}")
+        references, warnings = _read_event_references(yy_file)
+        yy_events.update(references)
+        for warning in warnings:
+            print(warning)
 
     return gml_files, yy_events
 
@@ -294,10 +320,11 @@ def sync_object_events(object_path: str, dry_run: bool = True) -> Dict[str, int]
 
 def registered_object_yy_paths(project_root: Path) -> List[Path]:
     """Return the .yy files of every object registered in the project's .yyp."""
-    project_data = load_json_loose(find_yyp(project_root))
+    project_data = read_project_data(find_yyp(project_root))
     if not isinstance(project_data, dict):
         raise ValidationError(f"Could not load the .yyp in {project_root}")
     paths: List[Path] = []
+    plain = PlainPaths(project_root)
     for resource in project_data.get("resources", []):
         resource_id = resource.get("id") if isinstance(resource, dict) else None
         path = resource_id.get("path") if isinstance(resource_id, dict) else None
@@ -306,7 +333,11 @@ def registered_object_yy_paths(project_root: Path) -> List[Path]:
         normalized = path.replace("\\", "/")
         if normalized.split("/", 1)[0].casefold() != "objects":
             continue
-        paths.append(project_relative_path(normalized, project_root=project_root, kind="object path"))
+        paths.append(
+            project_root / normalized
+            if plain.holds(normalized)
+            else project_relative_path(normalized, project_root=project_root, kind="object path")
+        )
     return paths
 
 
@@ -329,7 +360,16 @@ def sync_all_object_events(project_root: Optional[str] = None, dry_run: bool = T
         "missing_created": 0,
     }
 
+    held: Dict[str, List[str]] = {}
+    for relative in project_files(project_path, below="objects") if (project_path / "objects").is_dir() else []:
+        folder, _, name = relative.rpartition("/")
+        held.setdefault(folder, []).append(name)
+
     for yy_path in registered_object_yy_paths(project_path):
+        names = held.get(yy_path.parent.relative_to(project_path).as_posix(), [])
+        if yy_path.name in names and _is_in_step(names, yy_path):
+            total_stats["objects_processed"] += 1
+            continue
         if not yy_path.is_file():
             # Missing registered assets are reported by the orphan/missing scan.
             continue

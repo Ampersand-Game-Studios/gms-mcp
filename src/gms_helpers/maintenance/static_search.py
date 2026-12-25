@@ -206,7 +206,7 @@ def find_string_references_in_gml(root_dir: str, config: Optional["NamingConfig"
     # Find all .gml files outside the non-GameMaker directories
     skip_dirs = {"tools", "docs", "__pycache__", ".git", "node_modules", ".vscode"}
     root = os.path.abspath(root_dir)
-    gml_files = project_files(Path(root), (".gml",), skip=lambda name, _at_root: name in skip_dirs)
+    gml_files = project_files(Path(root), (".gml",), skip=frozenset(skip_dirs))
     names_in = _names_in_gml(tuple((asset_type, tuple(patterns)) for asset_type, patterns in asset_patterns.items()))
 
     for gml_file in gml_files:

@@ -21,6 +21,7 @@ from .exceptions import AssetNotFoundError, GMSError, ValidationError
 from .path_safety import (
     FileMemory,
     _plain_descendant,
+    current_project_view,
     file_identity,
     identity_is_settled,
     listed_plain_files,
@@ -359,7 +360,7 @@ class _ResourceFile:
 
     __slots__ = ("path", "identity", "header", "embedded", "findings", "_data")
 
-    def __init__(self, path: Path, data: Any, identity: tuple[int, ...] | None = None):
+    def __init__(self, path: str, data: Any, identity: tuple[int, ...] | None = None):
         self.path, self.identity, self._data = path, identity, data
         self.header = {key: data[key] for key in _HEADER_KEYS if key in data} if isinstance(data, dict) else None
         self.embedded: dict[str, frozenset[str]] = {}
@@ -371,7 +372,7 @@ class _ResourceFile:
     def data(self) -> dict[str, Any]:
         data = self._data
         if data is None:
-            data = self._data = load_json_loose(self.path, for_writing=False)
+            data = self._data = load_json_loose(Path(self.path), for_writing=False)
         return data if isinstance(data, dict) else {}
 
     def release(self) -> None:
@@ -391,14 +392,14 @@ class _ProjectFiles:
             self._known = _REMEMBERED.get(self._key, {})
         self.current: dict[str, _ResourceFile] = {}
 
-    def read(self, relative: str, path: Path) -> _ResourceFile | None:
+    def read(self, relative: str, path: str) -> _ResourceFile | None:
         """The file, or None when there is no regular file at ``path``."""
         identity = file_identity(path)
         if identity is None:
             return None
         found = self._known.get(relative)
         if found is None or found.identity != identity or found.path != path:
-            data = load_json_loose(path, for_writing=False)
+            data = load_json_loose(Path(path), for_writing=False)
             settled = identity == file_identity(path) and identity_is_settled(identity)
             found = _ResourceFile(path, data, identity if settled else None)
         self.current[relative] = found
@@ -428,10 +429,12 @@ class _ProjectGraph:
     def __init__(self, root: Path, project: dict[str, Any], result: ProjectValidationResult):
         self.root, self.project, self.result = root, project, result
         self._resolved_root = root.resolve()
+        self._root_text = os.fspath(root)
+        self._view = current_project_view(self._resolved_root)
         self.files = _ProjectFiles(root)
         self.assets: dict[str, _ResourceFile] = {}
-        # Registered assets whose files have not been needed yet, with the path and name to read them by.
-        self._unread: dict[str, tuple[Path, str]] = {}
+        # Registered assets whose files have not been needed yet, with the name to read them by.
+        self._unread: dict[str, str] = {}
         self.folders: dict[str, str] = {}
         self.groups: dict[str, tuple[str, str]] = {}
         self._safe: dict[str, Path | None] = {}
@@ -439,7 +442,7 @@ class _ProjectGraph:
         self._findings: _Findings | None = None
         self._plain_directories: set[str] = set()
         # Files just listed without a link on the way, which need no look of their own.
-        self.listed: set[str] = set()
+        self.listed: frozenset[str] = frozenset()
 
     def is_file(self, value: str) -> bool:
         if value in self.listed:
@@ -459,6 +462,18 @@ class _ProjectGraph:
             )
         return self._safe[value]
 
+    def is_safe(self, value: Any) -> bool:
+        """Whether a path in the project's data stays inside the project."""
+        return (isinstance(value, str) and value in self.listed) or self.safe_path(value) is not None
+
+    def names_in(self, directory: str) -> list[str]:
+        """Names of what a project folder holds; an unreadable one raises OSError."""
+        full = os.path.join(self._root_text, directory)
+        view = self._view
+        if view is not None and full in view.files and full not in view.links:
+            return [path[len(full) + 1 :] for path in view.files[full]]
+        return sorted(os.listdir(full))
+
     def fact(self, kind: str, *about: Any) -> Any:
         """One thing about the project outside the asset being checked, looked up once per validation."""
         query = (kind, *about)
@@ -471,7 +486,7 @@ class _ProjectGraph:
         return answer
 
     def _fact_safe(self, path: str) -> bool:
-        return self.safe_path(path) is not None
+        return self.is_safe(path)
 
     def _fact_file(self, path: str) -> bool:
         return self.is_file(path)
@@ -500,10 +515,9 @@ class _ProjectGraph:
         return asset.embedded[key]
 
     def _fact_gml_files(self, directory: str) -> tuple[str, ...]:
-        """Names of the .gml files directly in a project folder, in directory order."""
+        """Names of the .gml files directly in a project folder."""
         try:
-            with os.scandir(self.root / directory) as entries:
-                return tuple(entry.name for entry in entries if fnmatch.fnmatch(entry.name, "*.gml"))
+            return tuple(name for name in self.names_in(directory) if fnmatch.fnmatch(name, "*.gml"))
         except OSError:
             return ()
 
@@ -513,8 +527,7 @@ class _ProjectGraph:
         if room_dir is None or not room_dir.is_dir():
             return frozenset()
         try:
-            with os.scandir(room_dir) as entries:
-                names = {entry.name.casefold() for entry in entries}
+            names = {name.casefold() for name in self.names_in(directory)}
         except OSError:
             return None
         return frozenset(name for name in names if name.startswith("instancecreationcode_") and name.endswith(".gml"))
@@ -523,7 +536,7 @@ class _ProjectGraph:
         """Report what is wrong with one registered asset, from memory when nothing it rests on changed."""
         asset = self.assets[path]
         findings = asset.findings
-        if findings is None or any(self.fact(*query) != answer for query, answer in findings.facts.items()):
+        if findings is None or not self._still_true(findings.facts):
             errors, warnings = self.result.errors, self.result.warnings
             self._findings = findings = _Findings()
             self.result.errors, self.result.warnings = findings.errors, findings.warnings
@@ -535,6 +548,13 @@ class _ProjectGraph:
             asset.findings = findings
         self.result.errors += findings.errors
         self.result.warnings += findings.warnings
+
+    def _still_true(self, facts: dict[tuple[Any, ...], Any]) -> bool:
+        known = self._facts
+        for query, answer in facts.items():
+            if (known[query] if query in known else self.fact(*query)) != answer:
+                return False
+        return True
 
     def _check_document(self, asset: dict[str, Any], path: str) -> None:
         if not isinstance(asset.get("parent"), dict):
@@ -569,7 +589,7 @@ class _ProjectGraph:
             path, name = folder.get("folderPath"), folder.get("name")
             if (
                 not isinstance(path, str)
-                or self.safe_path(path) is None
+                or not self.is_safe(path)
                 or not path.replace("\\", "/").startswith("folders/")
                 or not path.endswith(".yy")
                 or not isinstance(name, str)
@@ -599,7 +619,7 @@ class _ProjectGraph:
                     continue
                 path = f"{prefix}/{name}"
                 if (
-                    self.safe_path(path) is None
+                    not self.is_safe(path)
                     or group.get("resourceType", resource_type) != resource_type
                     or group.get("%Name", name) != name
                 ):
@@ -619,9 +639,8 @@ class _ProjectGraph:
                 self.error("resources", "malformed resource entry")
                 continue
             path, name = ref.get("path"), ref.get("name")
-            target = self.safe_path(path)
             if (
-                target is None
+                not self.is_safe(path)
                 or not isinstance(path, str)
                 or not isinstance(name, str)
                 or not name
@@ -630,22 +649,24 @@ class _ProjectGraph:
                 self.error("resources", f"unsafe or malformed resource {ref!r}")
                 continue
             path = path.replace("\\", "/")
-            if path.casefold() in folded or name.casefold() in names:
+            folded_path, folded_name = path.casefold(), name.casefold()
+            if folded_path in folded or folded_name in names:
                 self.error(path, "duplicate resource name or path")
-            folded.add(path.casefold())
-            names.add(name.casefold())
+            folded.add(folded_path)
+            names.add(folded_name)
             if read_assets:
-                self.read_asset(path, target, name)
+                self.read_asset(path, name)
             else:
-                self._unread[path] = (target, name)
+                self._unread[path] = name
 
-    def read_asset(self, path: str, target: Path, name: str) -> None:
-        data = self.files.read(path, target)
+    def read_asset(self, path: str, name: str) -> None:
+        data = self.files.read(path, os.path.join(self._root_text, path))
         if data is None or data.header is None:
             self.error(path, _UNREADABLE_ASSET)
             return
-        expected = ASSET_RESOURCE_TYPES.get(path.split("/")[0])
-        if expected is None or len(path.split("/")) != 3 or PurePosixPath(path).name != f"{name}.yy":
+        parts = path.split("/")
+        expected = ASSET_RESOURCE_TYPES.get(parts[0])
+        if expected is None or len(parts) != 3 or parts[-1] != f"{name}.yy":
             self.error(path, "unsupported resource location or filename")
         if expected is None or data.get("resourceType") != expected:
             self.error(path, f"expected resourceType {expected}")
@@ -656,7 +677,7 @@ class _ProjectGraph:
     def asset(self, path: str) -> _ResourceFile | None:
         """The registered asset at ``path``, read now if it was not yet."""
         if path in self._unread:
-            self.read_asset(path, *self._unread.pop(path))
+            self.read_asset(path, self._unread.pop(path))
         return self.assets.get(path)
 
     def reference(self, value: Any, key: str, location: str, owner: str, expected: str | None = None) -> None:
@@ -1293,6 +1314,10 @@ class _ProjectGraph:
                 self.containers(child, f"{location}[{index}]")
 
 
+def _ignored(name: str, _at_root: bool) -> bool:
+    return name in _IGNORED
+
+
 def validate_project_after_mutation(project_root: str | Path) -> ProjectValidationResult:
     """Validate all registered assets and embedded references without changing files."""
     root = Path(project_root).resolve()
@@ -1304,15 +1329,11 @@ def validate_project_after_mutation(project_root: str | Path) -> ProjectValidati
     result.yyp = yyp_path.name
     if safe_project_path(root, result.yyp) is None:
         return ProjectValidationResult(False, ["Unsafe project file path"])
-    project = load_json_loose(yyp_path, for_writing=False)
+    project = read_project_data(yyp_path)
     if not isinstance(project, dict):
         return ProjectValidationResult(False, [f"Invalid project JSON: {result.yyp}"], yyp=result.yyp)
     graph = _ProjectGraph(root, project, result)
-
-    def ignored(name: str, _at_root: bool) -> bool:
-        return name in _IGNORED
-
-    plain_files, has_links = listed_plain_files(root, ignored) or (set(), True)
+    plain_files, has_links = listed_plain_files(root, _ignored) or (frozenset(), True)
     graph.listed = plain_files
     graph.index()
     for path in graph.assets:
@@ -1322,21 +1343,17 @@ def validate_project_after_mutation(project_root: str | Path) -> ProjectValidati
     graph.walk(project.get("TextureGroups", []), "TextureGroups", result.yyp)
     graph.cycles("parentObjectId")
     graph.cycles("parentRoom")
-    yy_files = (
-        project_files(root, (".yy",), skip=ignored)
-        if has_links
-        else sorted((path for path in plain_files if path.endswith(".yy")), key=lambda path: path.split("/"))
-    )
+    yy_files = project_files(root, (".yy",), skip=_ignored)
     for relative in yy_files:
         name = relative.rsplit("/", 1)[-1]
         if relative in graph.assets or name in _IGNORED or name.endswith(".inherited.yy"):
             continue  # A registered asset has already been read as JSON above.
         if relative.startswith("options/") and name.endswith((".desktop.yy", ".android.yy")):
             continue
-        if graph.safe_path(relative) is None:
+        if not graph.is_safe(relative):
             graph.error(relative, "unsafe JSON path")
         else:
-            document = graph.files.read(relative, root / relative)
+            document = graph.files.read(relative, os.path.join(root, relative))
             if document is None or document.header is None:
                 graph.error(relative, "Invalid JSON")
     graph.files.remember(read_everything=True)
@@ -1350,17 +1367,18 @@ def validate_asset_metadata_references(project_root: str | Path, relative_path: 
     yyp = find_yyp(root)
     if safe_project_path(root, yyp.name) is None:
         raise ValidationError("Unsafe project file path")
-    project = load_json_loose(yyp)
+    project = read_project_data(yyp)
     if not isinstance(project, dict):
         raise ValidationError("Malformed project")
     result = ProjectValidationResult(True, yyp=yyp.name)
     graph = _ProjectGraph(root, project, result)
     # Only what the new asset refers to has to be sound. Problems elsewhere in the project are not
     # this asset's: post-mutation validation compares them with the project before the change.
+    graph.listed = (listed_plain_files(root, _ignored) or (frozenset(), True))[0]
     graph.index(read_assets=False)
     preexisting = len(result.errors)
     graph._unread.pop(relative_path, None)
-    graph.assets[relative_path] = _ResourceFile(root / relative_path, data)
+    graph.assets[relative_path] = _ResourceFile(os.path.join(root, relative_path), data)
     # An omitted logical parent is assigned after metadata preflight. All other
     # references, including self-owned sprite frames, must already be valid.
     graph.walk({key: value for key, value in data.items() if key != "parent"}, relative_path, relative_path)

@@ -10,7 +10,7 @@ from ..path_safety import FileMemory, project_file_path
 from .path_utils import is_options_path
 from typing import List, Tuple, Dict, Set
 
-from ..utils import load_json, find_yyp_file
+from ..utils import load_json, find_yyp_file, read_json_shared
 
 
 @FileMemory
@@ -48,7 +48,7 @@ def validate_folder_paths(
     try:
         # Load project file
         yyp_path = os.path.join(project_root, find_yyp_file())
-        project_data = load_json(yyp_path)
+        project_data = read_json_shared(yyp_path)
 
         folders = project_data.get("Folders", [])
         resources = project_data.get("resources", [])

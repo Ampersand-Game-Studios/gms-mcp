@@ -5,9 +5,9 @@ Asset Pruning - Remove missing asset references from project file
 from pathlib import Path
 from typing import List, Tuple
 
-from ..path_safety import assert_project_tree_contained, project_relative_path
+from ..path_safety import PlainPaths, assert_project_tree_contained, project_files, project_relative_path
 from ..transactions import transactional_copy2
-from ..utils import load_json, save_json, find_yyp
+from ..utils import find_yyp, load_json, read_json_shared, save_json
 from .path_utils import find_case_variant, is_options_path
 
 
@@ -28,13 +28,15 @@ def prune_missing_assets(project_root: str = ".", dry_run: bool = False) -> List
     """
     root = assert_project_tree_contained(Path(project_root))
     yyp_path = find_yyp(root)
-    yyp_data = load_json(yyp_path)
+    yyp_data = dict(read_json_shared(yyp_path)) if dry_run else load_json(yyp_path)
 
     removed_entries: List[Tuple[str, str]] = []
     case_mismatches: List[Tuple[str, str]] = []
 
     original_resources = yyp_data.get("resources", [])
     valid_resources = []
+    plain = PlainPaths(root)
+    on_disk = frozenset(project_files(root))
     for resource in original_resources:
         resource_id = resource.get("id", {}) if isinstance(resource, dict) else {}
         path = resource_id.get("path", "") if isinstance(resource_id, dict) else ""
@@ -49,6 +51,9 @@ def prune_missing_assets(project_root: str = ".", dry_run: bool = False) -> List
             continue
 
         normalized = path.replace("\\", "/")
+        if normalized in on_disk and plain.holds(normalized):
+            valid_resources.append(resource)
+            continue
         project_relative_path(normalized, project_root=root, kind="resource path")
         actual = find_case_variant(root, normalized)
         if actual == normalized:
