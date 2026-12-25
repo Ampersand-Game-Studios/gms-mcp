@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import gc
 import json
 import os
 import queue
@@ -19,6 +20,14 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Iterator
+
+
+def collect_garbage_seldom() -> None:
+    """Spare a long-lived process from walking all it remembers of a project whenever it allocates."""
+    gc.collect()
+    gc.freeze()
+    gc.set_threshold(50_000, 20, 100)
+
 
 # What the worker writes, on a line of its own, once it has taken a request and before it runs it.
 _TAKEN = b"taken\n"
@@ -55,6 +64,8 @@ class KeptWorker:
         self._process: subprocess.Popen[bytes] | None = None
         self._environment: dict[str, str] = {}
         self._answers: queue.SimpleQueue[bytes] = queue.SimpleQueue()
+        # How far the process has followed this one's listing of a project; it says so itself when it has not.
+        self.follows: dict[Path, tuple[str, int]] = {}
 
     @contextlib.contextmanager
     def request(
@@ -157,7 +168,7 @@ _IDLE_SECONDS = 300.0
 def serve(run_request: Callable[[dict[str, Any]], dict[str, Any]]) -> int:
     """Answer one JSON request per line until the input ends or none has come for a while."""
     from gms_helpers.exceptions import GMSError
-    from gms_helpers.path_safety import keep_project_listing
+    from gms_helpers.path_safety import follow_listing, keep_project_listing, one_look
 
     # Only answers may reach the pipe, whatever a library or a child process prints.
     requests = os.fdopen(os.dup(0), "rb")
@@ -167,6 +178,7 @@ def serve(run_request: Callable[[dict[str, Any]], dict[str, Any]]) -> int:
     os.dup2(nowhere, 1)
     sys.stdin = open(os.devnull, encoding="utf-8")
 
+    collect_garbage_seldom()
     # Held while a request is answered, so the process never leaves with one in its hands.
     answering = threading.Lock()
     idle_since = time.monotonic()
@@ -185,10 +197,14 @@ def serve(run_request: Callable[[dict[str, Any]], dict[str, Any]]) -> int:
             answers.write(_TAKEN)
             answers.flush()
             request = json.loads(line)
-            with _environment_of(request.pop("environment")):
+            with _environment_of(request.pop("environment")), one_look():
+                listing, project = request.pop("listing"), Path(request["project_root"])
                 # Only a head start: a project it cannot list is the handler's to report.
                 with contextlib.suppress(OSError, GMSError):
-                    keep_project_listing(Path(request["project_root"]))
+                    if listing is not None:
+                        follow_listing(project, listing)
+                    else:
+                        keep_project_listing(project)
                 answer = run_request(request)
             answers.write(json.dumps(answer).encode("ascii") + b"\n")
             answers.flush()

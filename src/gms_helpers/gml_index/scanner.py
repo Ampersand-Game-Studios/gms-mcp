@@ -1,8 +1,9 @@
 """GML file scanner for extracting symbols and references."""
 
 import re
+from collections import Counter
 from pathlib import Path
-from typing import Dict, List, Tuple, Optional
+from typing import Dict, Iterator, List, Tuple, Optional
 
 from .symbols import Symbol, SymbolKind, SymbolLocation, SymbolReference
 
@@ -23,6 +24,27 @@ _NOT_NEWLINE = re.compile(r"[^\n]")
 _CONSTRUCTOR = re.compile(r"\s*(?::\s*\w+\s*\([^)]*\)\s*)?constructor\b")
 
 
+_WORDS = re.compile(r"\w+")
+_WORD_START = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")
+_DOC_START = re.compile(r"/(?://|\*\*)")
+
+
+class _LineNumbers:
+    """The line number of each of a text's offsets, asked for in ascending order."""
+
+    def __init__(self, text: str):
+        self._text = text
+        self._line = 1
+        self.line_start = 0
+
+    def __call__(self, offset: int) -> int:
+        passed = self._text.count("\n", self.line_start, offset)
+        if passed:
+            self._line += passed
+            self.line_start = self._text.rfind("\n", self.line_start, offset) + 1
+        return self._line
+
+
 class GMLScanner:
     """Scans GML files to extract symbol definitions and references."""
 
@@ -38,9 +60,6 @@ class GMLScanner:
         # globalvar name;
         "globalvar": re.compile(r"^[^\S\n]*globalvar\s+(\w+)\s*;", re.MULTILINE),
     }
-
-    # Pattern for identifying word tokens (potential references)
-    WORD_PATTERN = re.compile(r"\b([a-zA-Z_]\w*)\b")
 
     # Built-in GML functions and constants to exclude from references
     # This is a minimal set - could be expanded
@@ -179,7 +198,7 @@ class GMLScanner:
         masked = self.mask_comments_and_strings(content)
 
         # Extract doc comments for functions (from the real text)
-        doc_comments = self._extract_doc_comments(content.split("\n")) if "/" in content else {}
+        doc_comments = self._extract_doc_comments(content)
 
         # Find function definitions
         self._scan_functions(masked, file_path, doc_comments, content)
@@ -214,31 +233,51 @@ class GMLScanner:
 
         return self.scan_content(content, file_path)
 
-    def _extract_doc_comments(self, lines: List[str]) -> dict:
+    def _extract_doc_comments(self, content: str) -> Dict[int, str]:
         """Extract JSDoc-style comments that precede functions.
 
         Returns dict mapping line number -> doc comment text
         """
-        doc_comments = {}
-        current_doc = []
-        in_doc = False
-
-        for i, line in enumerate(lines):
-            stripped = line.strip()
-
-            if stripped.startswith("///") or stripped.startswith("/**"):
-                in_doc = True
-                current_doc.append(stripped.lstrip("/*").strip())
-            elif in_doc and (stripped.startswith("*") or stripped.startswith("//")):
-                current_doc.append(stripped.lstrip("*/").strip())
-            elif in_doc:
-                if current_doc:
+        doc_comments: Dict[int, str] = {}
+        if "///" not in content and "/**" not in content:
+            return doc_comments
+        lines = content.split("\n")
+        line_of = _LineNumbers(content)
+        read_to = 0
+        for match in _DOC_START.finditer(content):
+            # Only where nothing but space comes before it on its line, and not within the last comment.
+            index = line_of(match.start()) - 1
+            if index < read_to or lines[index][: match.start() - line_of.line_start].strip():
+                continue
+            current_doc = []
+            for line in lines[index:]:
+                stripped = line.strip()
+                if stripped.startswith(("///", "/**")):
+                    current_doc.append(stripped.lstrip("/*").strip())
+                elif stripped.startswith(("*", "//")):
+                    current_doc.append(stripped.lstrip("*/").strip())
+                else:
                     # Store doc comment for the next non-empty line
-                    doc_comments[i] = "\n".join(current_doc)
-                current_doc = []
-                in_doc = False
-
+                    doc_comments[index] = "\n".join(current_doc)
+                    break
+                index += 1
+            read_to = index
         return doc_comments
+
+    def _line_starts_with(self, pattern: str, keyword: str, content: str) -> Iterator[re.Match[str]]:
+        """What ``finditer`` finds, trying only the lines whose first word is the pattern's keyword."""
+        prog = self.PATTERNS[pattern]
+        end = 0
+        position = content.find(keyword)
+        while position != -1:
+            line_start = content.rfind("\n", 0, position) + 1
+            match = None
+            if line_start >= end and (line_start == position or content[line_start:position].isspace()):
+                match = prog.match(content, line_start)
+            if match is not None:
+                yield match
+                end = match.end()
+            position = content.find(keyword, end if match is not None else position + len(keyword))
 
     def _scan_functions(self, content: str, file_path: Path, doc_comments: dict, source: Optional[str] = None):
         """Scan for function definitions in masked ``content``.
@@ -246,7 +285,8 @@ class GMLScanner:
         ``source`` is the unmasked text, used to read default-value literals.
         """
         source = content if source is None else source
-        for match in self.PATTERNS["function"].finditer(content):
+        line_of = _LineNumbers(content)
+        for match in self._line_starts_with("function", "function", content):
             name = match.group(1)
             open_index = content.find("(", match.end(1))
             close_index = self._balanced_close(content, open_index) if open_index != -1 else -1
@@ -258,7 +298,7 @@ class GMLScanner:
             params = self.split_parameters(content[open_index + 1 : close_index], source[open_index + 1 : close_index])
 
             # Calculate line number
-            line_num = content.count("\n", 0, match.start(1)) + 1
+            line_num = line_of(match.start(1))
 
             # Check for doc comment
             doc = doc_comments.get(line_num - 1) or doc_comments.get(line_num)
@@ -280,11 +320,12 @@ class GMLScanner:
 
     def _scan_enums(self, content: str, file_path: Path):
         """Scan for enum definitions and their values."""
-        for match in self.PATTERNS["enum"].finditer(content):
+        line_of = _LineNumbers(content)
+        for match in self._line_starts_with("enum", "enum", content):
             enum_name = match.group(1)
             enum_body = match.group(2)
 
-            line_num = content.count("\n", 0, match.start(1)) + 1
+            line_num = line_of(match.start(1))
 
             # Add the enum itself
             self.symbols.append(
@@ -302,7 +343,7 @@ class GMLScanner:
                 name_match = re.match(r"([A-Za-z_]\w*)", item)
                 if name_match:
                     value_name = name_match.group(1)
-                    value_line = content.count("\n", 0, body_offset + item_index) + 1
+                    value_line = line_of(body_offset + item_index)
                     self.symbols.append(
                         Symbol(
                             name=value_name,
@@ -314,9 +355,10 @@ class GMLScanner:
 
     def _scan_macros(self, content: str, file_path: Path):
         """Scan for macro definitions."""
-        for match in self.PATTERNS["macro"].finditer(content):
+        line_of = _LineNumbers(content)
+        for match in self._line_starts_with("macro", "#macro", content):
             name = match.group(1)
-            line_num = content.count("\n", 0, match.start(1)) + 1
+            line_num = line_of(match.start(1))
 
             self.symbols.append(
                 Symbol(name=name, kind=SymbolKind.MACRO, location=SymbolLocation(file_path=file_path, line=line_num))
@@ -324,9 +366,10 @@ class GMLScanner:
 
     def _scan_globalvars(self, content: str, file_path: Path):
         """Scan for globalvar declarations."""
-        for match in self.PATTERNS["globalvar"].finditer(content):
+        line_of = _LineNumbers(content)
+        for match in self._line_starts_with("globalvar", "globalvar", content):
             name = match.group(1)
-            line_num = content.count("\n", 0, match.start(1)) + 1
+            line_num = line_of(match.start(1))
 
             self.symbols.append(
                 Symbol(
@@ -334,34 +377,38 @@ class GMLScanner:
                 )
             )
 
-    def reference_places(self, masked: str) -> Dict[str, List[Tuple[int, int]]]:
-        """Every word of masked GML that could name a symbol, with the (line, column) of each use.
+    def reference_counts(self, masked: str) -> Dict[str, int]:
+        """How often masked GML uses each word that could name a symbol.
 
         Call it after the definitions were scanned: a short name counts only if this file defines it.
+        A short lowercase name is most likely a local variable; this is a heuristic, not perfect.
         """
         defined_here = {s.name for s in self.symbols}
-        places: Dict[str, List[Tuple[int, int]]] = {}
-        for line_num, line in enumerate(masked.split("\n"), start=1):
-            for match in self.WORD_PATTERN.finditer(line):
-                word = match.group()
-                if word in places:
-                    places[word].append((line_num, match.start()))
-                else:
-                    places[word] = [(line_num, match.start())]
-        # Judged once per name, not once per use. A short lowercase name is most likely a local
-        # variable; this is a heuristic, not perfect.
         return {
             word: uses
-            for word, uses in places.items()
-            if word not in self.BUILTINS
-            and len(word) >= 2
-            and not (word[0].islower() and len(word) < 4 and word not in defined_here)
+            for word, uses in Counter(_WORDS.findall(masked)).items()
+            if len(word) >= 2
+            and word[0] in _WORD_START
+            and word not in self.BUILTINS
+            and not (len(word) < 4 and word[0].islower() and word not in defined_here)
         }
+
+    @staticmethod
+    def places_of(word: str, masked: str) -> List[Tuple[int, int]]:
+        """The (line, column) of each use of one word in masked GML."""
+        places: List[Tuple[int, int]] = []
+        line_of = _LineNumbers(masked)
+        for match in re.finditer(rf"\b{re.escape(word)}\b", masked):
+            line = line_of(match.start())
+            places.append((line, match.start() - line_of.line_start))
+        return places
 
     def _scan_references(self, content: str, file_path: Path, lines: List[str]):
         """Scan masked ``content`` for potential symbol references (context from ``lines``)."""
         uses = sorted(
-            (line, column, word) for word, places in self.reference_places(content).items() for line, column in places
+            (line, column, word)
+            for word in self.reference_counts(content)
+            for line, column in self.places_of(word, content)
         )
         self.references.extend(
             SymbolReference(

@@ -189,11 +189,10 @@ def test_validation_reads_only_what_changed(project, settled, monkeypatch):
         project_validation, "load_json_loose", lambda path, **kwargs: read.append(path.name) or load(path, **kwargs)
     )
     assert validate_project_after_mutation(project).errors == []
-    assert read == ["game.yyp"]
-    read.clear()
+    assert read == []
     _write(project / "sprites/spr_1/spr_1.yy", _asset("sprites", "spr_1", "GMSprite", frames=[], layers=[], width=9))
     assert validate_project_after_mutation(project).errors == []
-    assert sorted(read) == ["game.yyp", "spr_1.yy"]
+    assert read == ["spr_1.yy"]
 
 
 def test_an_unchanged_asset_is_checked_again_when_what_it_uses_changes(project, settled):

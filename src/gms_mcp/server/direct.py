@@ -156,6 +156,7 @@ def _run_direct(
     normalize_result: bool = True,
 ) -> ToolRunResult:
     """Run one typed handler in a child process: the kept one, or a disposable one."""
+    from gms_helpers.path_safety import listing_to_follow
     from gms_helpers.transactions import transaction_subprocess_environment
 
     project_directory = _resolve_project_directory(project_root)
@@ -257,11 +258,14 @@ def _run_direct(
         )
 
     if qualname not in _ALWAYS_DISPOSABLE:
-        kept_request = {**request, "environment": transaction_environment}
+        listing = listing_to_follow(project_directory, WORKER.follows.get(project_directory))
+        kept_request = {**request, "environment": transaction_environment, "listing": listing}
         with WORKER.request([*command, "--serve"], worker_environment, kept_request) as call:
             while call is not None:
                 answer = call.wait(next_wait())
                 if answer:
+                    if listing is not None:
+                        WORKER.follows = {project_directory: (listing["scan"], listing["end"])}
                     return finished(call.process, json.loads(answer), "")
                 if answer is not None:
                     if not call.taken or not transaction_environment:

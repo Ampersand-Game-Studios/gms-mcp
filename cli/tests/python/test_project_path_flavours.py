@@ -147,7 +147,7 @@ def test_public_index_build_recovers_from_windows_rooted_cache_locations(tmp_pat
             "INSERT INTO definitions (name, kind, file, line, col) VALUES ('unsafe', 'function', ?, 1, 0)", (location,)
         )
     else:
-        connection.execute("INSERT INTO refs VALUES ('unsafe', ?, 1, 0)", (location,))
+        connection.execute("INSERT INTO refs VALUES (?, 1, ' unsafe ')", (location,))
     connection.commit()
     connection.close()
     index = GMLIndex(project)

@@ -12,7 +12,9 @@ import tempfile
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+from ..path_safety import FileMemory
 
 # Default cache TTL: 30 days in seconds
 DEFAULT_TTL_SECONDS = 30 * 24 * 60 * 60
@@ -95,6 +97,24 @@ class FunctionIndexEntry:
         return cls(**data)
 
 
+def _parse_index_file(path: str) -> Optional[Tuple[Dict[str, Any], Optional[Dict[str, FunctionIndexEntry]]]]:
+    """An index file's content and the entries in it (None when they are malformed); None without a readable one."""
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    try:
+        return data, {name: FunctionIndexEntry.from_dict(entry) for name, entry in data.get("entries", {}).items()}
+    except (AttributeError, TypeError):
+        return data, None
+
+
+_INDEX_FILES = FileMemory(_parse_index_file, max_files=8)
+
+
 class DocCache:
     """Cache manager for GML documentation."""
 
@@ -123,26 +143,15 @@ class DocCache:
             if time.time() - self._index_loaded_at < 300:  # 5 min memory cache
                 return self._index
 
-        index_path = self._get_index_path()
-        if not index_path.exists():
+        parsed = _INDEX_FILES(self._get_index_path())
+        if parsed is None or parsed[1] is None:
             return None
-
-        try:
-            with index_path.open("r", encoding="utf-8") as f:
-                data = json.load(f)
-
-            # Check if index has expired
-            cached_at = data.get("cached_at", 0)
-            entries = data.get("entries", {})
-            index = {name: FunctionIndexEntry.from_dict(entry) for name, entry in entries.items()}
-            if time.time() > cached_at + INDEX_TTL_SECONDS:
-                return index if allow_stale else None
-
-            self._index = index
-            self._index_loaded_at = time.time()
-            return self._index
-        except (json.JSONDecodeError, KeyError, TypeError):
-            return None
+        data, index = parsed
+        if time.time() > data.get("cached_at", 0) + INDEX_TTL_SECONDS:
+            return index if allow_stale else None
+        self._index = index
+        self._index_loaded_at = time.time()
+        return index
 
     def save_index(
         self,
@@ -168,12 +177,8 @@ class DocCache:
         self._index_loaded_at = time.time()
 
     def _read_index_file(self) -> Optional[Dict[str, Any]]:
-        try:
-            with self._get_index_path().open("r", encoding="utf-8") as f:
-                data = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            return None
-        return data if isinstance(data, dict) else None
+        parsed = _INDEX_FILES(self._get_index_path())
+        return None if parsed is None else parsed[0]
 
     def get_index_cached_at(self) -> Optional[float]:
         """When the cached index was last fully fetched, or None without one."""

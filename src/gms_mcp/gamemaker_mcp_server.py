@@ -31,6 +31,7 @@ from typing import Any
 
 from .server.child_environment import HTTP_AUTH_ENV_NAME as _HTTP_AUTH_ENV_NAME
 from .server.http_security import RefusalLoggingMCPServer, local_bearer_auth, validate_local_bearer_token
+from .server.kept_worker import collect_garbage_seldom
 from .server.mcp_v2 import (
     MCP_CACHE_HINTS,
     MCPV2Runtime,
@@ -1146,6 +1147,7 @@ def main(argv: list[str] | None = None) -> int:
             del http_auth_value  # The verifier now holds only its digest.
         else:
             server = build_server()
+        collect_garbage_seldom()
         _record_mcp_event(
             event_type="mcp.server_start",
             action="server.start",

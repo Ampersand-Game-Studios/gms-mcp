@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from .utils import find_yyp, load_json_loose, read_project_data
 from .bounded_regex import search_file_lines
 from .exceptions import ProjectNotFoundError, ValidationError
-from .path_safety import FileMemory, _plain_descendant, project_child_path, project_files
+from .path_safety import FileMemory, PlainPaths, project_child_path, project_files
 
 
 # =============================================================================
@@ -141,25 +141,21 @@ class ProjectPaths:
     def __init__(self, project_root: Path):
         self.root = Path(project_root).resolve()
         self._root_text = os.fspath(self.root)
-        self._plain_directories: set[str] = set()
+        self._plain = PlainPaths(self.root)
 
     def resolve(self, raw_path: str | Path) -> Optional[Path]:
         raw = str(raw_path)
-        # Anything that could be a drive, a traversal or a Windows path takes the full check.
-        if raw == raw.strip() and "\\" not in raw and ":" not in raw:
-            plain = _plain_descendant(self._root_text, raw, self._plain_directories)
-            if plain is not None:
-                return Path(plain)
+        if self._plain.holds(raw):
+            return Path(f"{self._root_text}/{raw}")
         return _safe_project_path(self.root, raw)
 
     def relative(self, raw_path: str | Path) -> Optional[str]:
-        candidate = self.resolve(raw_path)
+        raw = str(raw_path)
+        if self._plain.holds(raw):
+            return raw
+        candidate = _safe_project_path(self.root, raw)
         if candidate is None:
             return None
-        text = os.fspath(candidate)
-        prefix = self._root_text.rstrip("/") + "/"
-        if os.name != "nt" and text.startswith(prefix):
-            return text[len(prefix) :]
         try:
             return candidate.relative_to(self.root).as_posix()
         except ValueError:

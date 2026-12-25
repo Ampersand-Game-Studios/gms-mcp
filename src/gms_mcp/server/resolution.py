@@ -353,7 +353,7 @@ def _texture_group_evidence(project_root: Any, arguments: Mapping[str, Any]) -> 
     from gms_helpers.texture_group.project import find_texture_group, load_project_yyp
 
     name = str(arguments.get("name") or "")
-    _, project_data = load_project_yyp(project_root)
+    _, project_data = load_project_yyp(project_root, for_writing=False)
     exists = find_texture_group(project_data, name) is not None
     reference_evidence = texture_group_reference_evidence(project_root, name) if exists else {"references": []}
     references = reference_evidence.get("references", [])

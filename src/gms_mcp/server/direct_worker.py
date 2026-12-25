@@ -140,9 +140,7 @@ def _run_request(request: dict[str, Any]) -> dict[str, Any]:
 
     from gms_helpers.transactions import inherited_transaction_context
 
-    from gms_helpers.path_safety import one_look
-
-    with inherited_transaction_context(), one_look():
+    with inherited_transaction_context():
         ok, stdout, stderr, result, error, exit_code = _capture_output(invoke)
     return {
         "ok": ok,

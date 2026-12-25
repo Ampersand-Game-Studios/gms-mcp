@@ -562,7 +562,8 @@ def fetch_function_index(
     if not force_refresh:
         cached = cache.get_index()
         if cached is not None:
-            retry = [page for page in CATEGORY_PAGES if page[2] in cache.get_failed_pages(due_only=True)]
+            failed_pages = cache.get_failed_pages(due_only=True)
+            retry = [page for page in CATEGORY_PAGES if page[2] in failed_pages]
             if not retry:
                 return cached
             fetched, still_failed = _fetch_category_pages(retry, progress)

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
 from ..introspection import ProjectPaths, list_assets_by_type
+from ..path_safety import FileMemory
 from ..utils import _read_text_preserving_newlines, parse_json_loose
 from .project import get_texture_groups_list, load_project_yyp
 from .refs import _asset_supports_texture_groups, get_asset_group_assignments
@@ -46,22 +48,35 @@ def _iter_resource_assets(
     return results
 
 
+def _read_assignments(path: str) -> Optional[Dict[str, Any]]:
+    """An asset's texture group assignments, or None when it cannot carry any."""
+    if not path.endswith(".yy") or not os.path.exists(path):
+        return None
+    raw = _read_text_preserving_newlines(Path(path))
+    # Most assets cannot, and their text says so without being parsed.
+    if "textureGroupId" not in raw and "\\u" not in raw:
+        return None
+    yy = parse_json_loose(raw)
+    return get_asset_group_assignments(yy) if isinstance(yy, dict) and _asset_supports_texture_groups(yy) else None
+
+
+_ASSIGNMENTS = FileMemory(_read_assignments)
+
+
 def _textured_assets(
     project_root: Path, assets: Iterable[Dict[str, Any]]
 ) -> Iterator[Tuple[Dict[str, Any], Path, Dict[str, Any]]]:
-    """The assets that can carry a texture group, each with its .yy path and data."""
+    """The assets that can carry a texture group, each with its .yy path and assignments (not to be changed)."""
     paths = ProjectPaths(project_root)
     for asset in assets:
         yy_path = paths.resolve(asset["path"])
-        if yy_path is None or yy_path.suffix != ".yy" or not yy_path.exists():
-            continue
-        raw = _read_text_preserving_newlines(yy_path)
-        # Most assets cannot, and their text says so without being parsed.
-        if "textureGroupId" not in raw and "\\u" not in raw:
-            continue
-        yy = parse_json_loose(raw)
-        if isinstance(yy, dict) and _asset_supports_texture_groups(yy):
-            yield asset, yy_path, yy
+        assignments = _ASSIGNMENTS(yy_path) if yy_path is not None else None
+        if yy_path is not None and assignments is not None:
+            yield asset, yy_path, assignments
+
+
+def assigned_to(assignments: Dict[str, Any], group_name: str) -> bool:
+    return assignments["top"] == group_name or group_name in assignments["configs"].values()
 
 
 def texture_group_members(
@@ -71,7 +86,7 @@ def texture_group_members(
     asset_types: Optional[List[str]] = None,
     configs: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
-    _, yyp_data = load_project_yyp(project_root)
+    _, yyp_data = load_project_yyp(project_root, for_writing=False)
     defined = {tg.get("name") for tg in get_texture_groups_list(yyp_data) if isinstance(tg.get("name"), str)}
     warnings: List[str] = []
     if group_name not in defined:
@@ -81,10 +96,9 @@ def texture_group_members(
     by_asset_type: Dict[str, int] = {}
     by_config: Dict[str, int] = {}
 
-    for asset, _path, yy in _textured_assets(
+    for asset, _path, assignments in _textured_assets(
         project_root, _iter_resource_assets(project_root, asset_types=asset_types)
     ):
-        assignments = get_asset_group_assignments(yy)
         top = assignments["top"]
         cfgs: Dict[str, Optional[str]] = assignments["configs"]
 
@@ -130,7 +144,7 @@ def texture_group_scan(
     configs: Optional[List[str]] = None,
     include_assets: bool = False,
 ) -> Dict[str, Any]:
-    _, yyp_data = load_project_yyp(project_root)
+    _, yyp_data = load_project_yyp(project_root, for_writing=False)
     groups_defined = sorted(
         tg_name for tg in get_texture_groups_list(yyp_data) if isinstance((tg_name := tg.get("name")), str)
     )
@@ -140,10 +154,9 @@ def texture_group_scan(
     mismatched: List[Dict[str, Any]] = []
     assets_rows: List[Dict[str, Any]] = []
 
-    for asset, _path, yy in _textured_assets(
+    for asset, _path, assignments in _textured_assets(
         project_root, _iter_resource_assets(project_root, asset_types=asset_types)
     ):
-        assignments = get_asset_group_assignments(yy)
         top = assignments["top"]
         cfgs: Dict[str, Optional[str]] = assignments["configs"]
 
