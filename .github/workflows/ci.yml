@@ -112,14 +112,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Reduce Windows Defender I/O overhead on disposable runner
-        shell: pwsh
-        run: |
-          try {
-            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:LOCALAPPDATA\uv", "$env:USERPROFILE\.cache" -ErrorAction SilentlyContinue
-          } catch {}
-
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.14.0"
@@ -136,9 +128,6 @@ jobs:
         shell: pwsh
         env:
           PYTHONDONTWRITEBYTECODE: "1"
-          # Tests write and fsync thousands of small files; the runner's D: drive is far faster than the default C: temp folder.
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
         run: |
           $files = @(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 3)
           if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { exit 1 }
@@ -162,15 +151,6 @@ jobs:
             build_package: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Reduce Windows Defender I/O overhead on disposable runner
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          try {
-            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:LOCALAPPDATA\uv" -ErrorAction SilentlyContinue
-          } catch {}
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -646,15 +626,6 @@ jobs:
             expected_runtime_2026_lts: 2026.1.1.30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Reduce Windows Defender I/O overhead on disposable runner
-        if: matrix.host_platform == 'windows'
-        shell: pwsh
-        run: |
-          try {
-            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.gms-mcp-ci" -ErrorAction SilentlyContinue
-          } catch {}
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
