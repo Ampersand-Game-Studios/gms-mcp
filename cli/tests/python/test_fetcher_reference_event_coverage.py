@@ -517,8 +517,8 @@ class TestReferenceCollectorCoverage(unittest.TestCase):
                     ],
                 ):
                     with patch(
-                        "gms_helpers.maintenance.audit.reference_collector.normalize_path",
-                        side_effect=lambda path, project_root=None: path.lower(),
+                        "gms_helpers.maintenance.audit.reference_collector.path_normalizer",
+                        return_value=str.lower,
                     ):
                         with patch(
                             "gms_helpers.maintenance.audit.reference_collector.find_string_references_in_gml",

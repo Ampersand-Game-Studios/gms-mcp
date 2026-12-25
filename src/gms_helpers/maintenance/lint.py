@@ -3,14 +3,15 @@ Asset Linting - Project validation and issue detection
 """
 
 import os
-import glob
+import re
 from dataclasses import dataclass
 from typing import List, Dict, Any, Optional
 from pathlib import Path
 
-from ..path_safety import project_file_path
+from ..introspection import ProjectPaths
+from ..path_safety import FileMemory, project_files
 from .path_utils import is_options_path
-from ..utils import _read_text_preserving_newlines, load_json, validate_name, find_yyp_file
+from ..utils import _read_text_preserving_newlines, json_problem, load_json, validate_name, find_yyp_file
 from ..naming_config import get_config, NamingConfig
 from ..diagnostics import (
     Diagnostic,
@@ -20,6 +21,22 @@ from ..diagnostics import (
     CODE_REFERENCE_MISSING,
     CODE_PROJECT_LOAD_FAIL,
 )
+
+
+# Look for pattern: function SomeName() constructor {
+# Allow for optional parameters and whitespace variations
+_CONSTRUCTOR = re.compile(r"function\s+[A-Z][a-zA-Z0-9]*\s*\([^)]*\)\s*constructor\s*\{")
+
+
+@FileMemory
+def _declares_constructor(gml_path: str) -> bool:
+    try:
+        with open(gml_path, "r", encoding="utf-8") as f:
+            content = f.read()
+    except (OSError, ValueError):
+        # If we can't read the file, assume it's not a constructor
+        return False
+    return "constructor" in content and _CONSTRUCTOR.search(content) is not None
 
 
 @dataclass
@@ -79,6 +96,7 @@ class ProjectLinter:
 
     def __init__(self, project_root: str = "."):
         self.project_root = Path(project_root)
+        self._paths = ProjectPaths(self.project_root)
         self.issues: List[LintIssue] = []
         self.yyp_path = None
         self.yyp_data = None
@@ -117,19 +135,19 @@ class ProjectLinter:
 
     def _scan_yy_files(self):
         """Scan all .yy files for JSON validity."""
-        yy_pattern = str(self.project_root / "**" / "*.yy")
-        yy_files = glob.glob(yy_pattern, recursive=True)
-
-        for yy_file in yy_files:
+        prefix = "" if self.project_root == Path(".") else os.path.join(str(self.project_root), "")
+        for relative in project_files(self.project_root, (".yy",), skip=lambda name, _at_root: name.startswith(".")):
+            if relative.rsplit("/", 1)[-1].startswith("."):
+                continue
+            yy_file = prefix + relative.replace("/", os.sep)
             # Skip options files - they have a special format
-            if is_options_path(yy_file, self.project_root):
+            if is_options_path(relative):
                 continue
 
-            try:
-                load_json(yy_file)
-            except Exception as e:
+            problem = json_problem(yy_file)
+            if problem is not None:
                 self.issues.append(
-                    LintIssue(severity="error", category="json", file_path=yy_file, message=f"Invalid JSON: {e}")
+                    LintIssue(severity="error", category="json", file_path=yy_file, message=f"Invalid JSON: {problem}")
                 )
 
     def _validate_options_file(self, file_path: str):
@@ -267,24 +285,12 @@ class ProjectLinter:
 
     def _is_constructor_script(self, path: str) -> bool:
         """Check if a script contains constructor pattern."""
-        import re
-        import os
-
         try:
             # Convert .yy path to .gml path
-            gml_path = project_file_path(path.replace(".yy", ".gml"), project_root=self.project_root)
-            if not os.path.exists(gml_path):
-                return False
-
-            with open(gml_path, "r", encoding="utf-8") as f:
-                content = f.read()
-                # Look for pattern: function SomeName() constructor {
-                # Allow for optional parameters and whitespace variations
-                pattern = r"function\s+[A-Z][a-zA-Z0-9]*\s*\([^)]*\)\s*constructor\s*\{"
-                return bool(re.search(pattern, content))
+            gml_path = self._paths.resolve(path.replace(".yy", ".gml"))
         except Exception:
-            # If we can't read the file, assume it's not a constructor
             return False
+        return gml_path is not None and _declares_constructor(gml_path)
 
     def get_summary(self) -> Dict[str, int]:
         """Get issue count summary."""

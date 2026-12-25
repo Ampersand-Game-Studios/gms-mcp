@@ -2,10 +2,12 @@
 
 import os
 import stat
+import threading
 import time
-from dataclasses import dataclass
+from collections import OrderedDict
+from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
-from typing import Any
+from typing import Any, Callable
 
 from .exceptions import ValidationError
 
@@ -52,9 +54,50 @@ def _is_vcs_metadata_name(name: str) -> bool:
     return name.casefold() in _VCS_METADATA_DIRECTORIES
 
 
+def _is_in_vcs_metadata(root_text: str, directory: str) -> bool:
+    """Whether ``directory``, at or below the project root, is the root's version-control metadata."""
+    return _is_vcs_metadata_name(directory[len(root_text) :].lstrip(os.sep).split(os.sep, 1)[0])
+
+
+def _plain_descendant(root: str, relative: str, plain_directories: set[str] | None = None) -> str | None:
+    """``relative`` under the resolved ``root`` when no component is a link, else None.
+
+    Without a link in it, a path below a resolved root is its own resolved form, which one lstat
+    per component below the root proves; ``Path.resolve`` looks up every component from the
+    filesystem root. None means only that the caller has to resolve the path in full.
+    ``plain_directories`` remembers proven directories for the length of one operation.
+    """
+    if os.name == "nt" or not relative or relative.startswith("/") or "\x00" in relative:
+        return None
+    parts = [part for part in relative.split("/") if part not in ("", ".")]
+    if ".." in parts or (parts and _is_vcs_metadata_name(parts[0])):
+        return None
+    current = root.rstrip("/")
+    last = len(parts) - 1
+    for index, part in enumerate(parts):
+        current = f"{current}/{part}"
+        if plain_directories is not None and current in plain_directories:
+            continue
+        try:
+            mode = os.lstat(current).st_mode
+        except (FileNotFoundError, NotADirectoryError):
+            # Nothing below a missing entry exists either, so no link can be there.
+            return "/".join([current, *parts[index + 1 :]])
+        except OSError:
+            return None
+        if stat.S_ISLNK(mode):
+            return None
+        if plain_directories is not None and index < last and stat.S_ISDIR(mode):
+            plain_directories.add(current)
+    return current or None
+
+
 def project_child_path(*parts: Any, project_root: Path | None = None, kind: str = "path") -> Path:
     """Resolve a child path and ensure it remains inside the project root, outside its VCS metadata."""
     root = Path(project_root).resolve() if project_root is not None else Path.cwd().resolve()
+    plain = _plain_descendant(os.fspath(root), str(parts[0])) if len(parts) == 1 else None
+    if plain is not None:
+        return Path(plain)
     target = root.joinpath(*(str(part) for part in parts)).resolve()
 
     try:
@@ -128,39 +171,142 @@ def is_link_or_junction(info: os.stat_result) -> bool:
     return getattr(info, "st_reparse_tag", 0) in _REDIRECTING_REPARSE_TAGS
 
 
-def find_project_tree_violation(project_root: Path) -> ProjectTreeViolation | None:
-    """Return the first link that leaves ``project_root``, which must already be resolved.
+def _tree_violation(root_text: str, kind: str, path: str) -> ProjectTreeViolation:
+    relative = Path(os.path.relpath(path, root_text)).as_posix()
+    message = _ESCAPING_LINK_MESSAGE if kind == "escaping_link" else _MULTIPLY_LINKED_MESSAGE
+    return ProjectTreeViolation(kind=kind, relative_path=relative, message=message)
 
-    Entries are visited in name order so the same tree always reports the same entry.
+
+# How old a directory's last change must be before its identity can stand for its contents. A
+# second change within one timestamp step of a coarse filesystem clock leaves the same identity.
+_SETTLED_NS = 3_000_000_000
+_DirectoryIdentity = tuple[int, int, int, int]
+
+
+def file_identity(path: str | Path) -> tuple[int, ...] | None:
+    """What changes whenever the file's content does, or None when there is no regular file."""
+    try:
+        info = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        return None
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def identity_is_settled(identity: tuple[int, ...]) -> bool:
+    """Whether a later change to the file is certain to give it another identity.
+
+    Two changes within one step of the filesystem's clock leave the same timestamps. A clock that
+    shows fractions of a millisecond steps at least every few milliseconds; others by up to 2 s.
+    """
+    changed = max(identity[3:])
+    step = 100_000_000 if identity[3] % 1_000_000 and identity[4] % 1_000_000 else _SETTLED_NS
+    return time.time_ns() - changed > step
+
+
+class FileMemory:
+    """What ``compute(path)`` said about each file, asked again only once that file has changed.
+
+    ``compute`` may depend on nothing but the path and the file's content. A value is handed to
+    every caller, so none of them may change it.
+    """
+
+    def __init__(self, compute: Callable[[str], Any], *, max_files: int = 50_000):
+        self._compute = compute
+        self._max_files = max_files
+        self._values: dict[str, tuple[tuple[int, ...], Any]] = {}
+
+    def __call__(self, path: str | Path) -> Any:
+        text = os.fspath(path)
+        # Taken before the file is read: a change made in between shows as another identity later.
+        identity = file_identity(text)
+        known = self._values.get(text)
+        if known is not None and known[0] == identity:
+            return known[1]
+        value = self._compute(text)
+        if identity is not None and os.path.isabs(text) and identity_is_settled(identity):
+            if len(self._values) >= self._max_files and text not in self._values:
+                self._values.clear()
+            self._values[text] = (identity, value)
+        return value
+
+
+@dataclass
+class _TreeScan:
+    """What the last walk saw in each directory: its identity, and the paths of what it holds."""
+
+    directories: dict[str, _DirectoryIdentity | None] = field(default_factory=dict)
+    subdirectories: dict[str, list[str]] = field(default_factory=dict)
+    files: dict[str, list[str]] = field(default_factory=dict)
+    links: dict[str, list[str]] = field(default_factory=dict)
+
+    def forget(self, directory: str) -> None:
+        self.directories.pop(directory, None)
+        self.subdirectories.pop(directory, None)
+        self.files.pop(directory, None)
+        self.links.pop(directory, None)
+
+
+def _directory_identity(path: str) -> _DirectoryIdentity | None:
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return None
+    if not stat.S_ISDIR(info.st_mode):
+        return None
+    return (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns)
+
+
+def _identity_can_stand(identity: _DirectoryIdentity) -> bool:
+    """Whether a directory with this identity can be trusted to still hold what it held.
+
+    Not while its last change is recent, and never on a filesystem whose change times are coarse
+    (FAT and its relatives, which may not record a new entry on the directory at all).
+    """
+    _device, _inode, modified, changed = identity
+    return changed % 1_000_000 != 0 and time.time_ns() - max(modified, changed) >= _SETTLED_NS
+
+
+def _walk_project_tree(root: Path, start: str, seen: _TreeScan | None = None) -> ProjectTreeViolation | None:
+    """Check every entry below ``start``.
+
+    With ``seen``, only ``start`` itself is listed, and what a later check can reuse is recorded there.
     Files under the root's version-control metadata may have several links (see
     ``_VCS_METADATA_DIRECTORIES``); symlinks there must still stay inside the root.
     """
-    root = Path(project_root)
     root_text = os.fspath(root)
     # Windows junctions and other reparse points are not reported as symlinks, so every
     # directory is resolved there. Elsewhere a directory that is not a symlink cannot leave
     # a resolved root, and resolving each one costs a realpath per directory on every call.
     resolve_directories = os.name == "nt"
-
-    def violation(kind: str, path: str) -> ProjectTreeViolation:
-        relative = Path(os.path.relpath(path, root_text)).as_posix()
-        message = _ESCAPING_LINK_MESSAGE if kind == "escaping_link" else _MULTIPLY_LINKED_MESSAGE
-        return ProjectTreeViolation(kind=kind, relative_path=relative, message=message)
-
-    pending = [(root_text, False)]
+    pending = [start]
     while pending:
-        directory, in_vcs_metadata = pending.pop()
+        directory = pending.pop()
+        # Taken before listing: a change made while the entries are read shows as a new identity.
+        identity = _directory_identity(directory) if seen is not None else None
+        if identity is not None and not _identity_can_stand(identity):
+            identity = None
         try:
             with os.scandir(directory) as scan:
                 entries = sorted(scan, key=lambda entry: entry.name)
         except OSError:
             # Matches os.walk: a directory that cannot be listed contributes no entries.
+            if seen is not None:
+                seen.forget(directory)
+                seen.directories[directory] = None
+                seen.subdirectories[directory] = []
+                seen.files[directory] = []
             continue
-        subdirectories: list[tuple[str, bool]] = []
+        files: list[str] = []
+        subdirectories: list[str] = []
+        links: list[str] = []
+        in_vcs_metadata = _is_in_vcs_metadata(root_text, directory)
         for entry in entries:
             if entry.is_symlink():
                 if not _resolves_inside(entry.path, root):
-                    return violation("escaping_link", entry.path)
+                    return _tree_violation(root_text, "escaping_link", entry.path)
+                links.append(entry.path)
                 continue
             try:
                 is_directory = entry.is_dir(follow_symlinks=False)
@@ -168,11 +314,11 @@ def find_project_tree_violation(project_root: Path) -> ProjectTreeViolation | No
                 is_directory = False
             if is_directory:
                 if resolve_directories and not _resolves_inside(entry.path, root):
-                    return violation("escaping_link", entry.path)
-                at_root = directory == root_text
-                subdirectories.append((entry.path, in_vcs_metadata or (at_root and _is_vcs_metadata_name(entry.name))))
+                    return _tree_violation(root_text, "escaping_link", entry.path)
+                subdirectories.append(entry.path)
                 continue
             if in_vcs_metadata:
+                files.append(entry.path)
                 continue
             try:
                 # DirEntry.stat() reports st_nlink as zero on Windows, so ask the filesystem there.
@@ -184,9 +330,167 @@ def find_project_tree_violation(project_root: Path) -> ProjectTreeViolation | No
                 # it in place (a run's status file, every second). Nothing is left there to judge.
                 continue
             if link_count > 1:
-                return violation("multiply_linked", entry.path)
+                return _tree_violation(root_text, "multiply_linked", entry.path)
+            files.append(entry.path)
+        if seen is not None:
+            seen.directories[directory] = identity
+            seen.subdirectories[directory] = subdirectories
+            seen.files[directory] = files
+            seen.links.pop(directory, None)
+            if links:
+                seen.links[directory] = links
+            return None
         pending.extend(reversed(subdirectories))
     return None
+
+
+def find_project_tree_violation(project_root: Path) -> ProjectTreeViolation | None:
+    """Return the first link that leaves ``project_root``, which must already be resolved.
+
+    Entries are visited in name order so the same tree always reports the same entry.
+    """
+    root = Path(project_root)
+    return _walk_project_tree(root, os.fspath(root))
+
+
+_TREE_SCANS: OrderedDict[str, _TreeScan] = OrderedDict()
+_TREE_SCANS_LOCK = threading.Lock()
+_MAX_TREE_SCANS = 4
+# Windows reports neither a directory's change time nor its junctions, so nothing is reused there.
+_CAN_REUSE_LISTINGS = os.name != "nt"
+
+
+def _tree_scan(root_text: str) -> _TreeScan:
+    seen = _TREE_SCANS.setdefault(root_text, _TreeScan())
+    _TREE_SCANS.move_to_end(root_text)
+    while len(_TREE_SCANS) > _MAX_TREE_SCANS:
+        _TREE_SCANS.popitem(last=False)
+    return seen
+
+
+def _current_directories(
+    root: Path, seen: _TreeScan, start: str, enter: Callable[[str, bool], bool] | None = None
+) -> list[tuple[str, os.stat_result]] | ProjectTreeViolation:
+    """Every directory from ``start`` down, with ``seen`` brought up to date, listing only what changed.
+
+    A name can only appear in a directory, or start to mean something else, by changing that
+    directory's identity (its change time cannot be set back). So a directory seen before with
+    the same identity still holds the same entries, and only the others are listed again.
+    ``enter(path, at_root)`` says which directories to go into.
+    """
+    current: list[tuple[str, os.stat_result]] = []
+    root_text = os.fspath(root)
+    pending = [start]
+    while pending:
+        directory = pending.pop()
+        try:
+            info = os.lstat(directory)
+        except OSError:
+            seen.forget(directory)
+            continue
+        identity = (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns)
+        if seen.directories.get(directory) != identity:
+            violation = _walk_project_tree(root, directory, seen)
+            if violation is not None:
+                return violation
+        current.append((directory, info))
+        subdirectories = seen.subdirectories[directory]
+        if enter is not None:
+            at_root = directory == root_text
+            subdirectories = [path for path in subdirectories if enter(path, at_root)]
+        pending.extend(subdirectories)
+    return current
+
+
+def _refuse_personal_folder(root: Path) -> None:
+    """Refuse to walk the home folder, or a folder above it, unless a project file sits right there.
+
+    A command started from the wrong folder would otherwise list everything a person owns, which can
+    take hours and make a cloud drive download what it only keeps online.
+    """
+    home = os.path.realpath(os.path.expanduser("~"))
+    folder = os.path.realpath(root)
+    if (home == folder or home.startswith(os.path.join(folder, ""))) and not any(root.glob("*.yyp")):
+        raise ValidationError("Invalid project root: this folder holds a home folder and no .yyp file")
+
+
+def keep_project_listing(project_root: Path) -> None:
+    """Start the listing that every later scan of the project in this process brings up to date."""
+    root = Path(project_root).resolve()
+    _refuse_personal_folder(root)
+    if _CAN_REUSE_LISTINGS and os.fspath(root) not in _TREE_SCANS and root.is_dir():
+        _find_tree_violation_reusing(root, reading=True)
+
+
+def _find_tree_violation_reusing(root: Path, *, reading: bool) -> ProjectTreeViolation | None:
+    """``find_project_tree_violation``, listing again only the directories that changed.
+
+    Known links inside the project are resolved every time, since their targets can move. The one
+    thing a directory cannot show is a second name given to a project file from *outside* the
+    project. It exposes nothing to a reader; for a writer, every file's link count is asked again.
+    """
+    root_text = os.fspath(root)
+    with _TREE_SCANS_LOCK:
+        seen = _tree_scan(root_text)
+        current = _current_directories(root, seen, root_text)
+        contained = not isinstance(current, ProjectTreeViolation) and all(
+            _resolves_inside(link, root) for links in seen.links.values() for link in links
+        )
+        if contained and isinstance(current, list):
+            if len(current) != len(seen.directories):
+                for directory in seen.directories.keys() - {directory for directory, _info in current}:
+                    seen.forget(directory)
+            if reading or all(
+                _has_one_name(path)
+                for directory, paths in seen.files.items()
+                if not _is_in_vcs_metadata(root_text, directory)
+                for path in paths
+            ):
+                return None
+        del _TREE_SCANS[root_text]
+    # Report what a full walk reports first, however the violation was noticed. One that has gone
+    # again in the meantime is a project being changed, which the full walk has then judged.
+    return find_project_tree_violation(root)
+
+
+def _has_one_name(path: str) -> bool:
+    try:
+        info = os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return True  # Gone since its directory was listed; nothing is left there to judge.
+    return info.st_nlink <= 1 and not stat.S_ISLNK(info.st_mode)
+
+
+def project_tree_entries(
+    project_root: Path, skip_at_root: frozenset[str] = frozenset()
+) -> list[tuple[str, str, os.stat_result]] | None:
+    """(project-relative POSIX path, full path, lstat) of everything in a project already checked here.
+
+    None when this process has not checked the project, or when it holds a link that a full walk
+    has to judge. ``skip_at_root`` names entries of the project folder itself to leave out.
+    """
+    root_text = os.fspath(project_root)
+    prefix = len(root_text.rstrip("/")) + 1
+    with _TREE_SCANS_LOCK:
+        seen = _TREE_SCANS.get(root_text) if _CAN_REUSE_LISTINGS else None
+        if seen is None:
+            return None
+        current = _current_directories(
+            project_root, seen, root_text, lambda path, at_root: not (at_root and path[prefix:] in skip_at_root)
+        )
+        if isinstance(current, ProjectTreeViolation):
+            del _TREE_SCANS[root_text]
+            return None
+        entries = [(directory[prefix:], directory, info) for directory, info in current[1:]]
+        for directory, _info in current:
+            for path in (*seen.files[directory], *seen.links.get(directory, ())):
+                if directory == root_text and path[prefix:] in skip_at_root:
+                    continue
+                try:
+                    entries.append((path[prefix:], path, os.lstat(path)))
+                except OSError:
+                    continue
+        return entries
 
 
 def _windows_link_count(path: str, *, patience_seconds: float = 0.5) -> int:
@@ -207,16 +511,119 @@ def _windows_link_count(path: str, *, patience_seconds: float = 0.5) -> int:
             time.sleep(0.01)
 
 
-def assert_project_tree_contained(project_root: Path) -> Path:
-    """Reject a project containing any symlink whose target leaves the project."""
+def assert_project_tree_contained(project_root: Path, *, reading: bool = False) -> Path:
+    """Reject a project containing any symlink whose target leaves the project.
+
+    ``reading`` is for a caller that will not write, or whose transaction checks again once it holds
+    the project lock: files whose directory is unchanged are not looked at one by one.
+    """
     root = Path(project_root).resolve(strict=True)
     if not root.is_dir():
         raise ValidationError("Invalid project root: expected a directory")
+    _refuse_personal_folder(root)
 
-    found = find_project_tree_violation(root)
+    found = (
+        _find_tree_violation_reusing(root, reading=reading)
+        if _CAN_REUSE_LISTINGS
+        else find_project_tree_violation(root)
+    )
     if found is not None:
         raise ValidationError(found.message)
     return root
+
+
+def _listed_project_files(
+    project_root: Path, suffixes: tuple[str, ...], below: str, skip: Callable[[str, bool], bool] | None
+) -> list[str] | None:
+    """``project_files`` from the listings of a project already checked in this process, else None."""
+    root_text = os.path.abspath(project_root)
+    prefix = len(root_text.rstrip("/")) + 1
+    start = os.path.join(root_text, below) if below else root_text
+
+    def enter(path: str, at_root: bool) -> bool:
+        return skip is None or not skip(path[path.rindex("/") + 1 :], at_root)
+
+    with _TREE_SCANS_LOCK:
+        seen = _TREE_SCANS.get(root_text) if _CAN_REUSE_LISTINGS else None
+        if seen is None or start not in seen.directories:
+            return None
+        current = _current_directories(Path(root_text), seen, start, enter)
+        if isinstance(current, ProjectTreeViolation):
+            del _TREE_SCANS[root_text]
+            return None
+        found = [
+            path[prefix:]
+            for directory, _info in current
+            for path in seen.files[directory]
+            if not suffixes or path.endswith(suffixes)
+        ]
+        found += [
+            path[prefix:]
+            for directory, _info in current
+            for path in seen.links.get(directory, ())
+            if (not suffixes or path.endswith(suffixes)) and os.path.isfile(path)
+        ]
+    found.sort(key=lambda relative: relative.split("/"))
+    return found
+
+
+def listed_plain_files(project_root: Path, skip: Callable[[str, bool], bool]) -> tuple[set[str], bool] | None:
+    """The regular files that no link leads to, and whether there are links as well.
+
+    None when this process has no listing of the project to bring up to date.
+    """
+    root_text = os.fspath(project_root)
+    prefix = len(root_text.rstrip("/")) + 1
+    with _TREE_SCANS_LOCK:
+        seen = _TREE_SCANS.get(root_text) if _CAN_REUSE_LISTINGS else None
+        if seen is None:
+            return None
+        current = _current_directories(
+            project_root, seen, root_text, lambda path, at_root: not skip(path[path.rindex("/") + 1 :], at_root)
+        )
+        if isinstance(current, ProjectTreeViolation):
+            del _TREE_SCANS[root_text]
+            return None
+        files = {path[prefix:] for directory, _info in current for path in seen.files[directory]}
+        return files, any(directory in seen.links for directory, _info in current)
+
+
+def project_files(
+    project_root: Path,
+    suffixes: tuple[str, ...] = (),
+    *,
+    below: str = "",
+    skip: Callable[[str, bool], bool] | None = None,
+) -> list[str]:
+    """Project-relative POSIX paths of the files under ``project_root/below`` ending in ``suffixes``.
+
+    One listing per directory, in the order ``sorted(Path)`` gives, without entering linked
+    directories. ``skip(name, at_root)`` names the directories that are not entered at all.
+    """
+    listed = _listed_project_files(project_root, suffixes, below, skip)
+    if listed is not None:
+        return listed
+    _refuse_personal_folder(Path(project_root))
+    root_text = os.fspath(project_root)
+    windows = os.name == "nt"
+    found: list[tuple[list[str], str]] = []
+    pending = [below]
+    while pending:
+        prefix = pending.pop()
+        try:
+            with os.scandir(os.path.join(root_text, prefix) if prefix else root_text) as scan:
+                for entry in scan:
+                    name = entry.name
+                    relative = f"{prefix}/{name}" if prefix else name
+                    if entry.is_dir(follow_symlinks=False):
+                        if skip is None or not skip(name, not prefix):
+                            pending.append(relative)
+                    elif (not suffixes or (name.lower() if windows else name).endswith(suffixes)) and entry.is_file():
+                        found.append((relative.split("/"), relative))
+        except OSError:
+            continue
+    found.sort()
+    return [relative for _parts, relative in found]
 
 
 def validate_git_ref(ref: str) -> str:

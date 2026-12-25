@@ -8,12 +8,14 @@ interpreter that is killed at the deadline; patterns with neither match in linea
 
 from __future__ import annotations
 
+import io
 import json
 import re
 import subprocess
 import sys
 import tempfile
 from collections.abc import Sequence
+from typing import Any
 
 MAX_PATTERN_LENGTH = 1000
 DEFAULT_TIMEOUT_SECONDS = 5.0
@@ -33,6 +35,29 @@ for index, text in enumerate(request["texts"]):
         found.append([index, match.group(0)])
         if limit is not None and len(found) >= limit:
             break
+json.dump(found, sys.stdout)
+"""
+
+
+_FILES_CHILD_SOURCE = """
+import json, re, sys
+request = json.load(sys.stdin)
+prog = re.compile(request["pattern"], request["flags"])
+limit = request["max_matches"]
+found = []
+for index, path in enumerate(request["paths"]):
+    if len(found) >= limit:
+        break
+    try:
+        with open(path, encoding="utf-8", errors="ignore") as handle:
+            for number, line in enumerate(handle, 1):
+                match = prog.search(line)
+                if match:
+                    found.append([index, number, match.group(0), line])
+                    if len(found) >= limit:
+                        break
+    except OSError:
+        continue
 json.dump(found, sys.stdout)
 """
 
@@ -71,11 +96,66 @@ def search_many(
                     break
         return found
 
-    request = json.dumps({"pattern": pattern, "flags": flags, "max_matches": max_matches, "texts": list(texts)})
+    request = {"pattern": pattern, "flags": flags, "max_matches": max_matches, "texts": list(texts)}
+    return [(int(index), str(text)) for index, text in _run_child(_CHILD_SOURCE, request, timeout)]
+
+
+def search_file_lines(
+    pattern: str,
+    paths: Sequence[str],
+    *,
+    literal: bool = False,
+    flags: int = 0,
+    max_matches: int,
+    timeout: float = DEFAULT_TIMEOUT_SECONDS,
+) -> list[tuple[int, int, str, str]]:
+    """Return ``(path index, line number, matched text, line)`` for the first ``max_matches`` matching lines.
+
+    A ``literal`` pattern is plain text, which rules out most files without splitting them into lines.
+    """
+    source = re.escape(pattern) if literal else pattern
+    prog = compile_pattern(source, flags)
+    if not literal and _BACKTRACKING.search(source):
+        request = {"pattern": source, "flags": flags, "max_matches": max_matches, "paths": list(paths)}
+        return [
+            (int(index), int(number), str(matched), str(line))
+            for index, number, matched, line in _run_child(_FILES_CHILD_SOURCE, request, timeout)
+        ]
+
+    ignore_case = bool(flags & re.IGNORECASE)
+    # A line's end is translated before it is matched, so text naming one cannot be looked for in raw bytes.
+    screened = literal and "\n" not in pattern and "\r" not in pattern
+    needle = (pattern.lower() if ignore_case else pattern).encode() if screened and pattern.isascii() else None
+    found: list[tuple[int, int, str, str]] = []
+    for index, path in enumerate(paths):
+        if len(found) >= max_matches:
+            break
+        try:
+            with open(path, "rb") as handle:
+                data = handle.read()
+        except OSError:
+            continue
+        # Case folding outside ASCII is left to the regular expression ("k" also matches the Kelvin sign).
+        if needle is not None and (data.isascii() or not ignore_case):
+            if needle not in (data.lower() if ignore_case else data):
+                continue
+        text = data.decode("utf-8", errors="ignore")
+        if screened and prog.search(text) is None:
+            continue
+        for number, line in enumerate(io.StringIO(text, newline=None), 1):
+            match = prog.search(line)
+            if match:
+                found.append((index, number, match.group(0), line))
+                if len(found) >= max_matches:
+                    break
+    return found
+
+
+def _run_child(source: str, request: dict[str, Any], timeout: float) -> list[Any]:
     try:
         completed = subprocess.run(
-            [sys.executable, "-I", "-c", _CHILD_SOURCE],
-            input=request,
+            [sys.executable, "-I", "-c", source],
+            input=json.dumps(request),
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -89,4 +169,4 @@ def search_many(
         ) from exc
     if completed.returncode != 0:
         raise RuntimeError(f"Regular-expression worker failed: {completed.stderr.strip()[-500:]}")
-    return [(int(index), str(text)) for index, text in json.loads(completed.stdout)]
+    return json.loads(completed.stdout)

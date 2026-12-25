@@ -7,10 +7,14 @@ to assets, using configurable naming conventions.
 
 import os
 import re
-from typing import Set, Dict, List, Optional
+from functools import lru_cache
+from typing import Callable, Iterable, Set, Dict, List, Optional, Tuple
 from pathlib import Path
 
 from ..naming_config import get_config, NamingConfig
+from ..path_safety import FileMemory, project_files
+
+_WORD = re.compile(r"\w+")
 
 
 def _build_prefix_pattern(prefixes: List[str]) -> Optional[str]:
@@ -114,6 +118,59 @@ def _get_function_patterns() -> Dict[str, List[str]]:
     }
 
 
+def _finder(pattern: str) -> Callable[[str, str, Callable[[], Set[str]]], Iterable[str]]:
+    """What ``re.findall(pattern, content, re.IGNORECASE)`` finds, without running it for nothing.
+
+    Ignoring case costs the regex engine its fast search for literal text, so for ASCII code that is
+    done on the lower-cased content first, and a bare name prefix is looked up in the file's words.
+    """
+    compiled = re.compile(pattern, re.IGNORECASE)
+    prefix = re.fullmatch(r"\\b([A-Za-z0-9_]+)\\w\+\\b", pattern)
+    literal = re.match(r"(?:\\b)?([A-Za-z0-9_]+)(?![A-Za-z0-9_*?{|+])", pattern)
+
+    def find(content: str, lowered: str, words: Callable[[], Set[str]]) -> Iterable[str]:
+        if content.isascii():
+            if prefix is not None:
+                start = prefix.group(1).lower()
+                if start not in lowered:
+                    return ()
+                return [word for word in words() if len(word) > len(start) and word.lower().startswith(start)]
+            if literal is not None and literal.group(1).lower() not in lowered:
+                return ()
+        return (match[0] if isinstance(match, tuple) else match for match in compiled.findall(content))
+
+    return find
+
+
+@lru_cache(maxsize=4)
+def _names_in_gml(asset_patterns: Tuple[Tuple[str, Tuple[str, ...]], ...]) -> FileMemory:
+    """The names one .gml file mentions for each asset type, with these patterns."""
+    finders = [(asset_type, [_finder(pattern) for pattern in patterns]) for asset_type, patterns in asset_patterns]
+
+    def names(gml_file: str) -> Dict[str, Set[str]]:
+        with open(gml_file, "r", encoding="utf-8", errors="ignore") as f:
+            content = f.read()
+        lowered = content.lower()
+        words: Set[str] = set()
+
+        def words_once() -> Set[str]:
+            if not words:
+                words.update(_WORD.findall(content))
+            return words
+
+        found: Dict[str, Set[str]] = {}
+        for asset_type, type_finders in finders:
+            matches = {
+                match.strip().strip("\"'") for find in type_finders for match in find(content, lowered, words_once)
+            }
+            matches = {match for match in matches if match and not match.startswith(("//", "/*"))}
+            if matches:
+                found[asset_type] = matches
+        return found
+
+    return FileMemory(names)
+
+
 def find_string_references_in_gml(root_dir: str, config: Optional["NamingConfig"] = None) -> Dict[str, Set[str]]:
     """
     Search through all .gml files for string references to assets.
@@ -146,36 +203,16 @@ def find_string_references_in_gml(root_dir: str, config: Optional["NamingConfig"
     # Build asset patterns from config
     asset_patterns = _get_asset_patterns_from_config(config)
 
-    # Find all .gml files
-    gml_files = []
-    for root, dirs, files in os.walk(root_dir):
-        # Skip non-GameMaker directories
-        skip_dirs = {"tools", "docs", "__pycache__", ".git", "node_modules", ".vscode"}
-        dirs[:] = [d for d in dirs if d not in skip_dirs]
+    # Find all .gml files outside the non-GameMaker directories
+    skip_dirs = {"tools", "docs", "__pycache__", ".git", "node_modules", ".vscode"}
+    root = os.path.abspath(root_dir)
+    gml_files = project_files(Path(root), (".gml",), skip=lambda name, _at_root: name in skip_dirs)
+    names_in = _names_in_gml(tuple((asset_type, tuple(patterns)) for asset_type, patterns in asset_patterns.items()))
 
-        for file in files:
-            if file.endswith(".gml"):
-                gml_files.append(os.path.join(root, file))
-
-    # Process each .gml file
     for gml_file in gml_files:
         try:
-            with open(gml_file, "r", encoding="utf-8", errors="ignore") as f:
-                content = f.read()
-
-            # Search for each asset type
-            for asset_type, patterns in asset_patterns.items():
-                for pattern in patterns:
-                    matches = re.findall(pattern, content, re.IGNORECASE)
-                    for match in matches:
-                        # Clean up the match
-                        if isinstance(match, tuple):
-                            match = match[0] if match else ""
-
-                        match = match.strip().strip("\"'")
-                        if match and not match.startswith("//") and not match.startswith("/*"):
-                            references[asset_type].add(match)
-
+            for asset_type, names in names_in(os.path.join(root, gml_file)).items():
+                references[asset_type].update(names)
         except Exception as e:
             print(f"Warning: Could not read {gml_file}: {e}")
 
@@ -233,7 +270,9 @@ def cross_reference_strings_to_files(
     Cross-reference string references found in .gml files with actual filesystem files.
     Returns dict with categories of matches.
     """
-    from .path_utils import find_file_case_insensitive
+    from .path_utils import path_normalizer
+
+    normalize = path_normalizer(project_root)
 
     results: Dict[str, List[str]] = {
         "string_refs_found_exact": [],
@@ -273,7 +312,7 @@ def cross_reference_strings_to_files(
                     break
                 else:
                     # Try case-insensitive
-                    actual_path = find_file_case_insensitive(path, filesystem_map, project_root)
+                    actual_path = filesystem_map.get(normalize(path))
                     if actual_path:
                         results["string_refs_found_case_diff"].append(f"{ref} ({asset_type}) -> {actual_path}")
                         found = True
