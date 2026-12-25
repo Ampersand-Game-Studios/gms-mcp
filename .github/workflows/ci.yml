@@ -351,8 +351,7 @@ jobs:
         shell: bash
         run: >-
           uv export --frozen --all-extras --format requirements-txt --no-emit-project |
-          uv run --frozen pip-audit --requirement /dev/stdin --no-deps --disable-pip
-          --strict --progress-spinner off
+          uv run --frozen python scripts/audit_dependencies.py
 
   telemetry_service:
     name: Telemetry service privacy/retention
