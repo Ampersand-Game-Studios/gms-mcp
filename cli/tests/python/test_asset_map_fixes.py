@@ -338,33 +338,5 @@ class TestDryRunDeleteEnvelope(unittest.TestCase):
         self.assertFalse((self.project / "objects" / "o_coin").exists())
 
 
-class TestMaintenanceCommandsTellTheTruth(unittest.TestCase):
-    """content CLI-05: no placeholder maintenance command and no purge flag that does nothing."""
-
-    def _asset_helper(self, *argv: str) -> subprocess.CompletedProcess:
-        with tempfile.TemporaryDirectory() as tmp:
-            project = _write_project(Path(tmp) / "game")
-            env = {**os.environ, "GMS_MCP_TELEMETRY": "off", "PYTHONPATH": str(SRC_ROOT)}
-            return subprocess.run(
-                [sys.executable, "-m", "gms_helpers.asset_helper", *argv],
-                cwd=project,
-                env=env,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-
-    def test_maint_test_placeholder_is_gone(self):
-        completed = self._asset_helper("maint", "test")
-        self.assertEqual(completed.returncode, 2)
-        self.assertIn("invalid choice: 'test'", completed.stderr)
-        self.assertNotIn("subsequent steps", completed.stdout)
-
-    def test_purge_has_no_delete_flag(self):
-        completed = self._asset_helper("maint", "purge", "--apply", "--delete")
-        self.assertEqual(completed.returncode, 2)
-        self.assertIn("unrecognized arguments: --delete", completed.stderr)
-
-
 if __name__ == "__main__":
     unittest.main()

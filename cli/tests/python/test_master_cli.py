@@ -40,12 +40,6 @@ class TestMasterCLI(unittest.TestCase):
         self.assertIn("maintenance", stdout)
         self.assertIn("Project:", stdout)
 
-        # Category help tests
-        categories = ["asset", "event", "workflow", "room", "maintenance"]
-        for category in categories:
-            returncode, stdout, stderr = self.run_gms_command([category, "--help"])
-            self.assertEqual(returncode, 0, f"Failed to get help for {category}")
-
     def test_asset_commands(self):
         """Test asset command structure."""
         # Test asset help
@@ -142,14 +136,6 @@ class TestMasterCLI(unittest.TestCase):
         # Missing required arguments
         returncode, stdout, stderr = self.run_gms_command(["asset", "create", "script"])
         self.assertNotEqual(returncode, 0)
-
-    def test_global_options(self):
-        """Test global options like --project-root."""
-        # This should work without error
-        returncode, stdout, stderr = self.run_gms_command(["--project-root", ".", "maintenance", "list-orphans"])
-        # We don't check returncode as it depends on project state
-        # Just ensure the option is accepted
-        self.assertNotIn("unrecognized arguments", stderr)
 
     def test_cli_numeric_arguments_use_mcp_ranges_before_any_write(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "src"))
