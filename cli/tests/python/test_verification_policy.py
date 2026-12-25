@@ -244,14 +244,25 @@ class TestVerificationPolicy(unittest.TestCase):
             child_code = (
                 "import subprocess, sys, time; "
                 f"g = subprocess.Popen({grandchild_cmd!r}); "
-                f"open({str(marker)!r}, 'w').write(str(g.pid)); "
-                "print('compiling', flush=True); time.sleep(60)"
+                "print('compiling', flush=True); "
+                f"open({str(marker)!r}, 'w').write(str(g.pid)); time.sleep(60)"
             )
+            real_popen = subprocess.Popen
+
+            def popen_once_child_is_ready(*args, **kwargs):
+                # Start the short timeout only after the child has started its helper, however busy the machine is.
+                process = real_popen(*args, **kwargs)
+                ready_by = time.monotonic() + 30
+                while time.monotonic() < ready_by and not (marker.exists() and marker.read_text()):
+                    time.sleep(0.01)
+                return process
+
             try:
                 started = time.monotonic()
-                completed, cleanup = _run_compile_verification_child(
-                    [sys.executable, "-c", child_code], cwd=root, env=dict(os.environ), timeout_seconds=0.35
-                )
+                with patch("gms_helpers.transactions.subprocess.Popen", side_effect=popen_once_child_is_ready):
+                    completed, cleanup = _run_compile_verification_child(
+                        [sys.executable, "-c", child_code], cwd=root, env=dict(os.environ), timeout_seconds=0.35
+                    )
                 grandchild = int(marker.read_text())
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
@@ -267,7 +278,7 @@ class TestVerificationPolicy(unittest.TestCase):
                 bystander.kill()
                 bystander.wait(timeout=5)
 
-        self.assertLess(time.monotonic() - started, 30)
+        self.assertLess(time.monotonic() - started, 60)
         self.assertEqual(completed.returncode, -9)
         self.assertIn("compiling", completed.stdout)
         self.assertIsNotNone(cleanup)
