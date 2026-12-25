@@ -99,7 +99,7 @@ jobs:
         run: uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q
 
   test_windows:
-    name: Test (windows-latest, Py${{ matrix.python-version }}, shard ${{ matrix.shard }}/3)
+    name: Test (windows-latest, Py${{ matrix.python-version }}, shard ${{ matrix.shard }}/4)
     needs: [preflight]
     if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
     runs-on: windows-latest
@@ -108,7 +108,7 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.13"]
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -129,7 +129,7 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
-          $files = @(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 3)
+          $files = @(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 4)
           if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { exit 1 }
           uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q @files
 
