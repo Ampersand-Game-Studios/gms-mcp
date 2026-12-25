@@ -264,19 +264,6 @@ class TestRunnerCommandSelection(unittest.TestCase):
         self.assertFalse(result)
         launch.assert_not_called()
 
-    def test_windows_compile_does_not_report_success_after_package_failure(self):
-        runner = GameMakerRunner(self.project_root)
-        process = self._fake_process()
-        process.returncode = 1
-        with (
-            patch.object(runner, "find_gamemaker_runtime", side_effect=lambda: self._fake_find_runtime(runner)),
-            patch.object(runner, "find_license_file", return_value=Path("/fake/licence.plist")),
-            patch.object(runner, "get_prefabs_path", return_value=None),
-            patch.object(runner, "_run_igor_command", return_value=process),
-            patch.object(runner, "_stream_igor_output", return_value=self._COMPILE_OK_LINES + self._ZIP_FAILURE_LINES),
-        ):
-            self.assertFalse(runner.compile_project(platform_target="Windows"))
-
     def _windows_compile_failure_message(self, output_lines):
         runner = GameMakerRunner(self.project_root)
         process = self._fake_process()

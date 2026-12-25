@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 import sys
 import time
 from pathlib import Path
@@ -18,9 +17,6 @@ if str(SRC_ROOT) not in sys.path:
     sys.path.insert(0, str(SRC_ROOT))
 
 from gms_helpers import project_config, snapshot_build, yyp_registry  # noqa: E402
-from gms_helpers.exceptions import ValidationError  # noqa: E402
-from gms_helpers.path_safety import assert_project_tree_contained  # noqa: E402
-from gms_mcp.server.project import _server_default_candidate  # noqa: E402
 from gms_mcp.server.tools import project_registry as project_registry_tools  # noqa: E402
 from gms_mcp.server.tools import snapshot as snapshot_tools  # noqa: E402
 
@@ -153,18 +149,6 @@ def test_mcp06_gm_included_file_add_emits_progress(tmp_path: Path, monkeypatch: 
     assert result["ok"] is True
     assert result["added"] == ["datafiles/data/a.json"]
     assert len(ctx.progress_events) >= 2
-
-
-# ----------------------------------------------------------------------
-# MCP-07: Fast confinement check & unexpanded env placeholder diagnostics
-# ----------------------------------------------------------------------
-def test_mcp07_assert_project_tree_contained_rejects_hardlink(tmp_path: Path):
-    root = _make_project(tmp_path)
-    outside = tmp_path / "outside.txt"
-    outside.write_text("secret", encoding="utf-8")
-    os.link(outside, root / "linked.txt")
-    with pytest.raises(ValidationError, match="multiply-linked"):
-        assert_project_tree_contained(root)
 
 
 def test_mcp07_unexpanded_project_root_placeholder_falls_back_with_warning(

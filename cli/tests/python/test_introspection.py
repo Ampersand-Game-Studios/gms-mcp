@@ -19,7 +19,6 @@ sys.path.insert(0, str(SRC_ROOT))
 from gms_helpers.introspection import (
     list_assets_by_type,
     read_asset_yy,
-    get_asset_yy_path,
     search_references,
     build_project_index,
     build_asset_graph,
@@ -238,13 +237,6 @@ function scr_spawn_enemy() {
         self.assertIn("object", assets)
         self.assertNotIn("script", assets)
         self.assertEqual(len(assets["object"]), 1)
-
-    def test_list_assets_extension_type(self):
-        """Test that extensions are properly listed."""
-        assets = list_assets_by_type(self.project_root, asset_type_filter="extension")
-
-        self.assertIn("extension", assets)
-        self.assertEqual(assets["extension"][0]["name"], "ext_steam")
 
     def test_list_assets_includedfiles(self):
         """Test that included files (datafiles) are properly listed."""

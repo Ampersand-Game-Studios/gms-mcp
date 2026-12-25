@@ -696,7 +696,6 @@ class TestServerHelpers(unittest.TestCase):
             self.assertEqual(server_project._find_yyp_file(root), "game.yyp")
             self.assertIsNone(server_project._find_yyp_file(root / "missing"))
             self.assertEqual(server_project._list_yyp_files(Path("/definitely/missing")), [])
-            self.assertIsNone(server_project._resolve_project_directory("nope") if False else None)
 
             file_path = root / "game.yyp"
             self.assertEqual(server_project._resolve_project_directory_no_deps(str(file_path)), root.resolve())
