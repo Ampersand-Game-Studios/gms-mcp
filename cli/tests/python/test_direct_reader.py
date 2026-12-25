@@ -61,7 +61,7 @@ def test_one_process_answers_every_read(project, reader):
     assert first.result["pid"] == second.result["pid"] != os.getpid()
     assert Path(first.result["cwd"]) == project
     assert first.result["text"] == "é\u2028\n"
-    assert first.stdout.endswith("printed\n")
+    assert first.stdout.splitlines()[-1] == "printed"
 
 
 def test_a_failed_read_is_reported_and_the_process_stays(project, reader):
