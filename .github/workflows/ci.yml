@@ -99,7 +99,7 @@ jobs:
         run: uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q
 
   test_windows:
-    name: Test (windows-latest, Py${{ matrix.python-version }}, shard ${{ matrix.shard }}/3)
+    name: Test (windows-latest, Py${{ matrix.python-version }}, shard ${{ matrix.shard }}/4)
     needs: [preflight]
     if: needs.preflight.outputs.skip_for_verified_promotion != 'true'
     runs-on: windows-latest
@@ -108,17 +108,9 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.11", "3.13"]
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Reduce Windows Defender I/O overhead on disposable runner
-        shell: pwsh
-        run: |
-          try {
-            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:LOCALAPPDATA\uv", "$env:USERPROFILE\.cache" -ErrorAction SilentlyContinue
-          } catch {}
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -137,7 +129,7 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
-          $files = @(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 3)
+          $files = @(uv run --frozen python scripts/select_test_shard.py --index ${{ matrix.shard }} --total 4)
           if ($LASTEXITCODE -ne 0 -or $files.Count -eq 0) { exit 1 }
           uv run --frozen python -m pytest -n auto --dist=worksteal -m "not wheel" -q @files
 
@@ -159,15 +151,6 @@ jobs:
             build_package: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Reduce Windows Defender I/O overhead on disposable runner
-        if: matrix.os == 'windows-latest'
-        shell: pwsh
-        run: |
-          try {
-            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:LOCALAPPDATA\uv" -ErrorAction SilentlyContinue
-          } catch {}
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -368,8 +351,7 @@ jobs:
         shell: bash
         run: >-
           uv export --frozen --all-extras --format requirements-txt --no-emit-project |
-          uv run --frozen pip-audit --requirement /dev/stdin --no-deps --disable-pip
-          --strict --progress-spinner off
+          uv run --frozen python scripts/audit_dependencies.py
 
   telemetry_service:
     name: Telemetry service privacy/retention
@@ -639,15 +621,6 @@ jobs:
             expected_runtime_2026_lts: 2026.1.1.30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Reduce Windows Defender I/O overhead on disposable runner
-        if: matrix.host_platform == 'windows'
-        shell: pwsh
-        run: |
-          try {
-            Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction SilentlyContinue
-            Add-MpPreference -ExclusionPath $env:GITHUB_WORKSPACE, $env:RUNNER_TEMP, "$env:USERPROFILE\.gms-mcp-ci" -ErrorAction SilentlyContinue
-          } catch {}
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
