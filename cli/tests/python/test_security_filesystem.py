@@ -479,7 +479,7 @@ def test_c6_reference_regex_limits_and_timeout(tmp_path, monkeypatch):
     def timeout(*args, **kwargs):
         raise RegexTimeoutError("deadline exceeded")
 
-    monkeypatch.setattr(introspection, "search_many", timeout)
+    monkeypatch.setattr(introspection, "search_file_lines", timeout)
     assert "deadline exceeded" in introspection.search_references(tmp_path, "(a+)+$", is_regex=True)[0]["error"]
 
 

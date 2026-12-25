@@ -155,8 +155,10 @@ def _bind_tool_call(
     bound = signature.bind_partial(*args, **kwargs)
     bound.apply_defaults()
     if "project_root" in bound.arguments:
+        # A project change is checked in full again by its transaction, under the project lock.
+        reading = operation_scope(tool_name) == "read" or _tool_should_use_transaction(tool_name, bound.arguments)
         bound.arguments["project_root"] = str(
-            project_access_policy.authorize(str(bound.arguments.get("project_root") or "."))
+            project_access_policy.authorize(str(bound.arguments.get("project_root") or "."), reading=reading)
         )
     normalize_mcp_tool_arguments(tool_name, bound.arguments)
     return dict(bound.arguments), bound.args, bound.kwargs

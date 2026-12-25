@@ -620,13 +620,7 @@ class TestRoomHelperCoverage(unittest.TestCase):
         self.assertTrue(any(item["name"] == "r_good" for item in result))
         self.assertIn("Layers: Instances", output)
 
-        with patch(
-            "gms_helpers.room_helper.load_json_loose",
-            side_effect=[
-                {"resources": [{"id": {"name": "r_good", "path": "rooms/r_good/r_good.yy"}}]},
-                RuntimeError("boom"),
-            ],
-        ):
+        with patch("gms_helpers.room_helper._room_summary", side_effect=RuntimeError("boom")):
             result, output = _capture_output(room_helper.list_rooms, True)
         self.assertTrue(any(item["error"] == "boom" for item in result))
         self.assertIn("Error: boom", output)

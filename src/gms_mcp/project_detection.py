@@ -173,6 +173,12 @@ def _resolve_candidate(
     if workspace_root is not None:
         direct_yyp_files = _list_yyp_files(candidate)
         single_direct = len(direct_yyp_files) == 1 and not _is_prefab(direct_yyp_files[0].resolve())
+        # Git has no say over the one project file directly in the folder that was asked for, and
+        # every tool call resolves its project several times, so it is not started for that.
+        if single_direct and requested_yyp is None:
+            return candidate.resolve()
+        if single_direct and allow_untracked_direct and direct_yyp_files[0].resolve() == requested_yyp:
+            return direct_yyp_files[0].resolve().parent
         tracked = _tracked_yyp_paths(workspace_root, errors)
         if tracked is None:
             if requested_yyp is not None:

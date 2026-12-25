@@ -717,7 +717,7 @@ class TestServerHelpers(unittest.TestCase):
         mcp = FakeMCP()
         policy = SimpleNamespace(
             project_root=Path("/tmp/project"),
-            authorize=lambda _requested: Path("/tmp/project"),
+            authorize=lambda _requested, *, reading=False: Path("/tmp/project"),
         )
         server_resources.register(
             mcp,
