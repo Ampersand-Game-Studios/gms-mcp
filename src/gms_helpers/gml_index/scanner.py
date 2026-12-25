@@ -26,8 +26,9 @@ _CONSTRUCTOR = re.compile(r"\s*(?::\s*\w+\s*\([^)]*\)\s*)?constructor\b")
 
 _WORDS = re.compile(r"\w+")
 # In plain ASCII text the same words, found several times faster by blanking everything between them.
-_WORDS_ONLY = {code: " " for code in range(128) if _WORDS.fullmatch(chr(code)) is None}
+_WORDS_ONLY = bytes(code if code < 128 and _WORDS.fullmatch(chr(code)) else 32 for code in range(256))
 _WORD_START = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_")
+_OPENING_BRACKET = re.compile(r"[(\[{]")
 _DOC_START = re.compile(r"/(?://|\*\*)")
 
 
@@ -158,8 +159,14 @@ class GMLScanner:
         """
         source = params_str if source is None else source
         params: List[str] = []
-        depth = 0
         start = 0
+        if _OPENING_BRACKET.search(params_str) is None:
+            while (index := params_str.find(",", start)) != -1:
+                params.append(source[start:index].strip())
+                start = index + 1
+            params.append(source[start:].strip())
+            return [p for p in params if p]
+        depth = 0
         for index, ch in enumerate(params_str):
             if ch in "([{":
                 depth += 1
@@ -175,6 +182,9 @@ class GMLScanner:
     def _balanced_close(text: str, open_index: int) -> int:
         """Return the index of the bracket closing ``text[open_index]``, or -1."""
         pairs = {"(": ")", "[": "]", "{": "}"}
+        closing = text.find(pairs[text[open_index]], open_index + 1)
+        if closing == -1 or _OPENING_BRACKET.search(text, open_index + 1, closing) is None:
+            return closing
         stack = [pairs[text[open_index]]]
         for index in range(open_index + 1, len(text)):
             ch = text[index]
@@ -201,20 +211,16 @@ class GMLScanner:
         # cannot produce symbols; offsets stay aligned with ``content``.
         masked = self.mask_comments_and_strings(content)
 
-        # Extract doc comments for functions (from the real text)
-        doc_comments = self._extract_doc_comments(content)
-
-        # Find function definitions
-        self._scan_functions(masked, file_path, doc_comments, content)
-
-        # Find enum definitions
-        self._scan_enums(masked, file_path)
-
-        # Find macro definitions
-        self._scan_macros(masked, file_path)
-
-        # Find globalvar declarations
-        self._scan_globalvars(masked, file_path)
+        # Most files define nothing, so each kind is looked for only where its keyword appears.
+        if "function" in masked:
+            # Doc comments come from the real text
+            self._scan_functions(masked, file_path, self._extract_doc_comments(content), content)
+        if "enum" in masked:
+            self._scan_enums(masked, file_path)
+        if "#macro" in masked:
+            self._scan_macros(masked, file_path)
+        if "globalvar" in masked:
+            self._scan_globalvars(masked, file_path)
 
         return masked
 
@@ -393,7 +399,10 @@ class GMLScanner:
         A short lowercase name is most likely a local variable; this is a heuristic, not perfect.
         """
         defined_here = {s.name for s in self.symbols}
-        words = masked.translate(_WORDS_ONLY).split() if masked.isascii() else _WORDS.findall(masked)
+        if masked.isascii():
+            words = masked.encode("ascii").translate(_WORDS_ONLY).decode("ascii").split()
+        else:
+            words = _WORDS.findall(masked)
         return {
             word: uses
             for word, uses in Counter(words).items()

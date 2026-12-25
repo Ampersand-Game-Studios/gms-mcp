@@ -42,11 +42,12 @@ _TABLES = {"files", "definitions", "refs"}
 _PLAIN_RELATIVE_PATH = re.compile(r"\w[\w .-]*(?:/\w[\w .-]*)*")
 
 
-def _read_code(path: str) -> str:
-    """A code file's text with every line ending as a newline."""
+def _read_code(path: str) -> Tuple[str, os.stat_result]:
+    """A code file's text with every line ending as a newline, and what the file was when it was read."""
     with open(path, "rb", buffering=0) as handle:
+        info = os.fstat(handle.fileno())
         text = handle.read().decode("utf-8", errors="replace")
-    return text.replace("\r\n", "\n").replace("\r", "\n") if "\r" in text else text
+    return (text.replace("\r\n", "\n").replace("\r", "\n") if "\r" in text else text), info
 
 
 class GMLIndex:
@@ -283,53 +284,48 @@ class GMLIndex:
         if empty:
             for index_name in _INDEXES:
                 connection.execute(f"DROP INDEX {index_name}")
-        files_scanned = 0
+        files: List[tuple] = []
+        definitions: List[tuple] = []
+        references: List[tuple] = []
         root_text = os.fspath(self.project_root)
         for rel_path in rel_paths:
-            path = os.path.join(root_text, rel_path)
             try:
-                info = os.stat(path)
-                content = _read_code(path)
+                content, info = _read_code(os.path.join(root_text, rel_path))
                 masked = self.scanner.scan_definitions(content, Path(rel_path))
                 counts = self.scanner.reference_counts(masked)
             except Exception:
                 # Skip files that can't be read
                 continue
-            if not empty:
-                # Another session may have stored this file since this one looked: it can open a
-                # database this session has only just created, or see the same new file. Replacing the
-                # file's rows in the transaction that adds them keeps one copy whichever commits last.
-                connection.execute("DELETE FROM definitions WHERE file = ?", (rel_path,))
-            connection.execute(
-                "INSERT OR REPLACE INTO files VALUES (?, ?, ?)", (rel_path, info.st_mtime_ns, info.st_size)
-            )
-            connection.executemany(
-                "INSERT INTO definitions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                [
+            files.append((rel_path, info.st_mtime_ns, info.st_size))
+            references.append((rel_path, sum(counts.values()), f" {' '.join(counts)} "))
+            for symbol in self.scanner.symbols:
+                location = symbol.location
+                definitions.append(
                     (
                         symbol.name,
                         symbol.kind.value,
                         rel_path,
-                        symbol.location.line,
-                        symbol.location.column,
-                        symbol.location.end_line,
-                        symbol.location.end_column,
+                        location.line,
+                        location.column,
+                        location.end_line,
+                        location.end_column,
                         symbol.doc_comment,
                         json.dumps(symbol.parameters) if symbol.parameters else None,
                         symbol.parent_enum,
                     )
-                    for symbol in self.scanner.symbols
-                ],
-            )
-            connection.execute(
-                "INSERT OR REPLACE INTO refs VALUES (?, ?, ?)",
-                (rel_path, sum(counts.values()), f" {' '.join(counts)} "),
-            )
-            files_scanned += 1
+                )
+        if not empty:
+            # Another session may have stored a file since this one looked: it can open a database this
+            # session has only just created, or see the same new file. Replacing the file's rows in the
+            # transaction that adds them keeps one copy whichever commits last.
+            connection.executemany("DELETE FROM definitions WHERE file = ?", [(path,) for path, *_ in files])
+        connection.executemany("INSERT OR REPLACE INTO files VALUES (?, ?, ?)", files)
+        connection.executemany("INSERT INTO definitions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", definitions)
+        connection.executemany("INSERT OR REPLACE INTO refs VALUES (?, ?, ?)", references)
         if empty:
             for index_name, columns in _INDEXES.items():
                 connection.execute(f"CREATE INDEX {index_name} ON {columns}")
-        return files_scanned
+        return len(files)
 
     # ------------------------------------------------------------------
     # Queries
@@ -382,7 +378,7 @@ class GMLIndex:
         references = []
         for (file,) in rows.fetchall():
             try:
-                text = _read_code(os.path.join(self.project_root, file))
+                text, _ = _read_code(os.path.join(self.project_root, file))
             except OSError:
                 continue
             lines = text.split("\n")
