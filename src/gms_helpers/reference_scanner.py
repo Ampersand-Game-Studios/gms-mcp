@@ -73,24 +73,20 @@ def scanned_project_files(project_root: Path, *suffixes: str) -> List[str]:
     return project_files(project_root, suffixes, skip=_is_not_scanned)
 
 
-def load_project_json_naming(path: Path, names: Iterable[str], *, require_valid: bool = False) -> Any:
+def load_project_json_naming(path: Path, names: Iterable[str]) -> Any:
     """``load_project_json`` for a caller that only wants data containing one of ``names``.
 
     Returns None for a file whose text holds none of them. That text settles it unless the file
     spells characters as ``\\u`` escapes, which GameMaker does not write; such a file is parsed.
-    ``require_valid`` still refuses a file that is not JSON when it holds none of them.
     """
     try:
         raw = _read_text_preserving_newlines(path)
     except (OSError, UnicodeDecodeError, ValueError):
         return load_project_json(path)
-    unnamed = "\\u" not in raw and not any(name in raw for name in names)
-    if unnamed and not require_valid:
+    if "\\u" not in raw and not any(name in raw for name in names):
         return None
-    parsed = parse_json_loose(raw, for_writing=not unnamed)
-    if parsed is None:
-        parsed = load_project_json(path)
-    return None if unnamed else parsed
+    parsed = parse_json_loose(raw)
+    return load_project_json(path) if parsed is None else parsed
 
 
 def load_project_json(path: Path) -> Any:
@@ -148,6 +144,7 @@ class JsonRewriteStats:
         return self.names + self.paths + self.expressions + self.collision_events
 
 
+_WORD = re.compile(r"\w+")
 _GML_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 # Asset types GML code never names, so their names need not be identifiers.
 NON_CODE_ASSET_TYPES = frozenset({"folder", "note"})
@@ -740,8 +737,9 @@ def count_json_resource_references(data: Any, asset_path: str, asset_name: str) 
 
 
 @FileMemory
-def _resources_named_in(yy_path: str) -> Tuple[frozenset[str], Tuple[str, ...]] | None:
-    """The ``.yy`` paths in one file's strings, and its property expressions; None when it is not JSON."""
+def _resources_named_in(yy_path: str) -> Tuple[frozenset[str], Tuple[str, ...], frozenset[str]] | None:
+    """The ``.yy`` paths in one file's strings, its property expressions, and the names of the objects
+    its collision events are with; None when it is not JSON."""
     try:
         data = load_json_loose(Path(yy_path), for_writing=False)
     except (OSError, ValueError):
@@ -750,6 +748,7 @@ def _resources_named_in(yy_path: str) -> Tuple[frozenset[str], Tuple[str, ...]] 
         return None
     paths: set[str] = set()
     expressions: List[str] = []
+    collisions: set[str] = set()
     pending: List[Any] = [data]
     while pending:
         node = pending.pop()
@@ -759,23 +758,57 @@ def _resources_named_in(yy_path: str) -> Tuple[frozenset[str], Tuple[str, ...]] 
         elif isinstance(node, list):
             pending.extend(node)
         elif isinstance(node, dict):
+            target = node.get("collisionObjectId")
+            if isinstance(target, dict) and isinstance(target.get("name"), str):
+                collisions.add(target["name"])
             if str(node.get("resourceType") or "") in _PROPERTY_TYPES:
                 if isinstance(node.get("value"), str):
                     expressions.append(node["value"])
                 pending.extend(item for key, item in node.items() if key != "value")
             else:
                 pending.extend(node.values())
-    return frozenset(paths), tuple(expressions)
+    return frozenset(paths), tuple(expressions), frozenset(collisions)
 
 
-def file_refers_to_resource(yy_path: Path, asset_path: str, asset_name: str) -> bool:
+@FileMemory
+def _words_in(gml_path: str) -> str:
+    """Every distinct word of a code file, comments and strings included."""
+    return " ".join(sorted(set(_WORD.findall(read_gml_source(Path(gml_path))))))
+
+
+def code_files_spelling(
+    project_root: Path, name: str, among: Iterable[str] | None = None
+) -> List[Tuple[str, Path, str]]:
+    """(relative path, path, source) of each scanned code file, or each ``among`` them, that holds ``name``.
+
+    A file that is not UTF-8 is refused, whether or not it holds the name.
+    """
+    one_word = _WORD.fullmatch(name) is not None
+    found = []
+    for relative in scanned_project_files(project_root, ".gml") if among is None else among:
+        path = f"{project_root}/{relative}"
+        if one_word and name not in _words_in(path):
+            continue
+        source = read_gml_source(Path(path))
+        if name in source:
+            found.append((relative, Path(path), source))
+    return found
+
+
+def may_hold_resource_path(yy_path: str, asset_path: str) -> bool:
+    """Whether a file has to be read to find ``asset_path`` in it; False once it is known not to be there."""
+    named = _resources_named_in(yy_path) if asset_path.endswith(".yy") else None
+    return named is None or asset_path in named[0]
+
+
+def file_refers_to_resource(yy_path: str, asset_path: str, asset_name: str) -> bool:
     """Whether ``count_json_resource_references`` finds the resource in this file."""
     target = asset_path.replace("\\", "/")
-    named = _resources_named_in(str(yy_path)) if target.endswith(".yy") else None
+    named = _resources_named_in(yy_path) if target.endswith(".yy") else None
     if named is None:
-        data = load_project_json_naming(yy_path, {asset_name, target.rsplit("/", 1)[-1]})
+        data = load_project_json_naming(Path(yy_path), {asset_name, target.rsplit("/", 1)[-1]})
         return data is not None and count_json_resource_references(data, target, asset_name) > 0
-    paths, expressions = named
+    paths, expressions, _collisions = named
     return target in paths or any(count_gml_identifier(expression, asset_name) for expression in expressions)
 
 
@@ -942,12 +975,34 @@ class ReferenceScanner:
         relative = path.relative_to(self.project_root).as_posix()
         return relative in {old_path.replace("\\", "/"), new_path.replace("\\", "/")}
 
-    def _scanned_json_files(self) -> List[Path]:
-        listed = scanned_project_files(self.project_root, ".yy", ".yyp", ".resource_order")
-        return [self.project_root / relative for relative in listed]
+    def _json_files_concerning(
+        self, old_name: str, old_path: str, new_path: str, *, require_valid: bool
+    ) -> Iterator[Tuple[Path, Any, bool]]:
+        """(path, data, whether it is the asset's own file) of the files a rename can change.
 
-    def _scanned_gml_files(self) -> List[Path]:
-        return [self.project_root / relative for relative in scanned_project_files(self.project_root, ".gml")]
+        Outside its own file an asset is given by its registered path, named in a property's
+        expression, or named by a collision event. ``require_valid`` refuses a file that is not JSON.
+        """
+        old_path, new_path = old_path.replace("\\", "/"), new_path.replace("\\", "/")
+        for relative in scanned_project_files(self.project_root, ".yy", ".yyp", ".resource_order"):
+            own_asset = relative in {old_path, new_path}
+            path_text = f"{self.project_root}/{relative}"
+            named = _resources_named_in(path_text)
+            if named is not None and not own_asset and old_path.endswith(".yy"):
+                paths, expressions, collisions = named
+                if (
+                    old_path not in paths
+                    and old_name not in collisions
+                    and not any(old_name in expression for expression in expressions)
+                ):
+                    continue
+            path = Path(path_text)
+            if named is None and not own_asset and not require_valid:
+                parsed = load_project_json_naming(path, {old_name, old_path.rsplit("/", 1)[-1]})
+            else:
+                parsed = load_project_json(path)
+            if parsed is not None:
+                yield path, parsed, own_asset
 
     @staticmethod
     def _line_for(text: str, needle: str) -> int:
@@ -1049,13 +1104,7 @@ class ReferenceScanner:
         self._new_path = new_path.replace("\\", "/")
         self._collision_file_renames.clear()
 
-        for path in self._scanned_json_files():
-            own_asset = self._is_own_asset_file(path, old_path, new_path)
-            # Outside its own file an asset is named, or given by its registered path.
-            names = {old_name, self._old_path.rsplit("/", 1)[-1]}
-            parsed = load_project_json(path) if own_asset else load_project_json_naming(path, names, require_valid=True)
-            if parsed is None:
-                continue
+        for path, parsed, own_asset in self._json_files_concerning(old_name, old_path, new_path, require_valid=True):
             if asset_type == "object" and path.suffix == ".yy":
                 self._collision_file_renames.extend(
                     pair
@@ -1088,13 +1137,9 @@ class ReferenceScanner:
                     new_path=self._new_path,
                 )
 
-        for path in self._scanned_gml_files():
-            source = read_gml_source(path)
-            if old_name not in source:
-                continue
+        for relative, path, source in code_files_spelling(self.project_root, old_name):
             source_lines = source.splitlines()
-            relative = path.relative_to(self.project_root)
-            root_kind = relative.parts[0] if relative.parts else "gml"
+            root_kind = relative.split("/", 1)[0]
             reference_type = (
                 f"event_{asset_type}_reference"
                 if root_kind == "objects"
@@ -1174,22 +1219,19 @@ class ReferenceScanner:
         """Return executable or structured references still using ``old_name``."""
 
         stale: List[str] = []
-        for path in self._scanned_gml_files():
-            source = read_gml_source(path)
-            for start, _end, _token in iter_gml_asset_reference_spans(source, old_name) if old_name in source else ():
-                stale.append(f"{path.relative_to(self.project_root).as_posix()}:{source.count(chr(10), 0, start) + 1}")
-            if path.name == f"Collision_{old_name}.gml":
-                stale.append(f"{path.relative_to(self.project_root).as_posix()}:stale-collision-filename")
+        for relative, _path, source in code_files_spelling(self.project_root, old_name):
+            for start, _end, _token in iter_gml_asset_reference_spans(source, old_name):
+                stale.append(f"{relative}:{source.count(chr(10), 0, start) + 1}")
+        for relative in scanned_project_files(self.project_root, ".gml"):
+            if relative.rpartition("/")[2] == f"Collision_{old_name}.gml":
+                stale.append(f"{relative}:stale-collision-filename")
 
         if self._new_name is None or self._asset_type is None or self._old_path is None or self._new_path is None:
             return stale
 
-        for path in self._scanned_json_files():
-            own_asset = self._is_own_asset_file(path, self._old_path, self._new_path)
-            names = {old_name, self._old_path.rsplit("/", 1)[-1]}
-            parsed = load_project_json(path) if own_asset else load_project_json_naming(path, names)
-            if parsed is None:
-                continue
+        for path, parsed, own_asset in self._json_files_concerning(
+            old_name, self._old_path, self._new_path, require_valid=False
+        ):
             planned = copy.deepcopy(parsed)
             stats = rewrite_json_asset_references(
                 planned,
@@ -1221,20 +1263,19 @@ def preflight_asset_rename(
         if problem is not None:
             raise ValidationError(f"Rename blocked: {problem}")
     scanner = ReferenceScanner(project_root)
-    for json_path in scanner._scanned_json_files():
-        parsed = load_project_json(json_path)
+    for json_path, parsed, _own_asset in scanner._json_files_concerning(
+        old_name, old_path, new_path, require_valid=True
+    ):
         if asset_type == "object" and json_path.suffix == ".yy" and isinstance(parsed, dict):
             plan_collision_file_renames(json_path, parsed, old_name, new_name, old_path=old_path, new_path=new_path)
 
     own_script = (scanner.project_root / old_path).parent / f"{old_name}.gml"
-    for gml_path in scanner._scanned_gml_files():
-        source = read_gml_source(gml_path)
+    for relative, gml_path, source in code_files_spelling(scanner.project_root, old_name):
         findings = find_gml_ambiguous_asset_bindings(source, old_name)
         if asset_type == "script" and gml_path == own_script:
             findings = [finding for finding in findings if finding[1] != "function declaration"]
         if findings:
             line, reason = findings[0]
-            relative = gml_path.relative_to(scanner.project_root).as_posix()
             raise ValidationError(
                 f"Rename blocked: '{old_name}' is an ambiguous {reason} in {relative}:{line}. "
                 "Rename that code symbol first, then retry the asset rename."
