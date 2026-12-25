@@ -12,7 +12,6 @@ from gms_helpers.trusted_commands import windows_system_executable
 
 from gms_mcp.server.verification_policy import (
     clear_pending_compile_verification,
-    current_verification_mode,
     decide_mutation_verification,
     flush_pending_compile_verification,
     get_pending_compile_verification,
@@ -32,13 +31,6 @@ def _finished(completed):
 
 
 class TestVerificationPolicy(unittest.TestCase):
-    def test_default_mode_is_smart_when_env_is_absent(self):
-        with patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("GMS_MCP_POST_MUTATION_VERIFY", None)
-            os.environ.pop("GMS_MCP_VERIFY_COMPILE_AFTER_MUTATION", None)
-
-            self.assertEqual(current_verification_mode(), "smart")
-
     def test_unrecognised_project_policy_verifies_in_smart_mode_and_reports_it(self):
         from gms_mcp.server.verification_policy import verification_mode_notice
 

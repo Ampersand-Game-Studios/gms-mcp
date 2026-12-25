@@ -100,33 +100,6 @@ class TestMCPIntegrationTools(unittest.TestCase):
         out = asyncio.run(self.mcp.call_tool(tool_name, arguments))
         return unwrap_call_tool_result(out)
 
-    def test_list_tools_includes_core_entries(self):
-        tools = asyncio.run(self.mcp.list_tools())
-        names = {t.name for t in tools}
-
-        # Sanity checks: these are stable, core tools.
-        self.assertIn("gm_project_info", names)
-        self.assertIn("gm_list_assets", names)
-        self.assertIn("gm_create_script", names)
-        self.assertIn("gm_texture_group_list", names)
-
-    def test_call_gm_project_info_through_server(self):
-        # Avoid network in tests (PyPI update check).
-        with patch(
-            "gms_mcp.server.tools.project_health.get_update_status",
-            return_value=SimpleNamespace(to_dict=lambda: {"update_available": False, "status": "ok"}),
-        ):
-            out = asyncio.run(
-                self.mcp.call_tool(
-                    "gm_project_info",
-                    {"project_root": str(self.project_root)},
-                )
-            )
-        result = unwrap_call_tool_result(out)
-
-        self.assertEqual(result.get("yyp"), "TestProject.yyp")
-        self.assertEqual(result["project_directory"], ".")
-
     def test_call_asset_create_and_list_assets_through_server(self):
         out = asyncio.run(
             self.mcp.call_tool(

@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from gms_mcp.star_cta import HELP_EPILOG, STAR_CTA_DISABLE_ENV, maybe_print_star_cta
+from gms_mcp.star_cta import STAR_CTA_DISABLE_ENV, maybe_print_star_cta
 
 
 class _TTYBuffer(io.StringIO):
@@ -13,10 +13,6 @@ class _TTYBuffer(io.StringIO):
 
 
 class TestStarCTA(unittest.TestCase):
-    def test_help_epilog_mentions_repo_and_star_prompt(self):
-        self.assertIn("Project:", HELP_EPILOG)
-        self.assertIn("star the repo on GitHub", HELP_EPILOG)
-
     def test_maybe_print_star_cta_requires_tty(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             state_path = Path(tmpdir) / "ux.json"

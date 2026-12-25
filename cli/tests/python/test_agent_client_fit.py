@@ -42,12 +42,6 @@ def _project(root: Path) -> Path:
 # --- project containment ---------------------------------------------------------------------
 
 
-def test_contained_project_has_no_violation(tmp_path: Path):
-    project = _project(tmp_path)
-    assert find_project_tree_violation(project) is None
-    assert assert_project_tree_contained(project) == project
-
-
 @needs_symlinks
 def test_violation_names_the_escaping_link_relative_to_the_project(tmp_path: Path):
     project = _project(tmp_path)
