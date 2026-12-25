@@ -414,3 +414,184 @@ def test_a_project_kept_in_the_home_folder_itself_still_works(project, monkeypat
     monkeypatch.setenv("USERPROFILE", str(project))
     assert assert_project_tree_contained(project) == project.resolve()
     assert project_files(project, (".yyp",))
+
+
+# ---------------------------------------------------------------------------
+# One look per call
+# ---------------------------------------------------------------------------
+
+
+def test_one_call_looks_at_the_folders_once_until_it_is_told_to_look_again(project, settled, monkeypatch):
+    passes = []
+    look_at = path_safety._current_view
+
+    def counted(root, seen):
+        look = path_safety._LOOK.get()
+        if look is None or os.fspath(root) not in look.views:
+            passes.append(root)
+        return look_at(root, seen)
+
+    monkeypatch.setattr(path_safety, "_current_view", counted)
+    with path_safety.one_look():
+        assert_project_tree_contained(project, reading=True)
+        before = project_files(project, (".yy",))
+        project_files(project, below="objects")
+        assert len(passes) == 1
+        _write(project / "objects/o_new/o_new.yy", {})
+        path_safety.look_again()
+        assert sorted({*project_files(project, (".yy",))} - {*before}) == ["objects/o_new/o_new.yy"]
+        assert len(passes) == 2
+
+
+def test_another_process_lists_only_the_folders_this_one_listed_again(project, settled, monkeypatch):
+    root_text = os.fspath(project)
+    ours, theirs = {}, {}
+    follows = None
+
+    def ask_here():
+        monkeypatch.setattr(path_safety, "_TREE_SCANS", ours)
+        with path_safety.one_look():
+            assert_project_tree_contained(project, reading=True)
+            return path_safety.listing_to_follow(project, follows), project_files(project)
+
+    def answer_there(told):
+        monkeypatch.setattr(path_safety, "_TREE_SCANS", theirs)
+        with path_safety.one_look():
+            path_safety.follow_listing(project, told)
+            return project_files(project)
+
+    monkeypatch.setattr(path_safety, "_tree_scan", lambda root: path_safety._TREE_SCANS.setdefault(root, _TreeScan()))
+    from gms_helpers.path_safety import _TreeScan
+
+    told, files = ask_here()
+    assert answer_there(told) == files
+    follows = theirs[root_text].follows
+    changes = [
+        lambda: _write(project / "scripts/scr_a/scr_a.gml", "a = 1;"),
+        lambda: shutil.rmtree(project / "objects/o_1"),
+        lambda: (project / "objects/o_2").rename(project / "objects/o_moved"),
+        lambda: None,
+    ]
+    for change in changes:
+        change()
+        told, files = ask_here()
+        assert files == project_files_from_disk(project)
+        assert "relisted" in told
+        assert answer_there(told) == files
+        follows = theirs[root_text].follows
+
+
+def project_files_from_disk(project: Path) -> list[str]:
+    found = [path.relative_to(project).as_posix() for path in project.rglob("*") if path.is_file()]
+    return sorted(found, key=lambda relative: relative.split("/"))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="needs POSIX symlinks")
+def test_a_plain_path_is_one_that_resolving_leaves_as_it_is(project, tmp_path, settled):
+    (tmp_path / "outside").mkdir()
+    (project / "linked").symlink_to(tmp_path / "outside")
+    spellings = ["objects/o_0/o_0.yy", "objects/none/x.yy", "a b/c.yy", "linked", "linked/x.yy"]
+    odd = ["../x", "objects/../x", "./x", "/x", "a//b", "a\\b", "C:/x", "", " x", "x ", "objects/.."]
+    for checked in (False, True):
+        if checked:
+            (project / "linked").unlink()
+            (project / "linked").symlink_to(project / "objects")
+            assert_project_tree_contained(project, reading=True)
+        plain = path_safety.PlainPaths(project)
+        for spelling in [*spellings, *odd]:
+            resolves_to_itself = os.path.realpath(project / spelling) == f"{project}/{spelling}"
+            assert plain.holds(spelling) is (spelling in spellings and resolves_to_itself), spelling
+
+
+# ---------------------------------------------------------------------------
+# What is remembered of each file
+# ---------------------------------------------------------------------------
+
+
+def test_project_check_reports_each_change_made_since_the_last_one(project, settled):
+    from gms_helpers.yyp_registry import check_registry
+
+    def kinds():
+        return sorted((item["kind"], item["target"]) for item in check_registry(project)["problems"])
+
+    assert kinds() == [] == kinds()
+    _write(project / "sprites/spr_1/spr_1.yy", _asset("sprites", "spr_other", "GMSprite"))
+    _write(project / "sprites/spr_2/spr_2.yy", "{broken")
+    _write(project / "scripts/scr_a/scr_a.yy", _asset("scripts", "scr_a", "GMScript"))
+    (project / "objects/o_0/o_0.yy").unlink()
+    assert kinds() == [
+        ("invalid_json", "sprites/spr_2/spr_2.yy"),
+        ("missing_on_disk", "objects/o_0/o_0.yy"),
+        ("name_mismatch", "sprites/spr_1/spr_1.yy"),
+        ("unregistered_on_disk", "scripts/scr_a/scr_a.yy"),
+    ]
+
+
+def test_event_sync_notices_code_added_and_removed_beside_an_object(project, settled):
+    from gms_helpers.maintenance.event_sync import sync_all_object_events
+
+    def found():
+        stats = sync_all_object_events(str(project), dry_run=True)
+        return stats["objects_processed"], stats["orphaned_found"], stats["missing_found"]
+
+    assert found() == (3, 0, 0) == found()
+    _write(project / "objects/o_1/Create_0.gml", "")
+    event = {"$GMEvent": "v1", "resourceType": "GMEvent", "resourceVersion": "2.0", "eventType": 3, "eventNum": 0}
+    _write(project / "objects/o_2/o_2.yy", _asset("objects", "o_2", "GMObject", eventList=[event]))
+    assert found() == (3, 1, 1)
+
+
+def test_rename_scan_refuses_code_and_data_it_cannot_read(project, settled):
+    from gms_helpers.reference_scanner import preflight_asset_rename
+
+    def preflight():
+        paths = {"old_path": "sprites/spr_0/spr_0.yy", "new_path": "sprites/spr_new/spr_new.yy"}
+        preflight_asset_rename(project, "spr_0", "spr_new", "sprite", **paths)
+
+    preflight()
+    (project / "scripts/scr_a").mkdir(parents=True)
+    (project / "scripts/scr_a/scr_a.gml").write_bytes(b"x = 1; // \xff")
+    with pytest.raises(ValidationError, match="not valid UTF-8"):
+        preflight()
+    _write(project / "scripts/scr_a/scr_a.gml", "x = 1;")
+    preflight()
+    _write(project / "sprites/spr_2/spr_2.yy", "{broken")
+    with pytest.raises(ValidationError, match="repair it before renaming"):
+        preflight()
+
+
+def test_a_collision_event_that_only_names_the_object_still_stops_its_rename(project, settled):
+    from gms_helpers.reference_scanner import preflight_asset_rename
+
+    event = {"eventType": 4, "eventNum": 0, "collisionObjectId": {"name": "o_0", "path": "objects/other/o_0.yy"}}
+    _write(project / "objects/o_1/o_1.yy", _asset("objects", "o_1", "GMObject", eventList=[event]))
+    with pytest.raises(ValidationError, match="partial/corrupt reference"):
+        preflight_asset_rename(
+            project, "o_0", "o_new", "object", old_path="objects/o_0/o_0.yy", new_path="objects/o_new/o_new.yy"
+        )
+
+
+def test_texture_group_members_follow_the_asset_files(project, settled):
+    from gms_helpers.texture_group.scan import texture_group_members
+
+    def members():
+        return [member["name"] for member in texture_group_members(project, "ui")["members"]]
+
+    group = {"name": "ui", "path": "texturegroups/ui"}
+    assert members() == [] == members()
+    _write(project / "sprites/spr_1/spr_1.yy", _asset("sprites", "spr_1", "GMSprite", textureGroupId=group))
+    assert members() == ["spr_1"]
+
+
+def test_leaving_out_names_that_share_too_few_letters_never_hides_a_similar_one():
+    import difflib
+    import random
+    from collections import Counter
+
+    from gms_helpers.gml_docs.search import _may_be_similar
+
+    choose = random.Random(3)
+    for _ in range(4000):
+        query, name = ("".join(choose.choices("abc_", k=choose.randint(1, 9))) for _ in range(2))
+        if difflib.SequenceMatcher(None, query, name).ratio() > 0.6:
+            assert _may_be_similar(Counter(query), len(query), name)
