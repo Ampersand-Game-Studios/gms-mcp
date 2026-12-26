@@ -210,9 +210,14 @@ class TestMCPStdioTransportRegression(unittest.TestCase):
                         self.assertTrue(latest_status["server_running"])
                         self.assertTrue(latest_status["game_connected"])
 
-                        logs_result = unwrap_call_tool_result(
-                            await client.call_tool("gm_run_logs", {"project_root": str(project_root), "lines": 5})
-                        )
+                        # The game's first message arrives a moment after its connection.
+                        for _ in range(20):
+                            logs_result = unwrap_call_tool_result(
+                                await client.call_tool("gm_run_logs", {"project_root": str(project_root), "lines": 5})
+                            )
+                            if logs_result["logs"]:
+                                break
+                            await asyncio.sleep(0.1)
                         self.assertTrue(logs_result["ok"])
                         self.assertEqual(logs_result["logs"][0]["message"], "hello from test")
 

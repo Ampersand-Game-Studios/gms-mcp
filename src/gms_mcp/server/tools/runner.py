@@ -79,7 +79,7 @@ def register(
     @mutating_tool
     async def gm_compile(
         platform: RunnerPlatform | None = None,
-        runtime: str = "VM",
+        runtime: str | None = None,
         runtime_version: str | None = None,
         background: bool = False,
         project_root: str = ".",
@@ -91,6 +91,7 @@ def register(
     ) -> Dict[str, Any]:
         """Compile the project in its working tree to check that it builds, without running it.
 
+        The compiler defaults to build.runtime on native targets.
         Returns the compiler output and any errors. Builds take turns across every session on
         this machine (gm_lock_status shows whose turn it is), and tools that change the project
         wait until it ends. gm_snapshot_compile checks the same on a copy, shows its log while
@@ -110,7 +111,9 @@ def register(
             runtime_version=runtime_version,
             project_root=project_root,
         )
-        cli_args = ["run", "compile", "--platform", selected_platform, "--runtime", runtime]
+        cli_args = ["run", "compile", "--platform", selected_platform]
+        if runtime is not None:
+            cli_args.extend(["--runtime", runtime])
         if runtime_version:
             cli_args.extend(["--runtime-version", runtime_version])
 
@@ -228,7 +231,7 @@ def register(
     @mutating_tool
     async def gm_run(
         platform: RunnerPlatform | None = None,
-        runtime: str = "VM",
+        runtime: str | None = None,
         runtime_version: str | None = None,
         background: bool = False,
         output_location: str = "temp",
@@ -241,7 +244,8 @@ def register(
         ctx: Context | None = None,
     ) -> Dict[str, Any]:
         """
-        Build and run the project with Igor in its working tree.
+        Build and run the project with Igor in its working tree. Native targets use build.runtime
+        by default except for isolated macOS runs, which require VM.
 
         platform defaults to this OS. runtime is VM or YYC (GMS2 aliases accepted; GMRT is not
         supported). output_location: "temp" (IDE-style) or "project" (classic output folder).
