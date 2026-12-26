@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-27
+
+First minor release. Versions now start from `release-floor` in `pyproject.toml` instead of only bumping the patch number.
+
 ### Changed
 - **MCP SDK 2.4.1 and dependency refresh (2026-12-26).** Upgraded pinned `mcp` and `mcp-types` from `2.4.0` to `2.4.1` alongside locked updates to `httpcore2`/`httpx2` (`2.18.2`), `pygments` (`2.21.1`), `rpds-py` (`2026.12.2`), `sse-starlette` (`4.0.2`), and `starlette` (`1.11.2`), plus `services/telemetry` dev tooling (`@biomejs/biome` `2.6.12`, `wrangler` `4.177.0`).
 - **Large projects are read far less often.** Before each call the server listed and resolved every file of the project to check that nothing in it leads outside. It now lists a directory again only when the directory changed, and follows known links again every time. A change still makes its check while it holds the project lock, and also asks every file again whether it has a second name. Windows, where an unchanged directory proves nothing, still lists everything. Three `git` calls per tool call are gone when the project file sits in the folder that was named, and the `.yyp` is parsed again only after it changed.
