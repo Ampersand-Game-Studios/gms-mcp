@@ -639,6 +639,7 @@ def test_server_read_and_read_only_startup_never_initialize_telemetry(read_only,
     flush.assert_not_called()
 
 
+@pytest.mark.stubbed_tool_results
 @pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.parametrize("failure", [False, True])
 @pytest.mark.parametrize("preview", ["dry_run", "fix", "delete"])

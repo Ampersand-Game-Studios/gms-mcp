@@ -770,6 +770,7 @@ def test_mcp_central_policy_denies_sync_and_async_destructive_tools(preview_proj
     asyncio.run(exercise())
 
 
+@pytest.mark.stubbed_tool_results
 @pytest.mark.parametrize("action, arguments", [("command", {"command": "ping"}), ("stop", {})])
 def test_live_game_destructive_policy_and_annotations(project, monkeypatch, action, arguments):
     from gms_helpers import live_session
