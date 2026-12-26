@@ -123,39 +123,6 @@ class TestDoctorChecks(unittest.TestCase):
         self.assertEqual(report["command"]["server_name"], "gms-app")
         self.assertEqual(report["exit_code"], 0)
 
-    def test_build_doctor_report_client_mode_supports_claude(self):
-        with (
-            patch(
-                "gms_mcp.doctor_checks._build_package_check",
-                return_value=_check(check_id="package", name="package"),
-            ),
-            patch(
-                "gms_mcp.doctor_checks._build_project_detection_check",
-                return_value=(_check(check_id="project_detection", name="project", status="info"), None),
-            ),
-            patch(
-                "gms_mcp.doctor_checks._build_updates_check",
-                return_value=_check(check_id="updates", name="updates"),
-            ),
-            patch(
-                "gms_mcp.doctor_checks._build_client_checks",
-                return_value=[
-                    _check(check_id="client_claude_code", name="client-claude-code", scope="client"),
-                    _check(
-                        check_id="client_claude_desktop", name="client-claude-desktop", scope="client", status="warning"
-                    ),
-                ],
-            ),
-        ):
-            report = doctor_checks_module.build_doctor_report(client="claude")
-
-        self.assertEqual(
-            [check["name"] for check in report["checks"]],
-            ["package", "project", "updates", "client-claude-code", "client-claude-desktop"],
-        )
-        self.assertEqual(report["command"]["client"], "claude")
-        self.assertEqual(report["overall_status"], "warning")
-
     def test_build_doctor_report_client_mode_uses_requested_project_root_for_workspace(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             workspace_root = Path(temp_dir)

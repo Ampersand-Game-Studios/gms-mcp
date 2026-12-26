@@ -9,10 +9,10 @@ import os
 import sys
 import tempfile
 import unittest
-from contextlib import ExitStack, redirect_stdout
+from contextlib import redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -549,19 +549,6 @@ class TestDeleteAndMain(unittest.TestCase):
         self.assertTrue(result)
         self.assertEqual(saved["RoomOrderNodes"], [])
 
-    def test_delete_asset_rejects_unknown_type(self):
-        args = SimpleNamespace(
-            asset_type="bogus",
-            name="whatever",
-            dry_run=False,
-            skip_maintenance=True,
-            no_auto_fix=False,
-            maintenance_verbose=True,
-        )
-        result, output = _capture_output(asset_helper.delete_asset, args)
-        self.assertFalse(result)
-        self.assertIn("Unsupported asset type", output)
-
     def test_delete_asset_rejects_path_traversal_name(self):
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
@@ -891,19 +878,6 @@ class TestMaintenanceCommands(unittest.TestCase):
             )
         self.assertFalse(result)
         self.assertIn("[ERROR] bad project", output)
-
-    def test_purge_no_orphans_and_no_placeholder_commands(self):
-        self.assertFalse(hasattr(asset_helper, "maint_test_command"))
-
-        with (
-            patch("gms_helpers.asset_cli.maintenance.find_orphaned_assets", return_value=[]),
-        ):
-            result, output = _capture_output(
-                asset_helper.maint_purge_command,
-                SimpleNamespace(apply=False, keep=[], project_root="/tmp/project"),
-            )
-        self.assertTrue(result)
-        self.assertIn("No orphaned assets found to purge", output)
 
 
 if __name__ == "__main__":

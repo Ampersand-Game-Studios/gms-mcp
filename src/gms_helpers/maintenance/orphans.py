@@ -2,20 +2,20 @@
 Orphan Detection - Find assets that exist on disk but aren't referenced in the project
 """
 
-import glob
 from pathlib import Path
 from typing import List, Optional, Tuple
 
 from ..utils import load_json, find_yyp
-from ..path_safety import assert_project_tree_contained, project_relative_path
+from ..introspection import ProjectPaths
+from ..path_safety import assert_project_tree_contained, project_files, project_relative_path
 from .path_utils import is_options_path
 
 
 def _project_root_path(project_root: Optional[str]) -> Path:
     """Resolve the project to scan; "." means the working directory, never an env override."""
     if not project_root or str(project_root) == ".":
-        return assert_project_tree_contained(Path.cwd())
-    return assert_project_tree_contained(Path(project_root))
+        return assert_project_tree_contained(Path.cwd(), reading=True)
+    return assert_project_tree_contained(Path(project_root), reading=True)
 
 
 def find_orphaned_assets(project_root: str = ".") -> List[Tuple[str, str]]:
@@ -39,25 +39,15 @@ def find_orphaned_assets(project_root: str = ".") -> List[Tuple[str, str]]:
         if path:
             referenced_paths.add(path.replace("\\", "/").casefold())
 
-    asset_patterns = [
-        "scripts/**/*.yy",
-        "objects/**/*.yy",
-        "sprites/**/*.yy",
-        "rooms/**/*.yy",
-        "sounds/**/*.yy",
-        "fonts/**/*.yy",
-        "shaders/**/*.yy",
-        "animcurves/**/*.yy",
-        "folders/**/*.yy",
-    ]
+    folders = ("scripts", "objects", "sprites", "rooms", "sounds", "fonts", "shaders", "animcurves", "folders")
 
     orphans = []
-    escaped_root = Path(glob.escape(str(root)))
-    for pattern in asset_patterns:
-        for asset_file in glob.glob(str(escaped_root / pattern), recursive=True):
-            # Retain the real spelling for cleanup on case-sensitive filesystems.
-            actual_path = Path(asset_file).relative_to(root).as_posix()
-            if actual_path.casefold() in referenced_paths:
+    for folder in folders:
+        # The real spelling is kept for cleanup on case-sensitive filesystems.
+        for actual_path in project_files(
+            root, (".yy",), below=folder, skip=lambda name, _at_root: name.startswith(".")
+        ):
+            if actual_path.casefold() in referenced_paths or actual_path.rsplit("/", 1)[-1].startswith("."):
                 continue
             project_relative_path(actual_path, project_root=root, kind="orphan path")
             orphans.append((actual_path, _get_asset_type_from_path(actual_path)))
@@ -101,6 +91,7 @@ def find_missing_assets(project_root: str = ".") -> List[Tuple[str, str]]:
     yyp_data = load_json(find_yyp(root))
 
     missing = []
+    paths = ProjectPaths(root)
     for resource in yyp_data.get("resources", []):
         resource_id = resource.get("id", {}) if isinstance(resource, dict) else {}
         path = resource_id.get("path", "") if isinstance(resource_id, dict) else ""
@@ -113,7 +104,8 @@ def find_missing_assets(project_root: str = ".") -> List[Tuple[str, str]]:
         if asset_type == "folder":
             continue
 
-        if not project_relative_path(path, project_root=root, kind="resource path").exists():
+        resolved = paths.resolve(path) or project_relative_path(path, project_root=root, kind="resource path")
+        if not resolved.exists():
             missing.append((path, asset_type))
 
     return missing

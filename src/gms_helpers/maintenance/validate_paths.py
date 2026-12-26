@@ -5,11 +5,17 @@ Path Validation - Check that all folder paths referenced in assets exist
 import os
 from pathlib import Path
 
-from ..path_safety import project_file_path
+from ..introspection import ProjectPaths
+from ..path_safety import FileMemory, project_file_path
 from .path_utils import is_options_path
 from typing import List, Tuple, Dict, Set
 
 from ..utils import load_json, find_yyp_file
+
+
+@FileMemory
+def _parent_path_in(asset_file: str) -> str:
+    return load_json(asset_file).get("parent", {}).get("path", "")
 
 
 class PathValidationIssue:
@@ -66,6 +72,13 @@ def validate_folder_paths(
 
         issues = []
 
+        paths = ProjectPaths(Path(project_root))
+
+        def parent_path_of(asset_path: str) -> str:
+            """The folder an asset says it is in."""
+            resolved = paths.resolve(asset_path) or project_file_path(asset_path, project_root=Path(project_root))
+            return _parent_path_in(resolved)
+
         # Check each resource's parent folder reference
         for resource in resources:
             resource_id = resource.get("id", {})
@@ -79,10 +92,7 @@ def validate_folder_paths(
             # Load asset file and check parent reference
             if asset_path:
                 try:
-                    full_asset_path = project_file_path(asset_path, project_root=Path(project_root))
-                    asset_data = load_json(full_asset_path)
-                    parent = asset_data.get("parent", {})
-                    parent_path = parent.get("path", "")
+                    parent_path = parent_path_of(asset_path)
 
                     if parent_path:
                         # Skip root-level assets (parent is the .yyp file itself)
@@ -149,9 +159,7 @@ def validate_folder_paths(
                 and not is_options_path(asset_path)
             ):
                 try:
-                    asset_data = load_json(project_file_path(asset_path, project_root=Path(project_root)))
-                    parent = asset_data.get("parent", {})
-                    parent_path = parent.get("path", "")
+                    parent_path = parent_path_of(asset_path)
                     # Skip root-level assets (parent is the .yyp file itself)
                     if parent_path and not parent_path.lower().endswith(".yyp") and parent_path in defined_folders:
                         referenced_folders.add(parent_path)

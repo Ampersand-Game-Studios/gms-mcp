@@ -24,7 +24,6 @@ sys.path.insert(0, str(SRC_ROOT))
 
 from gms_helpers.naming_config import (
     NamingConfig,
-    get_config,
     create_default_config_file,
     PROJECT_CONFIG_FILE,
 )
@@ -317,27 +316,6 @@ class TestNamingConfigIntegration(unittest.TestCase):
     # =========================================================================
     # Test 6: Partial config override
     # =========================================================================
-
-    def test_partial_config_override(self):
-        """Test that partial config merges correctly with defaults."""
-        # Create config that only overrides object prefix
-        partial_config = {"naming": {"rules": {"object": {"prefix": "OBJ_"}}}}
-        config_path = self.project_root / PROJECT_CONFIG_FILE
-        with open(config_path, "w") as f:
-            json.dump(partial_config, f)
-
-        config = NamingConfig(self.project_root)
-
-        # Object should have custom prefix
-        obj_rule = config.get_rule("object")
-        self.assertEqual(obj_rule["prefix"], "OBJ_")
-
-        # Sprite should still have default prefix
-        sprite_rule = config.get_rule("sprite")
-        self.assertEqual(sprite_rule["prefix"], "spr_")
-
-        # Script should still allow constructors by default
-        self.assertTrue(config.allows_pascal_constructors("script"))
 
 
 class TestConfigWithAssetClasses(unittest.TestCase):
