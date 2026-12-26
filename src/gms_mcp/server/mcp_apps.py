@@ -226,7 +226,7 @@ def create_project_dashboard_app(
     )
     def gm_project_dashboard() -> CallToolResult:
         try:
-            project_directory = project_access_policy.authorize(".")
+            project_directory = project_access_policy.authorize(".", reading=True)
             from gms_helpers.introspection import get_project_stats
 
             stats = get_project_stats(project_directory)

@@ -12,15 +12,25 @@ from __future__ import annotations
 
 import copy
 import re
+import sys
+from bisect import bisect_left
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Mapping, Tuple
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Tuple
 
 from .event_model import rewrite_collision_event_target
 from .exceptions import ValidationError
 from .gml_reserved import gml_reserved_name_reason
+from .path_safety import FileMemory, project_files
 from .transactions import transactional_rename
-from .utils import _read_text_preserving_newlines, atomic_write_text, load_json_loose, save_pretty_json_gm
+from .utils import (
+    _read_text_preserving_newlines,
+    atomic_write_text,
+    load_json_loose,
+    parse_json_loose,
+    save_pretty_json_gm,
+)
 
 
 # Tool/VCS caches are never project content, wherever they appear.
@@ -52,6 +62,35 @@ def read_gml_source(path: Path) -> str:
         return _read_text_preserving_newlines(path)
     except UnicodeDecodeError as exc:
         raise ValidationError(f"GML source is not valid UTF-8; fix its encoding before rewriting: {path}") from exc
+
+
+def scanned_project_files(project_root: Path, *suffixes: str) -> List[str]:
+    """Project-relative paths of the scanned project content ending in ``suffixes``, in path order."""
+
+    def skip(name: str, at_root: bool) -> bool:
+        return name in _IGNORED_DIRECTORIES or (at_root and name in _IGNORED_ROOT_DIRECTORIES)
+
+    return project_files(project_root, suffixes, skip=skip)
+
+
+def load_project_json_naming(path: Path, names: Iterable[str], *, require_valid: bool = False) -> Any:
+    """``load_project_json`` for a caller that only wants data containing one of ``names``.
+
+    Returns None for a file whose text holds none of them. That text settles it unless the file
+    spells characters as ``\\u`` escapes, which GameMaker does not write; such a file is parsed.
+    ``require_valid`` still refuses a file that is not JSON when it holds none of them.
+    """
+    try:
+        raw = _read_text_preserving_newlines(path)
+    except (OSError, UnicodeDecodeError, ValueError):
+        return load_project_json(path)
+    unnamed = "\\u" not in raw and not any(name in raw for name in names)
+    if unnamed and not require_valid:
+        return None
+    parsed = parse_json_loose(raw, for_writing=not unnamed)
+    if parsed is None:
+        parsed = load_project_json(path)
+    return None if unnamed else parsed
 
 
 def load_project_json(path: Path) -> Any:
@@ -137,6 +176,17 @@ def _is_identifier_continue(char: str) -> bool:
     return char == "_" or char.isalnum()
 
 
+# Everything between two matches is plain text to the state that uses the pattern, so the scan goes
+# from one match to the next instead of looking at each character.
+_CODE_STOP = re.compile(r"//|/\*|[\"']")
+_INTERPOLATION_STOP = re.compile(r"//|/\*|[\"'{}]")
+_TEMPLATE_STOP = re.compile(r"[\"\\{]")
+_STRING_STOP = {quote: re.compile(rf"[{quote}\\]") for quote in "\"'"}
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_NOT_LINE_END = re.compile(r"[^\r\n]")
+
+
+@lru_cache(maxsize=2)
 def _gml_noncode_spans(source: str) -> List[Tuple[int, int, str]]:
     """Return ordered ``(start, end, kind)`` spans of non-executable GML.
 
@@ -157,6 +207,15 @@ def _gml_noncode_spans(source: str) -> List[Tuple[int, int, str]]:
         index += 1
         simple = True
         while index < length:
+            if verbatim:
+                index = source.find(quote, index)
+                if index < 0:
+                    break
+            else:
+                stop = _STRING_STOP[quote].search(source, index)
+                if stop is None:
+                    break
+                index = stop.start()
             if source[index] == quote:
                 if verbatim and index + 1 < length and source[index + 1] == quote:
                     simple = False
@@ -176,6 +235,10 @@ def _gml_noncode_spans(source: str) -> List[Tuple[int, int, str]]:
         segment_start = index
         index += 1
         while index < length:
+            stop = _TEMPLATE_STOP.search(source, index)
+            if stop is None:
+                break
+            index = stop.start()
             char = source[index]
             if char == '"':
                 spans.append((segment_start, index + 1, "template"))
@@ -197,7 +260,12 @@ def _gml_noncode_spans(source: str) -> List[Tuple[int, int, str]]:
 
     def scan_code(index: int, *, inside_interpolation: bool) -> int:
         depth = 0
+        stops = _INTERPOLATION_STOP if inside_interpolation else _CODE_STOP
         while index < length:
+            stop = stops.search(source, index)
+            if stop is None:
+                break
+            index = stop.start()
             if source.startswith("//", index):
                 newline = source.find("\n", index + 2)
                 end = length if newline < 0 else newline
@@ -240,6 +308,14 @@ def iter_gml_identifier_spans(source: str) -> Iterator[Tuple[int, int, str]]:
     still treated as a string delimiter) and ``$"..."`` template strings,
     whose ``{...}`` interpolations are executable code.
     """
+
+    if source.isascii():
+        index = 0
+        for start, end, _kind in (*_gml_noncode_spans(source), (len(source), len(source), "")):
+            for match in _IDENTIFIER.finditer(source, index, start):
+                yield match.start(), match.end(), match.group()
+            index = end
+        return
 
     noncode = iter(_gml_noncode_spans(source))
     next_span = next(noncode, None)
@@ -285,14 +361,16 @@ def rewrite_gml_identifiers(source: str, replacements: Mapping[str, str]) -> Tup
     return "".join(pieces), count
 
 
+@lru_cache(maxsize=2)
 def _mask_gml_noncode(source: str) -> str:
     """Replace comments and string contents with spaces while preserving offsets."""
-    masked = list(source)
+    pieces: List[str] = []
+    cursor = 0
     for start, end, _kind in _gml_noncode_spans(source):
-        for position in range(start, end):
-            if masked[position] not in {"\n", "\r"}:
-                masked[position] = " "
-    return "".join(masked)
+        pieces += (source[cursor:start], _NOT_LINE_END.sub(" ", source[start:end]))
+        cursor = end
+    pieces.append(source[cursor:])
+    return "".join(pieces)
 
 
 def _non_whitespace_character(source: str, index: int, direction: int) -> str:
@@ -306,6 +384,8 @@ def _non_whitespace_character(source: str, index: int, direction: int) -> str:
 def _enum_member_name_spans(masked_source: str) -> set[Tuple[int, int]]:
     """Return identifier spans used as enum member declarations."""
     excluded: set[Tuple[int, int]] = set()
+    if "enum" not in masked_source:
+        return excluded
     identifiers = list(iter_gml_identifier_spans(masked_source))
     for index, (_start, end, token) in enumerate(identifiers):
         if token != "enum" or index + 1 >= len(identifiers):
@@ -355,13 +435,16 @@ def _enum_member_name_spans(masked_source: str) -> set[Tuple[int, int]]:
 
 def _non_asset_identifier_spans(source: str, masked_source: str) -> set[Tuple[int, int]]:
     excluded = _enum_member_name_spans(masked_source)
-    identifiers = list(iter_gml_identifier_spans(source))
+    if "region" not in masked_source:
+        return excluded
+    identifiers = [(start, end) for start, end, _token in iter_gml_identifier_spans(source)]
     offset = 0
     for line in masked_source.splitlines(keepends=True):
-        if re.match(r"^\s*#\s*(?:end)?region\b", line):
-            line_end = offset + len(line)
-            excluded.update((start, end) for start, end, _token in identifiers if offset <= start < line_end)
-        offset += len(line)
+        line_end = offset + len(line)
+        if "region" in line and re.match(r"^\s*#\s*(?:end)?region\b", line):
+            first = bisect_left(identifiers, (offset, 0))
+            excluded.update(identifiers[first : bisect_left(identifiers, (line_end, 0))])
+        offset = line_end
     return excluded
 
 
@@ -463,10 +546,18 @@ def _is_gml_asset_reference_span(
 def iter_gml_asset_identifier_spans(source: str, identifier: str) -> Iterator[Tuple[int, int, str]]:
     """Yield bare executable tokens that can resolve to a GameMaker asset."""
     masked = _mask_gml_noncode(source)
+    if source.isascii() and _IDENTIFIER.fullmatch(identifier):
+        # Digits in front of a name are not part of it, unless they continue an identifier.
+        whole = re.compile(rf"(?<![A-Za-z0-9_])[0-9]*({identifier})(?![A-Za-z0-9_])")
+        spans = [match.span(1) for match in whole.finditer(masked)]
+    else:
+        spans = [(start, end) for start, end, token in iter_gml_identifier_spans(source) if token == identifier]
+    if not spans:
+        return
     excluded_spans = _non_asset_identifier_spans(source, masked)
-    for start, end, token in iter_gml_identifier_spans(source):
-        if token == identifier and _is_gml_asset_reference_span(masked, start, end, excluded_spans):
-            yield start, end, token
+    for start, end in spans:
+        if _is_gml_asset_reference_span(masked, start, end, excluded_spans):
+            yield start, end, identifier
 
 
 def _iter_gml_string_literal_contents(source: str) -> Iterator[Tuple[int, int, str]]:
@@ -478,6 +569,8 @@ def _iter_gml_string_literal_contents(source: str) -> Iterator[Tuple[int, int, s
 
 def iter_gml_asset_lookup_string_spans(source: str, identifier: str) -> Iterator[Tuple[int, int, str]]:
     """Yield exact string names passed as the first argument to asset_get_index."""
+    if "asset_get_index" not in source:
+        return
     masked = _mask_gml_noncode(source)
     for start, end, value in _iter_gml_string_literal_contents(source):
         if value != identifier:
@@ -613,6 +706,9 @@ def _rewrite_path_string(
     return value
 
 
+_PROPERTY_TYPES = frozenset({"GMObjectProperty", "GMOverriddenProperty"})
+
+
 def count_json_resource_references(data: Any, asset_path: str, asset_name: str) -> int:
     """Count exact structured references to one registered GameMaker resource path."""
 
@@ -632,15 +728,55 @@ def count_json_resource_references(data: Any, asset_path: str, asset_name: str) 
         if isinstance(node, dict):
             resource_type = str(node.get("resourceType") or "")
             expression_value = node.get("value")
-            if resource_type in {"GMObjectProperty", "GMOverriddenProperty"} and isinstance(expression_value, str):
+            if resource_type in _PROPERTY_TYPES and isinstance(expression_value, str):
                 count += count_gml_identifier(expression_value, asset_name)
             for key, value in node.items():
-                if key == "value" and resource_type in {"GMObjectProperty", "GMOverriddenProperty"}:
+                if key == "value" and resource_type in _PROPERTY_TYPES:
                     continue
                 visit(value)
 
     visit(data)
     return count
+
+
+@FileMemory
+def _resources_named_in(yy_path: str) -> Tuple[frozenset[str], Tuple[str, ...]] | None:
+    """The ``.yy`` paths in one file's strings, and its property expressions; None when it is not JSON."""
+    try:
+        data = load_json_loose(Path(yy_path), for_writing=False)
+    except (OSError, ValueError):
+        return None
+    if data is None:
+        return None
+    paths: set[str] = set()
+    expressions: List[str] = []
+    pending: List[Any] = [data]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, str):
+            if node.endswith(".yy"):
+                paths.add(sys.intern(_normalized_resource_path(node)))
+        elif isinstance(node, list):
+            pending.extend(node)
+        elif isinstance(node, dict):
+            if str(node.get("resourceType") or "") in _PROPERTY_TYPES:
+                if isinstance(node.get("value"), str):
+                    expressions.append(node["value"])
+                pending.extend(item for key, item in node.items() if key != "value")
+            else:
+                pending.extend(node.values())
+    return frozenset(paths), tuple(expressions)
+
+
+def file_refers_to_resource(yy_path: Path, asset_path: str, asset_name: str) -> bool:
+    """Whether ``count_json_resource_references`` finds the resource in this file."""
+    target = asset_path.replace("\\", "/")
+    named = _resources_named_in(str(yy_path)) if target.endswith(".yy") else None
+    if named is None:
+        data = load_project_json_naming(yy_path, {asset_name, target.rsplit("/", 1)[-1]})
+        return data is not None and count_json_resource_references(data, target, asset_name) > 0
+    paths, expressions = named
+    return target in paths or any(count_gml_identifier(expression, asset_name) for expression in expressions)
 
 
 def rewrite_json_asset_references(
@@ -694,7 +830,7 @@ def rewrite_json_asset_references(
         target_resource = isinstance(original_path, str) and _normalized_resource_path(original_path) == old_path
         resource_type = str(node.get("resourceType") or "")
         expression_value = node.get("value")
-        if resource_type in {"GMObjectProperty", "GMOverriddenProperty"} and isinstance(expression_value, str):
+        if resource_type in _PROPERTY_TYPES and isinstance(expression_value, str):
             rewritten_expression, replacements = rewrite_gml_asset_identifiers(
                 expression_value,
                 {old_name: new_name},
@@ -729,7 +865,7 @@ def rewrite_json_asset_references(
                     stats.names += 1
 
         for key, value in list(node.items()):
-            if key == "path" or (key == "value" and resource_type in {"GMObjectProperty", "GMOverriddenProperty"}):
+            if key == "path" or (key == "value" and resource_type in _PROPERTY_TYPES):
                 continue
             if isinstance(value, (dict, list)):
                 visit(value, (*location, key))
@@ -802,27 +938,16 @@ class ReferenceScanner:
         self._new_path: str | None = None
         self._collision_file_renames: List[Tuple[Path, Path]] = []
 
-    def _is_ignored(self, path: Path) -> bool:
-        try:
-            relative = path.relative_to(self.project_root)
-        except ValueError:
-            return True
-        return is_ignored_project_path(relative)
-
     def _is_own_asset_file(self, path: Path, old_path: str, new_path: str) -> bool:
         relative = path.relative_to(self.project_root).as_posix()
         return relative in {old_path.replace("\\", "/"), new_path.replace("\\", "/")}
 
     def _scanned_json_files(self) -> List[Path]:
-        json_files = {
-            *self.project_root.rglob("*.yy"),
-            *self.project_root.rglob("*.yyp"),
-            *self.project_root.rglob("*.resource_order"),
-        }
-        return sorted(path for path in json_files if not self._is_ignored(path))
+        listed = scanned_project_files(self.project_root, ".yy", ".yyp", ".resource_order")
+        return [self.project_root / relative for relative in listed]
 
     def _scanned_gml_files(self) -> List[Path]:
-        return sorted(path for path in self.project_root.rglob("*.gml") if not self._is_ignored(path))
+        return [self.project_root / relative for relative in scanned_project_files(self.project_root, ".gml")]
 
     @staticmethod
     def _line_for(text: str, needle: str) -> int:
@@ -925,8 +1050,12 @@ class ReferenceScanner:
         self._collision_file_renames.clear()
 
         for path in self._scanned_json_files():
-            parsed = load_project_json(path)
             own_asset = self._is_own_asset_file(path, old_path, new_path)
+            # Outside its own file an asset is named, or given by its registered path.
+            names = {old_name, self._old_path.rsplit("/", 1)[-1]}
+            parsed = load_project_json(path) if own_asset else load_project_json_naming(path, names, require_valid=True)
+            if parsed is None:
+                continue
             if asset_type == "object" and path.suffix == ".yy":
                 self._collision_file_renames.extend(
                     pair
@@ -961,6 +1090,8 @@ class ReferenceScanner:
 
         for path in self._scanned_gml_files():
             source = read_gml_source(path)
+            if old_name not in source:
+                continue
             source_lines = source.splitlines()
             relative = path.relative_to(self.project_root)
             root_kind = relative.parts[0] if relative.parts else "gml"
@@ -1045,7 +1176,7 @@ class ReferenceScanner:
         stale: List[str] = []
         for path in self._scanned_gml_files():
             source = read_gml_source(path)
-            for start, _end, _token in iter_gml_asset_reference_spans(source, old_name):
+            for start, _end, _token in iter_gml_asset_reference_spans(source, old_name) if old_name in source else ():
                 stale.append(f"{path.relative_to(self.project_root).as_posix()}:{source.count(chr(10), 0, start) + 1}")
             if path.name == f"Collision_{old_name}.gml":
                 stale.append(f"{path.relative_to(self.project_root).as_posix()}:stale-collision-filename")
@@ -1054,8 +1185,11 @@ class ReferenceScanner:
             return stale
 
         for path in self._scanned_json_files():
-            parsed = load_project_json(path)
             own_asset = self._is_own_asset_file(path, self._old_path, self._new_path)
+            names = {old_name, self._old_path.rsplit("/", 1)[-1]}
+            parsed = load_project_json(path) if own_asset else load_project_json_naming(path, names)
+            if parsed is None:
+                continue
             planned = copy.deepcopy(parsed)
             stats = rewrite_json_asset_references(
                 planned,

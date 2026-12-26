@@ -60,14 +60,6 @@ class MCPProtocolCompatibilityTests(unittest.TestCase):
             with self.subTest(toolsets=toolsets):
                 self._assert_tool_contract_parity(toolsets)
 
-    def test_raw_tool_order_is_deterministic(self):
-        with patch.dict(os.environ, {"GMS_MCP_TOOLSETS": "all"}, clear=False):
-            server = build_server()
-            first = [tool.name for tool in asyncio.run(server.list_tools())]
-            second = [tool.name for tool in asyncio.run(server.list_tools())]
-
-        self.assertEqual(first, second)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -215,8 +215,11 @@ def is_real_destructive_operation(tool_name: str, args: Any) -> bool:
 
 
 def validate_project_operation(project_root: str | Path, args: Any) -> Path:
-    """Preflight all project links and destination/resource arguments before writes."""
-    root = assert_project_tree_contained(Path(project_root))
+    """Preflight all project links and destination/resource arguments before writes.
+
+    The write itself runs in a transaction, which checks every link again once it holds the lock.
+    """
+    root = assert_project_tree_contained(Path(project_root), reading=True)
     values = _arguments(args)
     for field in ("asset_path", "sprite_path", "parent_path", "path", "folder_path"):
         if values.get(field):

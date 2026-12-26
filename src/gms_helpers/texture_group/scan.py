@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Tuple
 
-from ..introspection import list_assets_by_type, read_asset_yy
+from ..introspection import ProjectPaths, list_assets_by_type
+from ..utils import _read_text_preserving_newlines, parse_json_loose
 from .project import get_texture_groups_list, load_project_yyp
 from .refs import _asset_supports_texture_groups, get_asset_group_assignments
 
@@ -45,6 +46,24 @@ def _iter_resource_assets(
     return results
 
 
+def _textured_assets(
+    project_root: Path, assets: Iterable[Dict[str, Any]]
+) -> Iterator[Tuple[Dict[str, Any], Path, Dict[str, Any]]]:
+    """The assets that can carry a texture group, each with its .yy path and data."""
+    paths = ProjectPaths(project_root)
+    for asset in assets:
+        yy_path = paths.resolve(asset["path"])
+        if yy_path is None or yy_path.suffix != ".yy" or not yy_path.exists():
+            continue
+        raw = _read_text_preserving_newlines(yy_path)
+        # Most assets cannot, and their text says so without being parsed.
+        if "textureGroupId" not in raw and "\\u" not in raw:
+            continue
+        yy = parse_json_loose(raw)
+        if isinstance(yy, dict) and _asset_supports_texture_groups(yy):
+            yield asset, yy_path, yy
+
+
 def texture_group_members(
     project_root: Path,
     group_name: str,
@@ -62,10 +81,9 @@ def texture_group_members(
     by_asset_type: Dict[str, int] = {}
     by_config: Dict[str, int] = {}
 
-    for asset in _iter_resource_assets(project_root, asset_types=asset_types):
-        yy = read_asset_yy(project_root, asset["path"])
-        if not isinstance(yy, dict) or not _asset_supports_texture_groups(yy):
-            continue
+    for asset, _path, yy in _textured_assets(
+        project_root, _iter_resource_assets(project_root, asset_types=asset_types)
+    ):
         assignments = get_asset_group_assignments(yy)
         top = assignments["top"]
         cfgs: Dict[str, Optional[str]] = assignments["configs"]
@@ -122,10 +140,9 @@ def texture_group_scan(
     mismatched: List[Dict[str, Any]] = []
     assets_rows: List[Dict[str, Any]] = []
 
-    for asset in _iter_resource_assets(project_root, asset_types=asset_types):
-        yy = read_asset_yy(project_root, asset["path"])
-        if not isinstance(yy, dict) or not _asset_supports_texture_groups(yy):
-            continue
+    for asset, _path, yy in _textured_assets(
+        project_root, _iter_resource_assets(project_root, asset_types=asset_types)
+    ):
         assignments = get_asset_group_assignments(yy)
         top = assignments["top"]
         cfgs: Dict[str, Optional[str]] = assignments["configs"]
