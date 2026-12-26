@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **The public surface is locked.** `contracts/public-surface.json` records every MCP tool's toolset, safety hints and accepted arguments, and every `gms` command and option. CI fails when it is stale, and fails on any breaking change since the last release (`main`) that is not listed with a reason in `contracts/accepted-breaks.json`.
+
 ## [0.1.0] - 2026-12-27
 
 First minor release. Versions now start from `release-floor` in `pyproject.toml` instead of only bumping the patch number.
