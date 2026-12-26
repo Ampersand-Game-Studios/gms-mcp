@@ -388,6 +388,14 @@ def _current_directories(
         except OSError:
             seen.forget(directory)
             continue
+        if is_link_or_junction(info):
+            seen.forget(directory)
+            if not _resolves_inside(directory, root):
+                return _tree_violation(root_text, "escaping_link", directory)
+            continue
+        if not stat.S_ISDIR(info.st_mode):
+            seen.forget(directory)
+            continue
         identity = (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns)
         if seen.directories.get(directory) != identity:
             violation = _walk_project_tree(root, directory, seen)
@@ -481,6 +489,13 @@ def project_tree_entries(
         if isinstance(current, ProjectTreeViolation):
             del _TREE_SCANS[root_text]
             return None
+        if any(
+            not _resolves_inside(link, project_root)
+            for directory, _info in current
+            for link in seen.links.get(directory, ())
+        ):
+            del _TREE_SCANS[root_text]
+            return None
         entries = [(directory[prefix:], directory, info) for directory, info in current[1:]]
         for directory, _info in current:
             for path in (*seen.files[directory], *seen.links.get(directory, ())):
@@ -532,11 +547,32 @@ def assert_project_tree_contained(project_root: Path, *, reading: bool = False) 
     return root
 
 
+def _plain_subdir(root: Path, below: str) -> str | None:
+    """Return ``root/below`` when every component below ``root`` is an unlinked directory, else None."""
+    normalized = below.replace("\\", "/")
+    if normalized.startswith("/") or "\x00" in normalized:
+        return None
+    parts = [part for part in normalized.split("/") if part not in ("", ".")]
+    if ".." in parts:
+        return None
+    current = os.fspath(root)
+    for part in parts:
+        current = os.path.join(current, part)
+        try:
+            info = os.lstat(current)
+        except OSError:
+            return None
+        if is_link_or_junction(info) or not stat.S_ISDIR(info.st_mode):
+            return None
+    return current
+
+
 def _listed_project_files(
     project_root: Path, suffixes: tuple[str, ...], below: str, skip: Callable[[str, bool], bool] | None
 ) -> list[str] | None:
     """``project_files`` from the listings of a project already checked in this process, else None."""
     root_text = os.path.abspath(project_root)
+    resolved_root = Path(root_text)
     prefix = len(root_text.rstrip("/")) + 1
     start = os.path.join(root_text, below) if below else root_text
 
@@ -547,7 +583,7 @@ def _listed_project_files(
         seen = _TREE_SCANS.get(root_text) if _CAN_REUSE_LISTINGS else None
         if seen is None or start not in seen.directories:
             return None
-        current = _current_directories(Path(root_text), seen, start, enter)
+        current = _current_directories(resolved_root, seen, start, enter)
         if isinstance(current, ProjectTreeViolation):
             del _TREE_SCANS[root_text]
             return None
@@ -557,12 +593,13 @@ def _listed_project_files(
             for path in seen.files[directory]
             if not suffixes or path.endswith(suffixes)
         ]
-        found += [
-            path[prefix:]
-            for directory, _info in current
-            for path in seen.links.get(directory, ())
-            if (not suffixes or path.endswith(suffixes)) and os.path.isfile(path)
-        ]
+        for directory, _info in current:
+            for path in seen.links.get(directory, ()):
+                if not _resolves_inside(path, resolved_root):
+                    del _TREE_SCANS[root_text]
+                    return None
+                if (not suffixes or path.endswith(suffixes)) and os.path.isfile(path):
+                    found.append(path[prefix:])
     found.sort(key=lambda relative: relative.split("/"))
     return found
 
@@ -598,12 +635,16 @@ def project_files(
     """Project-relative POSIX paths of the files under ``project_root/below`` ending in ``suffixes``.
 
     One listing per directory, in the order ``sorted(Path)`` gives, without entering linked
-    directories. ``skip(name, at_root)`` names the directories that are not entered at all.
+    directories or returning symlinks that escape ``project_root``. ``skip(name, at_root)``
+    names the directories that are not entered at all.
     """
+    resolved_root = Path(project_root).resolve()
+    if below and _plain_subdir(resolved_root, below) is None:
+        return []
     listed = _listed_project_files(project_root, suffixes, below, skip)
     if listed is not None:
         return listed
-    _refuse_personal_folder(Path(project_root))
+    _refuse_personal_folder(resolved_root)
     root_text = os.fspath(project_root)
     windows = os.name == "nt"
     found: list[tuple[list[str], str]] = []
@@ -615,7 +656,17 @@ def project_files(
                 for entry in scan:
                     name = entry.name
                     relative = f"{prefix}/{name}" if prefix else name
+                    if entry.is_symlink():
+                        if (
+                            (not suffixes or (name.lower() if windows else name).endswith(suffixes))
+                            and _resolves_inside(entry.path, resolved_root)
+                            and entry.is_file()
+                        ):
+                            found.append((relative.split("/"), relative))
+                        continue
                     if entry.is_dir(follow_symlinks=False):
+                        if windows and not _resolves_inside(entry.path, resolved_root):
+                            continue
                         if skip is None or not skip(name, not prefix):
                             pending.append(relative)
                     elif (not suffixes or (name.lower() if windows else name).endswith(suffixes)) and entry.is_file():
