@@ -134,7 +134,7 @@ def register(mcp: Any, ContextType: Any, *, read_only: bool = False) -> None:
         base_only: bool = False,
         ref: str = "HEAD",
         platform: RunnerPlatform | None = None,
-        runtime: str = "VM",
+        runtime: str | None = None,
         runtime_version: str | None = None,
         attempts: int | None = None,
         background: bool = False,
@@ -145,6 +145,7 @@ def register(mcp: Any, ContextType: Any, *, read_only: bool = False) -> None:
         """
         Compile a throwaway copy of the project and report compiler errors; the project is not touched.
 
+        The compiler defaults to build.runtime on native targets.
         By default the copy is the working tree as it is now, everyone's uncommitted edits
         included. When files that are not yours break the build, pass isolate_paths (relative to
         the .yyp's folder, e.g. ["scripts/my_script", "objects/o_thing", "datafiles/data/items"]):

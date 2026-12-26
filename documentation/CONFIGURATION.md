@@ -200,6 +200,7 @@ Live-reload commands run programs, so a project cannot supply them. They are rea
 | `build.max_parallel_builds` | `4` | Machine-wide Igor build slots. Env: `GMS_MCP_MAX_PARALLEL_BUILDS`. |
 | `build.call_wait_seconds` | `20` | How long a `gm_snapshot_compile`, `gm_test_run` or `gm_game_start` call waits for its result. A run that is still going returns `STILL_RUNNING` with its stage and carries on; `gm_build_status` follows it. `0` waits until the run ends. Env: `GMS_MCP_BUILD_CALL_WAIT_SECONDS`. |
 | `build.jobs` | `4` | Igor `-j`. |
+| `build.runtime` | `VM` | Set to `YYC` for native builds. An explicit runtime takes precedence. Web exports, isolated macOS launches, live sessions and injected tests keep their own compiler requirements. |
 | `build.runtime_version` | newest installed | Runtime used by snapshot builds. |
 | `test.timeout_seconds` | `120` | Default wait for a test's result line. |
 | `test.prelude_file` | built in | Project-relative GML file replacing the built-in test API; it must print the same marker lines. Printing `[TEST_FRAME] <frame>` about once a second is optional: it is what `gm_build_status` shows as `test_frame`. |

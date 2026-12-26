@@ -10,7 +10,7 @@ from typing import Any, Callable, Dict, Optional
 from ..agent_locks import DirectoryLock
 from ..gamemaker_machine_lock import GameMakerMachineLock
 from ..mac_runtime import project_run_lock
-from .targets import ensure_igor_supported_runtime_type, normalize_platform_target
+from .targets import normalize_platform_target, project_runtime
 
 _PROJECT_LEASE_TIMEOUT_SECONDS = 5.0
 _FOLLOW_INTERVAL_SECONDS = 0.2
@@ -79,19 +79,21 @@ def _follow_game_output(
 
 class RunnerExecutionMixin:
     def run_project_direct(
-        self, platform_target: Optional[str] = None, runtime_type="VM", background=False, output_location="temp"
+        self, platform_target: Optional[str] = None, runtime_type=None, background=False, output_location="temp"
     ):
         """
         Run the project directly.
 
         Args:
             platform_target: Target platform (default: host OS)
-            runtime_type: Runtime type VM or YYC (default: VM); GMS2 VM/YYC aliases are accepted
+            runtime_type: VM or YYC. Isolated macOS runs use the VM runner.
             background: Run in background (default: False)
             output_location: Where to output files - 'temp' (IDE-style, AppData) or 'project' (classic output folder)
         """
         platform_target = normalize_platform_target(platform_target)
-        runtime_type = ensure_igor_supported_runtime_type(runtime_type)
+        if runtime_type is None:
+            self.find_project_file()
+        runtime_type = project_runtime(self.project_root, platform_target, runtime_type, launch=True)
         if platform_target == "macOS":
             self.find_project_file()
             from .. import live_session, snapshot_build

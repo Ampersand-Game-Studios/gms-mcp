@@ -54,7 +54,7 @@ class GameMakerRunner(
         self._runtime_manager = RuntimeManager(self.project_root)
         self._session_manager = RunSessionManager(self.project_root)
 
-    def compile_project(self, platform_target: Optional[str] = None, runtime_type: str = "VM") -> bool:
+    def compile_project(self, platform_target: Optional[str] = None, runtime_type: Optional[str] = None) -> bool:
         """Compile while excluding overlapping Igor operations from other projects."""
         with gamemaker_machine_operation("compile", self.project_root):
             return super().compile_project(platform_target, runtime_type)
@@ -72,7 +72,10 @@ class GameMakerRunner(
 
 # Convenience functions for command-line usage
 def compile_project(
-    project_root: str = ".", platform: Optional[str] = None, runtime: str = "VM", runtime_version: Optional[str] = None
+    project_root: str = ".",
+    platform: Optional[str] = None,
+    runtime: Optional[str] = None,
+    runtime_version: Optional[str] = None,
 ) -> bool:
     """Compile GameMaker project."""
     runner = GameMakerRunner(Path(project_root), runtime_version=runtime_version)
@@ -82,7 +85,7 @@ def compile_project(
 def run_project(
     project_root: str = ".",
     platform: Optional[str] = None,
-    runtime: str = "VM",
+    runtime: Optional[str] = None,
     background: bool = False,
     output_location: str = "temp",
     runtime_version: Optional[str] = None,
@@ -93,7 +96,7 @@ def run_project(
     Args:
         project_root: Path to project root
         platform: Target platform (default: host OS)
-        runtime: Runtime type VM or YYC (default: VM); GMS2 VM/YYC aliases are accepted
+        runtime: VM or YYC. Defaults to build.runtime on native-capable targets.
         background: If True, return immediately without waiting for game to exit
         output_location: 'temp' (IDE-style) or 'project' (classic output folder)
         runtime_version: Specific runtime version to use

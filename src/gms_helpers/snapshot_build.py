@@ -595,8 +595,8 @@ def igor_command(
     command.append(f"-j={max(1, int(jobs))}")
     if platform == "HTML5":
         command.append(f"/tf={output_file.parent.with_name('html5')}")
-    elif platform == "Windows" and action == "PackageZip":
-        # Windows Igor writes the package to --tf; without it the final move gets an empty destination.
+    elif action == "PackageZip" and (platform == "Windows" or (platform == "Mac" and runtime.upper() == "YYC")):
+        # The final package needs a destination independent of Igor’s intermediate game data.
         command.append(f"--tf={output_file}")
     command.extend(["--", platform, action])
     return command
@@ -1025,7 +1025,8 @@ def compile_snapshot(
     result.build_seconds = round(time.monotonic() - started, 1)
     # Igor's final packaging step can fail on a shared staging folder after the game data
     # was written; the compiled game archive is what a run needs.
-    archive = next((p for p in (out_dir / "game.zip", out_dir / "build.zip") if p.is_file()), None)
+    candidates = ("build.zip", "game.zip") if runtime.upper() == "YYC" else ("game.zip", "build.zip")
+    archive = next((out_dir / name for name in candidates if (out_dir / name).is_file()), None)
     crashed = ACCESS_VIOLATION_MARKER in text
     igor_timed_out = return_code == -9 and _IGOR_TIMEOUT_MARKER in text
     desktop = platform in {"Mac", "Windows", "Linux"}
@@ -1564,7 +1565,7 @@ def snapshot_compile(
     ref: str = "HEAD",
     base_only: bool = False,
     platform: str | None = None,
-    runtime: str = "VM",
+    runtime: str | None = None,
     runtime_version: str | None = None,
     attempts: int | None = None,
     build_timeout_seconds: float | None = None,
@@ -1574,7 +1575,10 @@ def snapshot_compile(
     toolchain: Toolchain | None = None,
 ) -> tuple[dict[str, Any], BuildResult, Path, Toolchain]:
     """Snapshot and compile. Returns (public result, build result, work dir, toolchain)."""
+    from .runner_support.targets import project_runtime
+
     root = Path(project_root).resolve()
+    runtime = project_runtime(root, igor_platform(platform), runtime)
     label = safe_label(label)
     run_dir = runs_directory(root, label)
     run_status.ensure_state_directory(run_dir)
@@ -1636,6 +1640,7 @@ def snapshot_compile(
         "message": build.message,
         "label": label,
         "snapshot": {key: value for key, value in snapshot_info.items() if value not in (None, [], "")},
+        "runtime": runtime,
         "runtime_version": tools.runtime_version,
         "platform": igor_platform(platform),
         "attempts": build.attempts,

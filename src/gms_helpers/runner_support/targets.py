@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import platform
+from pathlib import Path
 from typing import Optional
 
 from ..exceptions import RuntimeNotFoundError
+from ..project_config import project_setting
 
 
 GMRT_CLI_UNSUPPORTED_MESSAGE = (
@@ -46,6 +48,16 @@ def _to_igor_platform(platform_target: str) -> str:
     if platform_target == "macOS":
         return "Mac"
     return platform_target
+
+
+def project_runtime(root: Path, target: str, runtime: Optional[str] = None, *, launch: bool = False) -> str:
+    """Resolve an explicit compiler first. Web exports and isolated Mac runs cannot inherit YYC."""
+    if runtime is None:
+        platform_name = normalize_platform_target(target)
+        if platform_name in {"HTML5", "GX.games"} or (launch and platform_name == "macOS"):
+            return "VM"
+        runtime = project_setting(root, "build.runtime", "VM")
+    return ensure_igor_supported_runtime_type(runtime)
 
 
 def normalize_runtime_type(runtime_type: Optional[str]) -> str:

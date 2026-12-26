@@ -1584,12 +1584,16 @@ def _compile_verify_project_locked(
         except ValueError:
             timeout_seconds = 1800
 
-    selected_runtime = (runtime or os.environ.get("GMS_MCP_POST_MUTATION_RUNTIME", "VM")).strip() or "VM"
+    from .runner_support.targets import project_runtime
+
     selected_platform = (platform or os.environ.get("GMS_MCP_POST_MUTATION_PLATFORM", "")).strip()
     if not selected_platform:
         from .runner import detect_default_target_platform
 
         selected_platform = detect_default_target_platform()
+    selected_runtime = project_runtime(
+        root, selected_platform, (runtime or os.environ.get("GMS_MCP_POST_MUTATION_RUNTIME", "")).strip() or None
+    )
 
     cli_arguments = [
         "--project-root",
