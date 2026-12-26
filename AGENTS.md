@@ -25,6 +25,10 @@ This file applies to the `gms-mcp` repository root.
   - `uv run --frozen ruff check .`
   - `uv run --frozen ruff format --check .`
   - `uv run --frozen pyright`
+- After changing an MCP tool or `gms` command, regenerate and check the public contract (see `documentation/RELEASING.md`):
+  - `uv run --frozen python3 scripts/public_contract.py`
+  - `uv run --frozen python3 scripts/public_contract.py --compare origin/main`
+- When a tool's result changes, update its entry in `contracts/tool-outputs.json` (the test suite fails a test whose tool result breaks it; drafting a new tool's entry is described in `documentation/RELEASING.md`).
 - On a machine with GameMaker installed, run real compile smoke:
   - `uv run python3 scripts/run_real_gamemaker_smoke.py --fixture-name gm-2024 --expected-runtime-version 2024.14.4.268 --required`
   - `uv run python3 scripts/run_real_gamemaker_smoke.py --fixture-name gm-2026-lts --expected-runtime-version 2026.1.1.30 --required`
