@@ -4,9 +4,11 @@ from __future__ import annotations
 import json
 import os
 import sys
+import tomllib
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 
 
 try:
@@ -16,6 +18,7 @@ except ModuleNotFoundError as e:  # pragma: no cover
 
 
 PROJECT_NAME = "gms-mcp"
+PYPROJECT = Path(__file__).resolve().parent.parent / "pyproject.toml"
 
 
 @dataclass(frozen=True)
@@ -72,6 +75,24 @@ def _bump_patch(base: Version) -> Version:
     return Version(f"{major}.{minor}.{patch + 1}")
 
 
+def _release_floor(pyproject: Path = PYPROJECT) -> Version:
+    """Lowest final version the next release may take, from ``[tool.gms-mcp] release-floor``.
+
+    Raising it starts a new minor or major line; once that final is on PyPI, patches resume above it.
+    """
+    with pyproject.open("rb") as f:
+        raw = tomllib.load(f).get("tool", {}).get("gms-mcp", {}).get("release-floor")
+    if raw is None:
+        return Version("0.0.0")
+    try:
+        floor = Version(str(raw))
+    except InvalidVersion as e:
+        raise SystemExit(f"Invalid release-floor in {pyproject.name}: {raw!r}") from e
+    if floor.is_prerelease or floor.is_devrelease or floor.is_postrelease or floor.local or len(floor.release) != 3:
+        raise SystemExit(f"release-floor must be a plain MAJOR.MINOR.PATCH version, got {raw!r}")
+    return floor
+
+
 def _run_ordinal() -> int:
     run_number = int(os.environ.get("GITHUB_RUN_NUMBER") or "0")
     run_attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT") or "1")
@@ -86,7 +107,7 @@ def _compute_candidate(*, ref_name: str) -> Computed:
         raise SystemExit(f"Unsupported release branch: {ref_name!r}")
 
     base = _latest_final_base(list(existing_versions))
-    next_base = _bump_patch(base)
+    next_base = max(_bump_patch(base), _release_floor())
     ordinal = _run_ordinal()
 
     if ref_name == "main":
