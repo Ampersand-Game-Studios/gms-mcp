@@ -31,10 +31,12 @@ from typing import Any
 
 from .server.child_environment import HTTP_AUTH_ENV_NAME as _HTTP_AUTH_ENV_NAME
 from .server.http_security import RefusalLoggingMCPServer, local_bearer_auth, validate_local_bearer_token
+from .server.kept_worker import collect_garbage_seldom
 from .server.mcp_v2 import (
     MCP_CACHE_HINTS,
     MCPV2Runtime,
     MutationSerializationMiddleware,
+    OneLookMiddleware,
     ProjectWatchMiddleware,
     UnknownArgumentMiddleware,
 )
@@ -67,10 +69,12 @@ from .update_notifier import get_mcp_update_hint, refresh_update_cache_async
 from gms_helpers.operation_policy import (
     canonical_operation_name,
     is_project_mutation,
+    is_write_free_operation,
     is_real_destructive_operation,
     operation_scope,
     read_only_mode_enabled,
 )
+from gms_helpers.path_safety import look_again
 
 _HTTP_MAX_REQUEST_BODY_BYTES = 1 * 1024 * 1024
 
@@ -155,11 +159,13 @@ def _bind_tool_call(
     bound = signature.bind_partial(*args, **kwargs)
     bound.apply_defaults()
     if "project_root" in bound.arguments:
-        # A project change is checked in full again by its transaction, under the project lock.
-        reading = operation_scope(tool_name) == "read" or _tool_should_use_transaction(tool_name, bound.arguments)
         bound.arguments["project_root"] = str(
-            project_access_policy.authorize(str(bound.arguments.get("project_root") or "."), reading=reading)
+            project_access_policy.authorize_root(str(bound.arguments.get("project_root") or "."))
         )
+        # What a reader or a preview looks at is checked once it shares the project lock.
+        if not is_write_free_operation(tool_name, bound.arguments):
+            # A project change is checked in full again by its transaction, under the project lock.
+            project_access_policy.check_tree(reading=_tool_should_use_transaction(tool_name, bound.arguments))
     normalize_mcp_tool_arguments(tool_name, bound.arguments)
     return dict(bound.arguments), bound.args, bound.kwargs
 
@@ -521,7 +527,10 @@ def _project_read_lock_path(tool_name: str, arguments: dict[str, Any]) -> Path |
     # Same file GameMakerProjectTransaction locks exclusively. Readers never create it:
     # if no mutation has ever run there is nothing to wait for.
     lock_path = project_root / ".gms_mcp" / "locks" / "project-mutation.lock"
-    return lock_path if lock_path.is_file() and not lock_path.is_symlink() else None
+    if lock_path.is_symlink() or not lock_path.is_file():
+        return None
+    # A link in the way that leads outside is for the containment check to refuse, not to wait on.
+    return lock_path if lock_path.resolve().is_relative_to(project_root.resolve()) else None
 
 
 def _open_lock_file(lock_path: Path) -> int:
@@ -577,6 +586,7 @@ def _shared_project_read_lock(tool_name: str, arguments: dict[str, Any]):
     except BaseException:
         os.close(descriptor)
         raise
+    look_again()
     try:
         yield
     finally:
@@ -599,6 +609,7 @@ async def _shared_project_read_lock_async(tool_name: str, arguments: dict[str, A
     except BaseException:
         os.close(descriptor)
         raise
+    look_again()
     try:
         yield
     finally:
@@ -676,6 +687,10 @@ def _wrap_tool_registration(
 
             return record_event
 
+        def check_what_is_read(arguments: dict[str, Any]) -> None:
+            if "project_root" in arguments and is_write_free_operation(tool_name, arguments):
+                project_access_policy.check_tree(reading=True)
+
         if inspect.iscoroutinefunction(func):
 
             @functools.wraps(func)
@@ -713,6 +728,7 @@ def _wrap_tool_registration(
                             long_call_progress(arguments.get("ctx"), tool_name, project_access_policy.project_root),
                             _shared_project_read_lock_async(tool_name, arguments),
                         ):
+                            check_what_is_read(arguments)
                             result = await func(*call_args, **call_kwargs)
                     duration_ms = int((time.monotonic() - start) * 1000)
                     execution = get_tool_execution_context() or {}
@@ -820,6 +836,7 @@ def _wrap_tool_registration(
                     )
                 else:
                     with _shared_project_read_lock(tool_name, arguments):
+                        check_what_is_read(arguments)
                         result = func(*call_args, **call_kwargs)
                 duration_ms = int((time.monotonic() - start) * 1000)
                 execution = get_tool_execution_context() or {}
@@ -979,6 +996,7 @@ def build_server(*, http_auth_value: str | None = None, http_auth_issuer_url: st
                 _request_holds_mutation_lock,
                 _is_committed_mutation_result,
             ),
+            OneLookMiddleware(),
         ],
     )
     _wrap_tool_registration(
@@ -1133,6 +1151,7 @@ def main(argv: list[str] | None = None) -> int:
             del http_auth_value  # The verifier now holds only its digest.
         else:
             server = build_server()
+        collect_garbage_seldom()
         _record_mcp_event(
             event_type="mcp.server_start",
             action="server.start",

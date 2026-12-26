@@ -47,7 +47,7 @@ def handle_runner_compile(args) -> RunnerResult:
         runner = GameMakerRunner(project_root, runtime_version=runtime_version)
 
         platform = getattr(args, "platform", None) or detect_default_target_platform()
-        runtime = getattr(args, "runtime", "VM")
+        runtime = getattr(args, "runtime", None)
 
         success = runner.compile_project(platform, runtime)
 
@@ -126,7 +126,7 @@ def handle_runner_run(args) -> Union[RunnerResult, Dict[str, Any]]:
         runner = GameMakerRunner(project_root, runtime_version=runtime_version)
 
         platform = getattr(args, "platform", None) or detect_default_target_platform()
-        runtime = getattr(args, "runtime", "VM")
+        runtime = getattr(args, "runtime", None)
         background = getattr(args, "background", False)
         output_location = getattr(args, "output_location", "temp")
 

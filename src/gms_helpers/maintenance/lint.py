@@ -9,9 +9,16 @@ from typing import List, Dict, Any, Optional
 from pathlib import Path
 
 from ..introspection import ProjectPaths
-from ..path_safety import FileMemory, project_files
+from ..path_safety import FileMemory, is_hidden, project_files
 from .path_utils import is_options_path
-from ..utils import _read_text_preserving_newlines, json_problem, load_json, validate_name, find_yyp_file
+from ..utils import (
+    _read_text_preserving_newlines,
+    json_problems,
+    load_json,
+    read_json_shared,
+    validate_name,
+    find_yyp_file,
+)
 from ..naming_config import get_config, NamingConfig
 from ..diagnostics import (
     Diagnostic,
@@ -110,7 +117,7 @@ class ProjectLinter:
         # Load main project file
         try:
             self.yyp_path = find_yyp_file()
-            self.yyp_data = load_json(self.yyp_path)
+            self.yyp_data = read_json_shared(self.yyp_path)
         except Exception as e:
             self.issues.append(
                 LintIssue(
@@ -136,19 +143,17 @@ class ProjectLinter:
     def _scan_yy_files(self):
         """Scan all .yy files for JSON validity."""
         prefix = "" if self.project_root == Path(".") else os.path.join(str(self.project_root), "")
-        for relative in project_files(self.project_root, (".yy",), skip=lambda name, _at_root: name.startswith(".")):
-            if relative.rsplit("/", 1)[-1].startswith("."):
-                continue
+        # Skip options files - they have a special format
+        yy_files = [
+            relative
+            for relative in project_files(self.project_root, (".yy",), skip=is_hidden)
+            if not is_hidden(relative.rpartition("/")[2]) and not is_options_path(relative)
+        ]
+        for relative, problem in json_problems(self.project_root, yy_files).items():
             yy_file = prefix + relative.replace("/", os.sep)
-            # Skip options files - they have a special format
-            if is_options_path(relative):
-                continue
-
-            problem = json_problem(yy_file)
-            if problem is not None:
-                self.issues.append(
-                    LintIssue(severity="error", category="json", file_path=yy_file, message=f"Invalid JSON: {problem}")
-                )
+            self.issues.append(
+                LintIssue(severity="error", category="json", file_path=yy_file, message=f"Invalid JSON: {problem}")
+            )
 
     def _validate_options_file(self, file_path: str):
         """Validate GameMaker options files which have special format."""

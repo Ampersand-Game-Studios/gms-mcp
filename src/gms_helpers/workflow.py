@@ -38,6 +38,7 @@ from .utils import (
     find_yyp,
     insert_into_resources,
     generate_uuid,
+    read_project_data,
 )
 from .asset_types import ASSET_TYPES
 from .base_asset import preflight_asset_destination, require_asset_destination_available
@@ -242,7 +243,7 @@ def _refuse_duplicate_global_declarations(script_folder: Path, script_name: str)
 
 def _registered_owners(project_root: Path) -> Dict[str, Tuple[str, str]]:
     """Map each registered asset's directory to its (name, registered .yy path)."""
-    yyp_data = load_json_loose(find_yyp(project_root))
+    yyp_data = read_project_data(find_yyp(project_root))
     owners: Dict[str, Tuple[str, str]] = {}
     for entry in yyp_data.get("resources", []) if isinstance(yyp_data, dict) else []:
         identity = entry.get("id") if isinstance(entry, dict) else None
@@ -968,7 +969,12 @@ def _detach_structural_references(
     path of each code file removed with it; a preview (``apply=False``) returns
     exactly what applying would change and delete.
     """
-    from .reference_scanner import _normalized_resource_path, load_project_json_naming, scanned_project_files
+    from .reference_scanner import (
+        _normalized_resource_path,
+        load_project_json_naming,
+        may_hold_resource_path,
+        scanned_project_files,
+    )
 
     target = asset_path.replace("\\", "/")
     target_folder = (project_root / target).parent
@@ -996,6 +1002,8 @@ def _detach_structural_references(
         return None
 
     for relative_path in scanned_project_files(project_root, ".yy"):
+        if not may_hold_resource_path(f"{project_root}/{relative_path}", target):
+            continue
         relative = Path(relative_path)
         yy_path = project_root / relative
         if yy_path.parent == target_folder:
@@ -1200,9 +1208,9 @@ def _collect_incoming_dependencies(
     """Find all incoming graph edges that point to the target asset."""
     from .introspection import build_asset_graph
     from .reference_scanner import (
+        code_files_spelling,
         count_gml_identifier,
         file_refers_to_resource,
-        read_gml_source,
         scanned_project_files,
     )
 
@@ -1237,18 +1245,16 @@ def _collect_incoming_dependencies(
                 }
             )
 
-    for relative_path in scanned_project_files(project_root, ".gml"):
-        relative = Path(relative_path)
-        # Code belongs to the registered asset whose .yy shares its directory;
-        # unregistered folders are not compiled by GameMaker.
-        owner = owners.get(relative.parent.as_posix())
-        if owner is None:
-            continue
-        source_name, owner_path = owner
-        if source_name == asset_name:
-            continue
-        source = read_gml_source(project_root / relative)
-        if asset_name not in source or count_gml_identifier(source, asset_name) == 0:
+    # Code belongs to the registered asset whose .yy shares its directory;
+    # unregistered folders are not compiled by GameMaker.
+    owned = {
+        relative_path: owner
+        for relative_path in scanned_project_files(project_root, ".gml")
+        if (owner := owners.get(relative_path.rpartition("/")[0])) is not None and owner[0] != asset_name
+    }
+    for relative_path, _path, source in code_files_spelling(project_root, asset_name, owned):
+        source_name, owner_path = owned[relative_path]
+        if count_gml_identifier(source, asset_name) == 0:
             continue
         key = (source_name, "code_reference")
         if key in seen:
@@ -1258,7 +1264,7 @@ def _collect_incoming_dependencies(
         incoming.append(
             {
                 "asset_name": source_name,
-                "asset_type": source_node.get("type", directory_types.get(relative.parts[0], "unknown")),
+                "asset_type": source_node.get("type", directory_types.get(relative_path.split("/", 1)[0], "unknown")),
                 "asset_path": source_node.get("path", owner_path),
                 "relation": "code_reference",
             }
@@ -1270,15 +1276,14 @@ def _collect_incoming_dependencies(
         sources_with_dependencies = {str(item.get("asset_name", "")) for item in incoming}
         registered_paths = {path: name for name, path in owners.values()}
         for relative_path in scanned_project_files(project_root, ".yy"):
-            relative = Path(relative_path)
             source_name = registered_paths.get(relative_path)
             if source_name is None or relative_path == target_path:
                 continue
             if source_name in sources_with_dependencies:
                 continue
-            if not file_refers_to_resource(project_root / relative_path, target_path, asset_name):
+            if not file_refers_to_resource(f"{project_root}/{relative_path}", target_path, asset_name):
                 continue
-            source_type = directory_types.get(relative.parts[0], "unknown")
+            source_type = directory_types.get(relative_path.split("/", 1)[0], "unknown")
             incoming.append(
                 {
                     "asset_name": source_name,

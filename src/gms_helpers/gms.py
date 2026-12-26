@@ -1146,8 +1146,7 @@ def setup_runner_commands(subparsers):
     )
     compile_parser.add_argument(
         "--runtime",
-        default="VM",
-        help="Runtime type: VM, YYC, GMS2 VM, or GMS2 YYC (default: VM). GMRT labels are rejected until Igor CLI support is documented.",
+        help="VM or YYC (GMS2 aliases accepted). Defaults to build.runtime where supported.",
     )
     compile_parser.add_argument("--runtime-version", help="Specific runtime version to use (e.g. 2024.1100.0.625)")
     compile_parser.set_defaults(func=handle_runner_compile)
@@ -1162,8 +1161,7 @@ def setup_runner_commands(subparsers):
     )
     run_parser.add_argument(
         "--runtime",
-        default="VM",
-        help="Runtime type: VM, YYC, GMS2 VM, or GMS2 YYC (default: VM). GMRT labels are rejected until Igor CLI support is documented.",
+        help="VM or YYC (GMS2 aliases accepted). Defaults to build.runtime where supported.",
     )
     run_parser.add_argument("--runtime-version", help="Specific runtime version to use")
     run_parser.add_argument("--background", action="store_true", help="Run in background (don't capture output)")
