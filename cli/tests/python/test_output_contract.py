@@ -33,6 +33,11 @@ class TestDraft(unittest.TestCase):
         self.assertEqual(schema["properties"]["count"], {"type": "number"})
         self.assertNotIn("extra", schema["required"])
 
+    def test_a_field_only_ever_null_gets_no_type(self):
+        schema = output_contract.draft_schema([{"ok": True, "pinned": None}, {"ok": True, "pinned": None}])
+        self.assertEqual(schema["properties"]["pinned"], {})
+        self.assertIn("pinned", schema["required"])
+
     def test_maps_keyed_by_data_are_not_named_fields(self):
         schema = output_contract.draft_schema(
             [{"ok": True, "results": {"scripts/a.gml": ["1 x"]}}, {"ok": True, "results": {}}]
