@@ -98,14 +98,16 @@ class FunctionIndexEntry:
 
 
 def _parse_index_file(path: str) -> Optional[Tuple[Dict[str, Any], Optional[Dict[str, FunctionIndexEntry]]]]:
-    """An index file's content and the entries in it (None when they are malformed); None without a readable one."""
+    """An index file's content and the entries in it (None when they are malformed); None when it is not one."""
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-    except (OSError, json.JSONDecodeError):
+    except ValueError:
         return None
     if not isinstance(data, dict):
         return None
+    if not isinstance(data.get("cached_at", 0), (int, float)):
+        return data, None
     try:
         return data, {name: FunctionIndexEntry.from_dict(entry) for name, entry in data.get("entries", {}).items()}
     except (AttributeError, TypeError):
@@ -113,6 +115,13 @@ def _parse_index_file(path: str) -> Optional[Tuple[Dict[str, Any], Optional[Dict
 
 
 _INDEX_FILES = FileMemory(_parse_index_file, max_files=8)
+
+
+def _read_index(path: Path) -> Optional[Tuple[Dict[str, Any], Optional[Dict[str, FunctionIndexEntry]]]]:
+    try:
+        return _INDEX_FILES(path)
+    except OSError:
+        return None
 
 
 class DocCache:
@@ -143,7 +152,7 @@ class DocCache:
             if time.time() - self._index_loaded_at < 300:  # 5 min memory cache
                 return self._index
 
-        parsed = _INDEX_FILES(self._get_index_path())
+        parsed = _read_index(self._get_index_path())
         if parsed is None or parsed[1] is None:
             return None
         data, index = parsed
@@ -177,7 +186,7 @@ class DocCache:
         self._index_loaded_at = time.time()
 
     def _read_index_file(self) -> Optional[Dict[str, Any]]:
-        parsed = _INDEX_FILES(self._get_index_path())
+        parsed = _read_index(self._get_index_path())
         return None if parsed is None else parsed[0]
 
     def get_index_cached_at(self) -> Optional[float]:

@@ -1641,6 +1641,7 @@ def _compile_verify_project_locked(
         accepted_compile_stage_success = (
             completed.returncode != 0
             and compile_stage_ok
+            and selected_runtime != "YYC"  # Its C++ build comes after that stage.
             and _env_bool("GMS_MCP_POST_MUTATION_ACCEPT_COMPILE_STAGE_SUCCESS", default=True)
         )
         ok = completed.returncode == 0 or accepted_compile_stage_success

@@ -699,3 +699,105 @@ def test_a_link_retargeted_outside_within_one_look_is_not_returned(project, tmp_
         assert project_files(project, (".gml",), below="scripts") == ["scripts/ok.gml"]
         with pytest.raises(ValidationError):
             assert_project_tree_contained(project, reading=True)
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or getattr(os, "geteuid", int)() == 0, reason="needs a folder that cannot be listed"
+)
+def test_a_link_in_a_folder_that_cannot_be_listed_is_not_taken_for_a_plain_path(project, tmp_path, settled):
+    outside = tmp_path / "outside"
+    _write(outside / "o_hidden.yy", {"name": "outside"})
+    hidden = project / "objects/o_hidden"
+    hidden.mkdir()
+    (hidden / "o_hidden.yy").symlink_to(outside / "o_hidden.yy")
+    hidden.chmod(0o111)
+    try:
+        path_safety.keep_project_listing(project)
+        plain = path_safety.PlainPaths(project)
+        assert plain.holds("objects/o_0/o_0.yy")
+        assert not plain.holds("objects/o_hidden/o_hidden.yy")
+    finally:
+        hidden.chmod(0o755)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the shortcut is off on Windows")
+def test_a_project_that_was_away_for_a_moment_is_looked_at_again(project, tmp_path, settled):
+    path_safety.keep_project_listing(project)
+    before = project_files(project)
+    away = tmp_path / "away"
+    project.rename(away)
+    seen = path_safety._TREE_SCANS[os.fspath(project)]
+    path_safety._current_view(project, seen)
+    away.rename(project)
+    assert project_files(project) == before
+    (project / "objects/escape").symlink_to(tmp_path)
+    with pytest.raises(ValidationError):
+        assert_project_tree_contained(project, reading=True)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the shortcut is off on Windows")
+def test_a_folder_missed_for_a_moment_is_found_though_nothing_around_it_changed(project, settled, monkeypatch):
+    path_safety.keep_project_listing(project)
+    before = project_files(project)
+    missing, lstat = os.fspath(project / "objects"), os.lstat
+
+    def without_objects(path, *args, **kwargs):
+        if os.fspath(path).startswith(missing):
+            raise FileNotFoundError(path)
+        return lstat(path, *args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(os, "lstat", without_objects)
+        assert path_safety.current_project_view(project) is not None
+    assert project_files(project) == before
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the shortcut is off on Windows")
+def test_a_check_already_made_in_this_look_still_follows_the_links_again(project, tmp_path, settled):
+    hop = tmp_path / "hop.gml"
+    hop.symlink_to(project / "game.yyp")
+    (project / "linked.yyp.bak").symlink_to(hop)
+    with path_safety.one_look():
+        assert_project_tree_contained(project, reading=True)
+        hop.unlink()
+        hop.symlink_to(tmp_path)
+        with pytest.raises(ValidationError):
+            assert_project_tree_contained(project, reading=True)
+
+
+def test_event_sync_never_adds_an_event_the_object_already_has(project, settled, monkeypatch):
+    from gms_helpers.maintenance import event_sync
+
+    folder = project / "objects/o_0"
+    _write(folder / "Create_0.gml", "// create")
+    assert event_sync.fix_orphaned_gml_files(str(folder), dry_run=False) == (1, 1)
+    load = event_sync.load_json_loose
+
+    def refused(*_args, **_kwargs):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(event_sync, "load_json_loose", refused)
+    event_sync.scan_object_events(str(folder))
+    monkeypatch.setattr(event_sync, "load_json_loose", load)
+    assert event_sync.scan_object_events(str(folder)) == ({"Create_0.gml"}, {"Create_0.gml"})
+
+    # The object could not be read when it was scanned, and can be when it is changed.
+    monkeypatch.setattr(event_sync, "_event_references", lambda _path: (frozenset(), ()))
+    assert event_sync.fix_orphaned_gml_files(str(folder), dry_run=False)[1] == 0
+    assert len(load(folder / "o_0.yy")["eventList"]) == 1
+
+
+def test_a_reader_does_not_wait_on_a_lock_outside_the_project(project, tmp_path):
+    from gms_mcp import gamemaker_mcp_server as server
+
+    arguments = {"project_root": str(project)}
+    lock = project / ".gms_mcp/locks/project-mutation.lock"
+    _write(lock, "")
+    assert server._project_read_lock_path("gm_list_assets", arguments) == lock
+    outside = tmp_path / "state"
+    (project / ".gms_mcp").rename(outside)
+    try:
+        (project / ".gms_mcp").symlink_to(outside, target_is_directory=True)
+    except OSError:
+        pytest.skip("cannot create links here")
+    assert server._project_read_lock_path("gm_list_assets", arguments) is None

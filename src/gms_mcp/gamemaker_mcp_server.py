@@ -527,7 +527,10 @@ def _project_read_lock_path(tool_name: str, arguments: dict[str, Any]) -> Path |
     # Same file GameMakerProjectTransaction locks exclusively. Readers never create it:
     # if no mutation has ever run there is nothing to wait for.
     lock_path = project_root / ".gms_mcp" / "locks" / "project-mutation.lock"
-    return lock_path if lock_path.is_file() and not lock_path.is_symlink() else None
+    if lock_path.is_symlink() or not lock_path.is_file():
+        return None
+    # A link in the way that leads outside is for the containment check to refuse, not to wait on.
+    return lock_path if lock_path.resolve().is_relative_to(project_root.resolve()) else None
 
 
 def _open_lock_file(lock_path: Path) -> int:

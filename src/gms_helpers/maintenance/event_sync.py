@@ -88,7 +88,10 @@ def _event_gml_files(object_dir: Path, object_name: str) -> Set[str]:
 
 @FileMemory
 def _read_event_references(yy_path: str) -> Tuple[frozenset[str], Tuple[str, ...]]:
-    """The event files an object's .yy names, and what to warn about while reading them."""
+    """The event files an object's .yy names, and what to warn about while reading them.
+
+    A file that cannot be read raises, so that the failure is not remembered.
+    """
     names: Set[str] = set()
     warnings: List[str] = []
     try:
@@ -99,14 +102,23 @@ def _read_event_references(yy_path: str) -> Tuple[frozenset[str], Tuple[str, ...
                     names.add(event_filename_from_entry(event))
                 except ValidationError as exc:
                     warnings.append(f"Warning: Invalid event entry in {yy_path}: {exc}")
+    except OSError:
+        raise
     except Exception as e:
         warnings.append(f"Warning: Could not parse {yy_path}: {e}")
     return frozenset(names), tuple(warnings)
 
 
+def _event_references(yy_path: Path) -> Tuple[frozenset[str], Tuple[str, ...]]:
+    try:
+        return _read_event_references(yy_path)
+    except OSError as e:
+        return frozenset(), (f"Warning: Could not read {yy_path}: {e}",)
+
+
 def _is_in_step(names: List[str], yy_path: Path) -> bool:
     """Whether the files beside an object's .yy are the ones it names, with nothing to report."""
-    referenced, warnings = _read_event_references(yy_path)
+    referenced, warnings = _event_references(yy_path)
     own_code = f"{yy_path.stem}.gml".casefold()
     code = {folded for name in names if (folded := name.casefold()).endswith(".gml")} - {own_code}
     return not warnings and code == {name.casefold() for name in referenced}
@@ -124,7 +136,7 @@ def scan_object_events(object_path: str) -> Tuple[Set[str], Set[str]]:
 
     yy_events = set()
     if yy_file is not None:
-        references, warnings = _read_event_references(yy_file)
+        references, warnings = _event_references(yy_file)
         yy_events.update(references)
         for warning in warnings:
             print(warning)
@@ -173,7 +185,14 @@ def fix_orphaned_gml_files(object_path: str, dry_run: bool = True) -> Tuple[int,
             if "eventList" not in yy_data:
                 yy_data["eventList"] = []
 
-            for gml_file in sorted(orphaned):
+            # The object may not have been readable, or may have changed, when it was scanned.
+            present = set()
+            for event in yy_data["eventList"]:
+                try:
+                    present.add(event_filename_from_entry(event))
+                except ValidationError:
+                    continue
+            for gml_file in sorted(_casefold_difference(orphaned, present)):
                 try:
                     spec = parse_event_filename(gml_file)
                     collision_reference = None

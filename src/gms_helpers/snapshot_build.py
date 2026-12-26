@@ -1041,6 +1041,10 @@ def compile_snapshot(
         return result
     if archive is not None and not zipfile.is_zipfile(archive):
         archive = None
+    if desktop and platform != "Mac" and str(runtime).upper() == "YYC":
+        # The compile marker precedes the native C++ build here as well.
+        if return_code != 0 or result.packaging_errors:
+            result.errors.append(f"The native {platform} YYC application was not built and packaged successfully.")
     if platform == "Mac" and str(runtime).upper() == "YYC":
         # The asset-compiler marker precedes the native C++ link. A data-only
         # archive, or a failed signing/link step, cannot certify a YYC build.
@@ -1578,6 +1582,8 @@ def snapshot_compile(
     from .runner_support.targets import project_runtime
 
     root = Path(project_root).resolve()
+    if runtime is None and test_code is not None:
+        runtime = "VM"  # An injected test runs in the VM runner.
     runtime = project_runtime(root, igor_platform(platform), runtime)
     label = safe_label(label)
     run_dir = runs_directory(root, label)
