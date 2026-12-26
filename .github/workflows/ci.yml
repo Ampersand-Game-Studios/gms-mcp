@@ -326,6 +326,12 @@ jobs:
       - name: Verify generated compatibility matrix
         run: uv run --frozen python scripts/generate_compatibility_matrix.py --check
 
+      - name: Verify the public contract and refuse unannounced breaking changes
+        run: |
+          uv run --frozen python scripts/public_contract.py --check
+          git fetch --no-tags --depth=1 origin main
+          uv run --frozen python scripts/public_contract.py --compare FETCH_HEAD
+
       - name: Pyright
         run: uv run --frozen pyright
 
