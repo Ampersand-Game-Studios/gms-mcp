@@ -4,6 +4,10 @@ Work on `dev`, then promote `dev` → `pre-release` → `main`. A successful pus
 
 Versions come from `scripts/ci_version.py`: the next version is one patch above the latest final on PyPI, or `[tool.gms-mcp] release-floor` in `pyproject.toml` when that is higher (`dev` publishes `<next>.devN`, `pre-release` `<next>rcN`, `main` `<next>`). To start a new minor or major line, raise `release-floor` on `dev` and promote as usual.
 
+## Public contract
+
+`contracts/public-surface.json` records every MCP tool (toolset, safety hints, and each argument a call is validated against, hidden ones included) and every `gms` command and option. Regenerate it after changing either with `uv run --frozen python3 scripts/public_contract.py`; CI fails when it is stale. CI also compares it with `main`, the last release, and fails on a breaking change: a tool, argument, command or option removed, an argument newly required, a type or accepted value narrowed, a tool moved to another toolset, or a tool no longer read-only or now destructive. Additions never break. To make a break on purpose, list its exact line from `--compare origin/main` in `contracts/accepted-breaks.json` with a reason, and note it in `CHANGELOG.md`.
+
 ## Required release evidence
 
 Install only the committed dependencies with `uv sync --frozen --all-extras`. Run:
