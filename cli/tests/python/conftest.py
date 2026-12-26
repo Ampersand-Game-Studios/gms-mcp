@@ -117,3 +117,51 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         base = item.nodeid.split("[", 1)[0]
         base_order.setdefault(base, len(base_order))
     items.sort(key=lambda item: (base_order[item.nodeid.split("[", 1)[0]], item.nodeid))
+
+
+_OUTPUT_VIOLATIONS: list[str] = []
+
+
+@pytest.fixture(autouse=True, scope="session")
+def tool_result_observer():
+    """Check every tool result against contracts/tool-outputs.json.
+
+    With GMS_MCP_RECORD_TOOL_RESULTS=<dir>, also append each result to <dir>/<pid>.jsonl, the
+    input for scripts/output_contract.py --draft.
+    """
+    import json
+
+    from gms_mcp.server import results
+    from scripts import output_contract
+
+    outputs = output_contract.load_outputs()
+    target = os.environ.get("GMS_MCP_RECORD_TOOL_RESULTS")
+    handle = None
+    if target:
+        Path(target).mkdir(parents=True, exist_ok=True)
+        handle = (Path(target) / f"{os.getpid()}.jsonl").open("a", encoding="utf-8")
+
+    def observe(tool_name, value):
+        if handle is not None:
+            handle.write(json.dumps({"tool": tool_name, "result": value}, default=str) + "\n")
+        # Tools that tests register for themselves have no contract; their failures still must keep the shared one.
+        if tool_name in outputs["tools"] or output_contract.is_failure(value):
+            _OUTPUT_VIOLATIONS.extend(output_contract.violations(tool_name, value, outputs))
+
+    results.result_observer = observe
+    try:
+        yield
+    finally:
+        results.result_observer = None
+        if handle is not None:
+            handle.close()
+
+
+@pytest.fixture(autouse=True)
+def tool_results_keep_their_contract():
+    _OUTPUT_VIOLATIONS.clear()
+    yield
+    if _OUTPUT_VIOLATIONS:
+        found = list(_OUTPUT_VIOLATIONS)
+        _OUTPUT_VIOLATIONS.clear()
+        pytest.fail("Tool results broke contracts/tool-outputs.json:\n" + "\n".join(found[:20]), pytrace=False)
