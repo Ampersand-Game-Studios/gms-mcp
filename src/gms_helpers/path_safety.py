@@ -506,6 +506,13 @@ def _list_again(root: Path, seen: _TreeScan, changed: list[str]) -> ProjectView 
             seen.forget(directory)
             same = False
             continue
+        if is_link_or_junction(info) or not stat.S_ISDIR(info.st_mode):
+            # Something else took the directory's place, and listing a link would list its target.
+            seen.forget(directory)
+            same = False
+            if is_link_or_junction(info) and not _resolves_inside(directory, root):
+                return _tree_violation(os.fspath(root), "escaping_link", directory)
+            continue
         violation = _walk_project_tree(root, directory, seen)
         if violation is not None:
             return violation
@@ -559,6 +566,22 @@ def _directories_below(
             subdirectories = [path for path in subdirectories if enter(path, at_root)]
         pending.extend(subdirectories)
     return current
+
+
+def _links_stay_inside(root: Path, view: ProjectView, directories: list[tuple[str, os.stat_result]]) -> bool:
+    """Whether every link in these directories still leads into the project, asked anew each time.
+
+    A link's target can move without the link's directory changing. When one leads outside, what is
+    known of the project is dropped, so that a full walk judges it.
+    """
+    if not view.links or all(
+        _resolves_inside(link, root) for directory, _info in directories for link in view.links.get(directory, ())
+    ):
+        return True
+    with _TREE_SCANS_LOCK:
+        _TREE_SCANS.pop(os.fspath(root), None)
+    look_again()
+    return False
 
 
 def listing_to_follow(project_root: Path, follows: tuple[str, int] | None) -> dict[str, Any] | None:
@@ -686,6 +709,8 @@ def project_tree_entries(
     directories = _directories_below(
         view, root_text, lambda path, at_root: not (at_root and path[prefix:] in skip_at_root)
     )
+    if not _links_stay_inside(project_root, view, directories):
+        return None
     look = _LOOK.get()
     known = look.file_stats.get(root_text, {}) if look is not None else {}
     entries = [(directory[prefix:], directory, info) for directory, info in directories[1:]]
@@ -777,6 +802,26 @@ def is_hidden(name: str, _at_root: bool = False) -> bool:
     return name.startswith(".")
 
 
+def _plain_subdir(root: Path, below: str) -> str | None:
+    """Return ``root/below`` when every component below ``root`` is an unlinked directory, else None."""
+    normalized = below.replace("\\", "/")
+    if normalized.startswith("/") or "\x00" in normalized:
+        return None
+    parts = [part for part in normalized.split("/") if part not in ("", ".")]
+    if ".." in parts:
+        return None
+    current = os.fspath(root)
+    for part in parts:
+        current = os.path.join(current, part)
+        try:
+            info = os.lstat(current)
+        except OSError:
+            return None
+        if is_link_or_junction(info) or not stat.S_ISDIR(info.st_mode):
+            return None
+    return current
+
+
 def _listed_project_files(
     project_root: Path, suffixes: tuple[str, ...], below: str, skip: Callable[[str, bool], bool] | frozenset[str] | None
 ) -> list[str] | None:
@@ -798,6 +843,8 @@ def _listed_project_files(
         return skip is None or not (name in skip if isinstance(skip, frozenset) else skip(name, at_root))
 
     directories = _directories_below(view, start, enter if skip is not None else None)
+    if not _links_stay_inside(Path(root_text), view, directories):
+        return None
     found = [
         path[prefix:]
         for directory, _info in directories
@@ -850,13 +897,16 @@ def project_files(
     """Project-relative POSIX paths of the files under ``project_root/below`` ending in ``suffixes``.
 
     One listing per directory, in the order ``sorted(Path)`` gives, without entering linked
-    directories. ``skip`` names the directories that are not entered at all: a set of names, or
-    ``skip(name, at_root)``.
+    directories or returning symlinks that escape ``project_root``. ``skip`` names the directories
+    that are not entered at all: a set of names, or ``skip(name, at_root)``.
     """
+    resolved_root = Path(project_root).resolve()
+    if below and _plain_subdir(resolved_root, below) is None:
+        return []
     listed = _listed_project_files(project_root, suffixes, below, skip)
     if listed is not None:
         return listed
-    _refuse_personal_folder(Path(project_root))
+    _refuse_personal_folder(resolved_root)
     root_text = os.fspath(project_root)
     windows = os.name == "nt"
     found: list[tuple[list[str], str]] = []
@@ -868,7 +918,17 @@ def project_files(
                 for entry in scan:
                     name = entry.name
                     relative = f"{prefix}/{name}" if prefix else name
+                    if entry.is_symlink():
+                        if (
+                            (not suffixes or (name.lower() if windows else name).endswith(suffixes))
+                            and _resolves_inside(entry.path, resolved_root)
+                            and entry.is_file()
+                        ):
+                            found.append((relative.split("/"), relative))
+                        continue
                     if entry.is_dir(follow_symlinks=False):
+                        if windows and not _resolves_inside(entry.path, resolved_root):
+                            continue
                         if skip is None or not (
                             name in skip if isinstance(skip, frozenset) else skip(name, not prefix)
                         ):

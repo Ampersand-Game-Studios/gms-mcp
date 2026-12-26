@@ -618,3 +618,84 @@ def test_leaving_out_names_that_share_too_few_letters_never_hides_a_similar_one(
         query, name = ("".join(choose.choices("abc_", k=choose.randint(1, 9))) for _ in range(2))
         if difflib.SequenceMatcher(None, query, name).ratio() > 0.6:
             assert _may_be_similar(Counter(query), len(query), name)
+
+
+def test_project_files_never_follows_escaping_or_linked_below_directories(project, tmp_path, settled):
+    outside = tmp_path / "outside"
+    _write(outside / "secret.gml", "// secret")
+    scripts = project / "scripts"
+    _write(scripts / "ok.gml", "// ok")
+
+    # Uncached symlinked `below` directory pointing outside the project
+    linked = project / "linked_scripts"
+    try:
+        linked.symlink_to(outside)
+    except OSError:
+        pytest.skip("cannot create links here")
+    path_safety._TREE_SCANS.clear()
+    assert project_files(project, (".gml",), below="linked_scripts") == []
+    assert project_files(project, (".gml",), below="../outside") == []
+    linked.unlink()
+
+    # Cached `below` directory replaced by an escaping symlink after scan is primed
+    path_safety.keep_project_listing(project)
+    assert project_files(project, (".gml",), below="scripts") == ["scripts/ok.gml"]
+    shutil.rmtree(scripts)
+    scripts.symlink_to(outside)
+    assert project_files(project, (".gml",), below="scripts") == []
+
+
+def test_project_files_and_entries_exclude_escaping_and_retargeted_file_symlinks(project, tmp_path, settled):
+    outside = tmp_path / "outside"
+    _write(outside / "secret.gml", "// secret")
+    scripts = project / "scripts"
+    _write(scripts / "ok.gml", "// ok")
+
+    # Uncached escaping file symlink
+    escape_link = scripts / "escape.gml"
+    try:
+        escape_link.symlink_to(outside / "secret.gml")
+    except OSError:
+        pytest.skip("cannot create links here")
+    path_safety._TREE_SCANS.clear()
+    assert project_files(project, (".gml",)) == ["scripts/ok.gml"]
+    escape_link.unlink()
+
+    # Cached symlink whose intermediate hop is retargeted outside the project
+    hop = tmp_path / "hop.gml"
+    hop.symlink_to(scripts / "ok.gml")
+    chained = scripts / "chained.gml"
+    chained.symlink_to(hop)
+    path_safety.keep_project_listing(project)
+    assert project_files(project, (".gml",)) == ["scripts/chained.gml", "scripts/ok.gml"]
+
+    hop.unlink()
+    hop.symlink_to(outside / "secret.gml")
+    assert project_files(project, (".gml",)) == ["scripts/ok.gml"]
+
+    # project_tree_entries also invalidates cache when a cached link retargets outside
+    hop.unlink()
+    hop.symlink_to(scripts / "ok.gml")
+    path_safety.keep_project_listing(project)
+    hop.unlink()
+    hop.symlink_to(outside / "secret.gml")
+    assert path_safety.project_tree_entries(project) is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the shortcut is off on Windows")
+def test_a_link_retargeted_outside_within_one_look_is_not_returned(project, tmp_path, settled):
+    outside = tmp_path / "outside"
+    _write(outside / "secret.gml", "// secret")
+    scripts = project / "scripts"
+    _write(scripts / "ok.gml", "// ok")
+    hop = tmp_path / "hop.gml"
+    hop.symlink_to(scripts / "ok.gml")
+    (scripts / "chained.gml").symlink_to(hop)
+    with path_safety.one_look():
+        assert_project_tree_contained(project, reading=True)
+        assert "scripts/chained.gml" in project_files(project, (".gml",), below="scripts")
+        hop.unlink()
+        hop.symlink_to(outside / "secret.gml")
+        assert project_files(project, (".gml",), below="scripts") == ["scripts/ok.gml"]
+        with pytest.raises(ValidationError):
+            assert_project_tree_contained(project, reading=True)
