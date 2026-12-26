@@ -5,9 +5,9 @@ Orphan Detection - Find assets that exist on disk but aren't referenced in the p
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-from ..utils import load_json, find_yyp
+from ..utils import find_yyp, read_json_shared
 from ..introspection import ProjectPaths
-from ..path_safety import assert_project_tree_contained, project_files, project_relative_path
+from ..path_safety import assert_project_tree_contained, is_hidden, project_files, project_relative_path
 from .path_utils import is_options_path
 
 
@@ -28,7 +28,7 @@ def find_orphaned_assets(project_root: str = ".") -> List[Tuple[str, str]]:
         List of (asset_path, asset_type) tuples for orphaned assets
     """
     root = _project_root_path(project_root)
-    yyp_data = load_json(find_yyp(root))
+    yyp_data = read_json_shared(find_yyp(root))
 
     # Compare case-insensitively: GameMaker resolves resource paths that way on
     # Windows/macOS, so a case-only difference is not an orphan.
@@ -44,9 +44,7 @@ def find_orphaned_assets(project_root: str = ".") -> List[Tuple[str, str]]:
     orphans = []
     for folder in folders:
         # The real spelling is kept for cleanup on case-sensitive filesystems.
-        for actual_path in project_files(
-            root, (".yy",), below=folder, skip=lambda name, _at_root: name.startswith(".")
-        ):
+        for actual_path in project_files(root, (".yy",), below=folder, skip=is_hidden):
             if actual_path.casefold() in referenced_paths or actual_path.rsplit("/", 1)[-1].startswith("."):
                 continue
             project_relative_path(actual_path, project_root=root, kind="orphan path")
@@ -88,7 +86,7 @@ def find_missing_assets(project_root: str = ".") -> List[Tuple[str, str]]:
         List of (asset_path, asset_type) tuples for missing assets
     """
     root = _project_root_path(project_root)
-    yyp_data = load_json(find_yyp(root))
+    yyp_data = read_json_shared(find_yyp(root))
 
     missing = []
     paths = ProjectPaths(root)

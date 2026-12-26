@@ -42,6 +42,7 @@ DEFAULTS: dict[str, Any] = {
         "max_parallel_builds": 4,
         "jobs": 4,
         "timeout_seconds": 1800,
+        "runtime": "VM",
         "runtime_version": None,
         # How long a build tool's call waits for its result before returning the run's stage
         # for gm_build_status to follow. 0 waits until the build ends.
@@ -119,6 +120,8 @@ def _checked_value(source: Path, key: str, default: Any, value: Any) -> Any:
         }
     if value is None:
         return None
+    if key == "build.runtime" and value not in ("VM", "YYC"):
+        raise invalid("VM or YYC")
     if default is None:
         allowed = _NULLABLE_TYPES.get(key)
         if allowed is not None and not isinstance(value, allowed):

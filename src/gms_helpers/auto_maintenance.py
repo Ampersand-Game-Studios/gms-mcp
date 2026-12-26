@@ -15,7 +15,7 @@ from .maintenance.tidy_json import validate_project_json, print_json_validation_
 from .maintenance.validate_paths import validate_folder_paths, print_path_validation_report, PathValidationIssue
 from .maintenance.orphans import find_orphaned_assets, find_missing_assets, print_orphan_report
 from .maintenance.orphan_cleanup import delete_orphan_files
-from .path_safety import assert_project_tree_contained
+from .path_safety import assert_project_tree_contained, project_files
 
 
 class MaintenanceInterruptedError(Exception):
@@ -85,12 +85,12 @@ def detect_multi_asset_directories(project_root: str) -> List[str]:
         if not asset_dir.exists():
             continue
 
-        for subdir in asset_dir.iterdir():
-            if subdir.is_dir():
-                yy_files = list(subdir.glob("*.yy"))
-                if len(yy_files) > 1:
-                    yy_names = [f.name for f in yy_files]
-                    multi_asset_dirs.append(f"{asset_type}/{subdir.name}: {yy_names}")
+        held: Dict[str, List[str]] = {}
+        for relative in project_files(Path(project_root), (".yy",), below=asset_type):
+            folder, _, name = relative[len(asset_type) + 1 :].rpartition("/")
+            if folder and "/" not in folder:
+                held.setdefault(folder, []).append(name)
+        multi_asset_dirs += [f"{asset_type}/{folder}: {names}" for folder, names in held.items() if len(names) > 1]
 
     return multi_asset_dirs
 

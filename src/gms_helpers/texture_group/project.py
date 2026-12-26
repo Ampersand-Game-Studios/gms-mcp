@@ -3,13 +3,16 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from ..utils import find_yyp, load_json_loose
+from ..utils import find_yyp, load_json_loose, read_project_data
 
 
-def load_project_yyp(project_root: Path) -> Tuple[Path, Dict[str, Any]]:
-    """Load the project's .yyp file (GameMaker-style JSON tolerated)."""
+def load_project_yyp(project_root: Path, *, for_writing: bool = True) -> Tuple[Path, Dict[str, Any]]:
+    """Load the project's .yyp file (GameMaker-style JSON tolerated).
+
+    Without ``for_writing`` the data is shared with other callers and must not be changed.
+    """
     yyp_path = find_yyp(Path(project_root))
-    yyp_data = load_json_loose(yyp_path)
+    yyp_data = load_json_loose(yyp_path) if for_writing else read_project_data(yyp_path)
     if not isinstance(yyp_data, dict):
         raise FileNotFoundError(f"Could not load .yyp data: {yyp_path}")
     return yyp_path, yyp_data
