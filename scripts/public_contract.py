@@ -26,8 +26,11 @@ from typing import Any, Iterable
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = REPO_ROOT / "src"
-if str(SRC_ROOT) not in sys.path:
-    sys.path.insert(0, str(SRC_ROOT))
+for _path in (SRC_ROOT, REPO_ROOT):
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
+
+from scripts import output_contract  # noqa: E402
 
 CONTRACT_PATH = REPO_ROOT / "contracts" / "public-surface.json"
 ACCEPTED_BREAKS_PATH = REPO_ROOT / "contracts" / "accepted-breaks.json"
@@ -304,15 +307,31 @@ def unaccepted(breaks: Iterable[str], accepted: dict[str, str]) -> list[str]:
     return [item for item in breaks if item not in accepted]
 
 
-def _contract_at(ref: str) -> dict[str, Any] | None:
+def _file_at(ref: str, repo_path: str) -> dict[str, Any] | None:
     result = subprocess.run(
-        ["git", "show", f"{ref}:{CONTRACT_REPO_PATH}"], cwd=REPO_ROOT, capture_output=True, text=True, check=False
+        ["git", "show", f"{ref}:{repo_path}"], cwd=REPO_ROOT, capture_output=True, text=True, check=False
     )
     if result.returncode != 0:
         if "does not exist" in result.stderr or "exists on disk, but not in" in result.stderr:
             return None
-        raise SystemExit(f"cannot read {CONTRACT_REPO_PATH} at {ref}: {result.stderr.strip()}")
+        raise SystemExit(f"cannot read {repo_path} at {ref}: {result.stderr.strip()}")
     return json.loads(result.stdout)
+
+
+def _contract_at(ref: str) -> dict[str, Any] | None:
+    return _file_at(ref, CONTRACT_REPO_PATH)
+
+
+def _outputs_at(ref: str) -> dict[str, Any] | None:
+    return _file_at(ref, output_contract.OUTPUTS_REPO_PATH)
+
+
+def output_coverage_problems(contract: dict[str, Any], outputs: dict[str, Any]) -> list[str]:
+    """Tools registered without an output contract, and output contracts for tools that do not exist."""
+    tools, described = set(contract["mcp_tools"]), set(outputs["tools"])
+    return [f"{name}: no output contract" for name in sorted(tools - described)] + [
+        f"{name}: output contract for a tool that does not exist" for name in sorted(described - tools)
+    ]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -328,6 +347,9 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         current = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
         breaks = compare(baseline, current)
+        baseline_outputs = _outputs_at(args.compare)
+        if baseline_outputs is not None:
+            breaks = sorted(breaks + output_contract.compare_outputs(baseline_outputs, output_contract.load_outputs()))
         accepted = load_accepted_breaks()
         for item in breaks:
             print(f"[{'ACCEPTED' if item in accepted else 'BREAK'}] {item}")
@@ -342,11 +364,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[OK] no unaccepted breaking changes since {args.compare}.")
         return 0
 
-    rendered = render(build_contract())
+    contract = build_contract()
+    rendered = render(contract)
     if args.check:
         current_text = CONTRACT_PATH.read_text(encoding="utf-8") if CONTRACT_PATH.exists() else ""
         if current_text != rendered:
             parser.exit(1, f"{CONTRACT_REPO_PATH} is stale: run uv run --frozen python3 scripts/public_contract.py\n")
+        problems = output_coverage_problems(contract, output_contract.load_outputs())
+        if problems:
+            parser.exit(1, "".join(f"{output_contract.OUTPUTS_REPO_PATH}: {problem}\n" for problem in problems))
         print(f"[OK] {CONTRACT_REPO_PATH} matches the code.")
         return 0
     CONTRACT_PATH.parent.mkdir(parents=True, exist_ok=True)

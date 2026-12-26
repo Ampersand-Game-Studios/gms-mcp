@@ -31,6 +31,7 @@ def register(mcp: Any, ContextType: Any) -> None:
         active = manager.select()
 
         return {
+            "ok": True,
             "runtimes": [r.to_dict() for r in installed],
             "pinned_version": pinned,
             "active_version": active.version if active else None,
