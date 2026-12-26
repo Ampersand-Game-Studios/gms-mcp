@@ -78,20 +78,28 @@ _SCAN_IDLE_MULTIPLIER = 19
 def _snapshot_project(project_root: Path) -> ProjectSnapshot:
     """Return a stable, inexpensive signature of MCP-visible project files."""
     entries: list[tuple[str, int, int]] = []
-    for directory, directory_names, file_names in os.walk(project_root, followlinks=False):
-        directory_names[:] = sorted(name for name in directory_names if name not in _IGNORED_DIRECTORY_NAMES)
-        base = Path(directory)
-        for file_name in sorted(file_names):
-            path = base / file_name
-            if path.suffix.lower() not in _WATCHED_SUFFIXES:
-                continue
+    pending = [(os.fspath(project_root), "")]
+    while pending:
+        directory, prefix = pending.pop()
+        try:
+            with os.scandir(directory) as scan:
+                found = list(scan)
+        except OSError:
+            continue
+        for entry in found:
             try:
-                stat = path.stat(follow_symlinks=False)
-                relative = path.relative_to(project_root).as_posix()
-            except (FileNotFoundError, OSError, ValueError):
+                if entry.is_dir(follow_symlinks=False):
+                    if entry.name not in _IGNORED_DIRECTORY_NAMES:
+                        pending.append((entry.path, f"{prefix}{entry.name}/"))
+                    continue
+                if os.path.splitext(entry.name)[1].lower() not in _WATCHED_SUFFIXES or entry.is_dir():
+                    continue
+                # Windows answers entry.stat() from the listing, which can lag behind the file.
+                stat = os.lstat(entry.path)
+            except OSError:
                 continue
-            entries.append((relative, stat.st_mtime_ns, stat.st_size))
-    return tuple(entries)
+            entries.append((prefix + entry.name, stat.st_mtime_ns, stat.st_size))
+    return tuple(sorted(entries))
 
 
 _DEFAULT_POLL_SECONDS = 0.5

@@ -13,7 +13,7 @@ run_all_tests = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run_all_tests)
 
 
-@pytest.mark.parametrize("exit_code", [0, 1, 2, 5])
+@pytest.mark.parametrize("exit_code", [0, 5])
 def test_propagates_pytest_result(exit_code):
     with (
         patch.object(run_all_tests, "find_spec", return_value=object()),

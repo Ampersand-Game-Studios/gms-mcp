@@ -8,7 +8,8 @@ import glob
 from pathlib import Path
 from typing import List, Tuple
 
-from ..utils import load_json, save_json
+from ..path_safety import project_files
+from ..utils import json_problem
 from .path_utils import is_options_path
 
 
@@ -24,15 +25,8 @@ def validate_file(file_path: str, project_root: str = ".") -> Tuple[bool, str]:
         if is_options_path(file_path, project_root):
             return True, "Skipped (options file)"
 
-        # Try to parse the JSON content using our load_json function that handles trailing commas
-        try:
-            # Use our load_json function which handles trailing commas properly
-            from pathlib import Path
-
-            load_json(file_path)
-            return True, "Valid JSON"
-        except Exception as e:
-            return False, f"Invalid JSON: {e}"
+        problem = json_problem(file_path)
+        return (True, "Valid JSON") if problem is None else (False, f"Invalid JSON: {problem}")
 
     except Exception as e:
         return False, f"Error reading file: {e}"
@@ -45,21 +39,31 @@ def validate_project_json(project_root: str = ".") -> List[Tuple[str, bool, str]
     Returns:
         List of (file_path, is_valid, message) tuples
     """
-    results = []
-
+    results: List[Tuple[str, bool, str]] = []
+    prefix = "" if Path(project_root) == Path(".") else os.path.join(str(Path(project_root)), "")
     # Find all .yy files and the main .yyp file
-    yy_pattern = str(Path(project_root) / "**" / "*.yy")
-    yy_files = glob.glob(yy_pattern, recursive=True)
+    yy_files = [
+        relative
+        for relative in project_files(Path(project_root), (".yy",), skip=lambda name, _at_root: name.startswith("."))
+        if not relative.rsplit("/", 1)[-1].startswith(".")
+    ]
 
     # Add .yyp file
     yyp_pattern = str(Path(project_root) / "*.yyp")
     yyp_files = glob.glob(yyp_pattern)
 
-    all_files = yy_files + yyp_files
+    for relative in yy_files:
+        file_path = prefix + relative.replace("/", os.sep)
+        if is_options_path(relative):
+            results.append((file_path, True, "Skipped (options file)"))
+            continue
+        problem = json_problem(file_path)
+        results.append(
+            (file_path, True, "Valid JSON") if problem is None else (file_path, False, f"Invalid JSON: {problem}")
+        )
 
-    for file_path in all_files:
-        is_valid, message = validate_file(file_path, project_root)
-        results.append((file_path, is_valid, message))
+    for file_path in yyp_files:
+        results.append((file_path, *validate_file(file_path, project_root)))
 
     return results
 

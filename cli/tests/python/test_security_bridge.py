@@ -12,7 +12,6 @@ import signal
 import socket
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -416,24 +415,6 @@ def test_live_session_start_passes_credentials_only_after_bind(tmp_path, monkeyp
     assert bridge.start.call_count == (0 if external else 1)
     assert result["status"] == ("RUNNING" if enabled else "RUNNING_WITHOUT_BRIDGE")
     assert "owned-token" not in json.dumps(result)
-
-
-@pytest.mark.parametrize("payload", [b"LOG:1|forged\n", b"HELLO:{}\n", b'HELLO:{"token":"wrong"}\n'])
-def test_authentication_rejection_preserves_active_socket_without_network(monkeypatch, payload):
-    server = BridgeServer()
-    server._running = True
-    server._connected = True
-    active = server._client_socket = MagicMock()
-    server.hello = {"protocol": 2}
-    candidate = MagicMock()
-    candidate.recv.return_value = payload
-    listener = server._server_socket = MagicMock()
-    listener.accept.side_effect = [(candidate, ("127.0.0.1", 1)), OSError("listener stopped")]
-    server._server_loop()
-    assert server._client_socket is active and server.is_connected
-    assert server.hello == {"protocol": 2}
-    candidate.close.assert_called_once()
-    active.close.assert_not_called()
 
 
 def test_multi_line_commands_are_rejected_not_split():

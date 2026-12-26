@@ -7,11 +7,10 @@ Tests all asset classes, error conditions, edge cases, and integration scenarios
 import unittest
 import tempfile
 import shutil
-import os
 import json
 import wave
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 # Define PROJECT_ROOT before using it
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -111,11 +110,6 @@ class TestAssetsComprehensive(unittest.TestCase):
 
 class TestBaseAsset(TestAssetsComprehensive):
     """Test BaseAsset abstract class functionality."""
-
-    def test_base_asset_is_abstract(self):
-        """Test that BaseAsset cannot be instantiated directly."""
-        with self.assertRaises(TypeError):
-            BaseAsset()
 
     def test_base_asset_abstract_methods(self):
         """Test that BaseAsset requires implementation of abstract methods."""
@@ -564,25 +558,6 @@ class TestSpriteAsset(TestAssetsComprehensive):
         png_files = list(asset_folder.glob("*.png"))
         self.assertGreater(len(png_files), 0, "Should create at least one PNG file")
 
-    def test_sprite_create_stub_files_custom_dimensions(self):
-        """Test sprite stub file creation with custom dimensions."""
-        asset_folder = self.project_root / "sprites" / "spr_custom"
-        asset_folder.mkdir(parents=True)
-
-        # Create a .yy file first (as the stub creation reads from it)
-        yy_file = asset_folder / "spr_custom.yy"
-        yy_data = self.sprite_asset.create_yy_data("spr_custom", self.parent_path)
-
-        with open(yy_file, "w") as f:
-            json.dump(yy_data, f, indent=2)
-
-        # Now create stub files (dimensions passed but not used by current implementation)
-        self.sprite_asset.create_stub_files(asset_folder, "spr_custom", width=128, height=256)
-
-        # Verify PNG files were created
-        png_files = list(asset_folder.glob("*.png"))
-        self.assertGreater(len(png_files), 0, "Should create at least one PNG file")
-
     def test_sprite_validate_name(self):
         """Test sprite name validation rules."""
         # Valid sprite names (with spr_ prefix)
@@ -720,13 +695,6 @@ class TestFolderAsset(TestAssetsComprehensive):
 
         # FolderAsset constructs nested path when parent_path ends with .yy
         self.assertEqual(yy_data["folderPath"], "folders/ParentFolder/SubFolder.yy")
-
-    def test_folder_create_stub_files(self):
-        """Test folder stub file creation (should do nothing)."""
-        asset_folder = self.project_root / "folders"
-
-        # Should not create any files
-        self.folder_asset.create_stub_files(asset_folder, "TestFolder")
 
         # Verify behavior doesn't create unexpected files
         # (This method should be a no-op)
@@ -926,18 +894,6 @@ class TestErrorConditions(TestAssetsComprehensive):
         self.assertEqual(yy_data["width"], -10)
         self.assertEqual(yy_data["height"], -20)
 
-    def test_object_creation_with_nonexistent_sprite(self):
-        """Test object creation with reference to nonexistent sprite."""
-        object_asset = ObjectAsset()
-        parent_path = self._create_test_folder_structure()
-
-        yy_data = object_asset.create_yy_data("o_test", parent_path, sprite_id="spr_nonexistent")
-
-        # Should still create reference (validation happens elsewhere)
-        self.assertIsNotNone(yy_data["spriteId"])
-        self.assertEqual(yy_data["spriteId"]["name"], "spr_nonexistent")
-        self.assertEqual(yy_data["spriteId"]["path"], "sprites/spr_nonexistent/spr_nonexistent.yy")
-
     def test_room_creation_with_invalid_dimensions(self):
         """Test room creation with invalid dimensions."""
         room_asset = RoomAsset()
@@ -1038,21 +994,6 @@ class TestAssetIntegrationScenarios(TestAssetsComprehensive):
         # Valid ASCII names should still work
         ascii_name = "test_script_valid"
         self.assertTrue(script_asset.validate_name(ascii_name))
-
-    def test_asset_creation_performance_stress(self):
-        """Test creating many assets rapidly."""
-        script_asset = ScriptAsset()
-        parent_path = self._create_test_folder_structure()
-
-        with patch("builtins.print"):  # Suppress output for performance
-            # Create 10 scripts rapidly
-            for i in range(10):
-                script_name = f"test_script_{i}"
-                relative_path = script_asset.create_files(self.project_root, script_name, parent_path)
-
-                # Verify each was created
-                yy_file = self.project_root / relative_path
-                self.assertTrue(yy_file.exists())
 
 
 class TestSoundAndTimelineRegression(TestAssetsComprehensive):

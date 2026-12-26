@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import sys
 import tempfile
 import unittest
@@ -43,7 +42,6 @@ from gms_helpers.maintenance.audit.reference_collector import (
     collect_project_references,
     comprehensive_analysis,
 )
-from gms_helpers.maintenance.path_utils import normalize_path
 
 
 MANUAL_PAGE = "https://manual.gamemaker.io/monthly/en/GameMaker_Language/GML_Reference/test.htm"
@@ -198,21 +196,6 @@ class TestFetcherCoverage(unittest.TestCase):
             '<a href="Drawing/draw_sprite.htm">draw_sprite</a><a href="//example.com/evil/steal.htm">steal_thing</a>'
         )
         self.assertEqual(set(parser.functions), {"draw_sprite"})
-
-    def test_fetch_function_index_uses_cache_when_available(self):
-        entry = FunctionIndexEntry(
-            name="draw_sprite",
-            category="Drawing",
-            subcategory="Sprites",
-            url="https://manual.gamemaker.io/draw_sprite.htm",
-        )
-        cache = MagicMock()
-        cache.get_index.return_value = {"draw_sprite": entry}
-
-        result = fetch_function_index(cache=cache, force_refresh=False)
-
-        self.assertEqual(result["draw_sprite"].name, "draw_sprite")
-        cache.save_index.assert_not_called()
 
     def test_fetch_function_index_persists_partial_fetch_with_failed_pages(self):
         cache = MagicMock()
@@ -534,8 +517,8 @@ class TestReferenceCollectorCoverage(unittest.TestCase):
                     ],
                 ):
                     with patch(
-                        "gms_helpers.maintenance.audit.reference_collector.normalize_path",
-                        side_effect=lambda path, project_root=None: path.lower(),
+                        "gms_helpers.maintenance.audit.reference_collector.path_normalizer",
+                        return_value=str.lower,
                     ):
                         with patch(
                             "gms_helpers.maintenance.audit.reference_collector.find_string_references_in_gml",

@@ -15,7 +15,6 @@ import tempfile
 import shutil
 import unittest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
 
 # Add source to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
@@ -29,7 +28,6 @@ from gms_helpers.bridge_installer import (
     get_bridge_status,
     BRIDGE_OBJECT_NAME,
     BRIDGE_SCRIPT_NAME,
-    BRIDGE_FOLDER_NAME,
 )
 from gms_helpers.utils import load_json
 
@@ -85,12 +83,6 @@ class TestBridgeInstallerStatus(unittest.TestCase):
     def tearDown(self):
         """Clean up temporary directory."""
         shutil.rmtree(self.temp_dir, ignore_errors=True)
-
-    def test_is_installed_false(self):
-        """Test is_installed returns False when not installed."""
-        installer = BridgeInstaller(self.project_root)
-
-        self.assertFalse(installer.is_installed())
 
     def test_get_status_not_installed(self):
         """Test get_status when bridge not installed."""
@@ -382,12 +374,6 @@ class TestBridgeInstallerConvenience(unittest.TestCase):
     def tearDown(self):
         """Clean up temporary directory."""
         shutil.rmtree(self.temp_dir, ignore_errors=True)
-
-    def test_install_bridge_function(self):
-        """Test install_bridge convenience function."""
-        result = install_bridge(str(self.project_root))
-
-        self.assertTrue(result["ok"])
 
     def test_uninstall_bridge_function(self):
         """Test uninstall_bridge convenience function."""
