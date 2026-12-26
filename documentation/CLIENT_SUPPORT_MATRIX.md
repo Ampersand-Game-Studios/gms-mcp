@@ -100,7 +100,6 @@ Runtime SDK v2 behavior is validated by:
 - `cli/tests/python/test_mcp_v2_http_transport.py`
 - `cli/tests/python/test_mcp_v2_runtime.py`
 - `cli/tests/python/test_mcp_v2_server_features.py`
-- `cli/tests/python/test_mcp_v2_resolve.py`
 - `cli/tests/python/test_mcp_v2_resolve_http.py`
 - `cli/tests/python/test_mcp_v2_opentelemetry.py`
 

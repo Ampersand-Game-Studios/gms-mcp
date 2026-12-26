@@ -15,6 +15,7 @@ import os
 import stat
 
 from .exceptions import AmbiguousProjectError, GMSError, ProjectNotFoundError, ValidationError
+from .path_safety import FileMemory
 from gms_mcp.project_detection import resolve_project_directory as resolve_gm_project_directory
 
 # ---- make console prints Unicode-safe on Windows -----------------
@@ -68,8 +69,17 @@ def _trailing_comma_positions(raw_text: str):
             yield match.start()
 
 
+_TRAILING_COMMA = re.compile(r",(?=\s*[}\]])")
+# The whole text, provided no string literal in it holds something that looks like a trailing comma.
+_NO_COMMA_LOOKALIKE = re.compile(r'(?:[^"]++|"(?:[^"\\,]++|\\[^,]|,(?!\s*[}\]]))*+")*+')
+
+
 def strip_trailing_commas(raw_text: str) -> str:
     """Remove JSON-breaking trailing commas without changing string contents."""
+    # GameMaker ends every member with a comma, so this runs on almost every file read. Telling
+    # strings from structure match by match costs several times more than parsing the result.
+    if _NO_COMMA_LOOKALIKE.fullmatch(raw_text):
+        return _TRAILING_COMMA.sub("", raw_text)
     pieces = []
     position = 0
     for index in _trailing_comma_positions(raw_text):
@@ -103,22 +113,30 @@ def _read_text_preserving_newlines(path: Path) -> str:
         os.close(descriptor)
 
 
-def load_json_loose(path: Path) -> Dict[str, Any] | None:
-    """Load a (possibly trailing-comma) JSON file."""
+def load_json_loose(path: Path, *, for_writing: bool = True) -> Dict[str, Any] | None:
+    """Load a (possibly trailing-comma) JSON file.
+
+    ``for_writing=False`` is for data that is only looked at: numbers do not carry the spelling
+    a writer has to give back to GameMaker.
+    """
     try:
         raw = _read_text_preserving_newlines(path)
     except FileNotFoundError:
         return None
+    return parse_json_loose(raw, for_writing=for_writing)
 
+
+def parse_json_loose(raw: str, *, for_writing: bool = True) -> Dict[str, Any] | None:
+    """Parse (possibly trailing-comma) JSON text, or return None when it is not JSON."""
     from .gm_json import GMFloat
 
+    # Text that is already strict JSON comes through the stripping unchanged.
+    if _TRAILING_COMMA.search(raw):
+        raw = strip_trailing_commas(raw)
     try:
-        return json.loads(raw, parse_float=GMFloat)
+        return json.loads(raw, parse_float=GMFloat if for_writing else None)
     except json.JSONDecodeError:
-        try:
-            return json.loads(strip_trailing_commas(raw), parse_float=GMFloat)
-        except json.JSONDecodeError:
-            return None
+        return None
 
 
 def save_pretty_json(path: Path, data: Dict[str, Any]):
@@ -502,21 +520,47 @@ def load_json(file_path):
     try:
         content = _read_text_preserving_newlines(Path(file_path))
 
-        # GameMaker JSON files often have trailing commas, which Python's json module doesn't like
-        # We'll try to parse as-is first, then clean up trailing commas if needed
         from .gm_json import GMFloat
 
-        try:
-            return json.loads(content, parse_float=GMFloat)
-        except json.JSONDecodeError:
-            # Try to fix trailing commas using the same logic as load_json_loose
+        # GameMaker ends members with a comma, which Python's json module refuses.
+        if _TRAILING_COMMA.search(content):
             content = strip_trailing_commas(content)
-            return json.loads(content, parse_float=GMFloat)
+        return json.loads(content, parse_float=GMFloat)
 
     except FileNotFoundError:
         raise FileNotFoundError(f"File not found: {file_path}")
     except json.JSONDecodeError as e:
         raise ValueError(f"Invalid JSON in {file_path}: {e}")
+
+
+@FileMemory
+def _is_json(path: str) -> bool:
+    try:
+        content = _read_text_preserving_newlines(Path(path))
+        json.loads(strip_trailing_commas(content) if _TRAILING_COMMA.search(content) else content)
+    except Exception:
+        return False
+    return True
+
+
+def json_problem(file_path) -> str | None:
+    """Why ``load_json`` refuses a file, or None when it reads it."""
+    if _is_json(os.path.abspath(file_path)):
+        return None
+    try:
+        load_json(file_path)
+    except Exception as exc:
+        return str(exc)
+    return None
+
+
+def _load_json_for_reading(path: str) -> Dict[str, Any] | None:
+    return load_json_loose(Path(path))
+
+
+# A .yyp takes longer to parse than the rest of a small read, and one tool call can ask for it
+# several times. Callers only look at what they are given.
+read_project_data = FileMemory(_load_json_for_reading, max_files=2)
 
 
 def detect_asset_format_version(project_root: Path, asset_type: str) -> str | None:

@@ -218,9 +218,6 @@ class TestPathUtils(unittest.TestCase):
         with patch("gms_helpers.maintenance.path_utils.platform.system", return_value="Linux"):
             self.assertFalse(path_utils._is_macos_case_sensitive())
 
-        with patch("gms_helpers.maintenance.path_utils.platform.system", return_value="Darwin"):
-            self.assertIn(path_utils._is_macos_case_sensitive(), (True, False))
-
         with patch("gms_helpers.maintenance.path_utils.platform.system", return_value="Windows"):
             self.assertEqual(path_utils.normalize_path(r"Sprites\Hero.PNG"), "sprites/hero.png")
 

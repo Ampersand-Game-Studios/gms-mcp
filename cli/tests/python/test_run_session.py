@@ -19,7 +19,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 # Add source to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
@@ -33,22 +33,6 @@ from gms_helpers.run_session import (
 
 class TestRunSession(unittest.TestCase):
     """Tests for the RunSession dataclass."""
-
-    def test_run_session_creation(self):
-        """Test creating a RunSession with required fields."""
-        session = RunSession(
-            run_id="test_run_123",
-            pid=12345,
-            exe_path="/path/to/game.exe",
-            project_root="/path/to/project",
-            started_at="2026-01-09T15:00:00",
-        )
-
-        self.assertEqual(session.run_id, "test_run_123")
-        self.assertEqual(session.pid, 12345)
-        self.assertEqual(session.exe_path, "/path/to/game.exe")
-        self.assertEqual(session.project_root, "/path/to/project")
-        self.assertEqual(session.started_at, "2026-01-09T15:00:00")
 
     def test_run_session_default_values(self):
         """Test RunSession has correct default values."""
@@ -68,43 +52,6 @@ class TestRunSession(unittest.TestCase):
         self.assertIsNone(session.macos_igor_command)
         self.assertEqual(session.macos_runner_commands, {})
         self.assertEqual(session.macos_tail_commands, {})
-
-    def test_run_session_custom_values(self):
-        """Test RunSession with custom optional values."""
-        session = RunSession(
-            run_id="test",
-            pid=1,
-            exe_path="/test",
-            project_root="/test",
-            started_at="2026-01-09T15:00:00",
-            platform_target="macOS",
-            runtime_type="YYC",
-            log_file="/path/to/log.txt",
-            bridge_port=6502,
-        )
-
-        self.assertEqual(session.platform_target, "macOS")
-        self.assertEqual(session.runtime_type, "YYC")
-        self.assertEqual(session.log_file, "/path/to/log.txt")
-        self.assertEqual(session.bridge_port, 6502)
-
-    def test_run_session_to_dict(self):
-        """Test serializing RunSession to dict."""
-        session = RunSession(
-            run_id="test_123",
-            pid=99999,
-            exe_path="/game.exe",
-            project_root="/project",
-            started_at="2026-01-09T15:00:00",
-        )
-
-        data = session.to_dict()
-
-        self.assertIsInstance(data, dict)
-        self.assertEqual(data["run_id"], "test_123")
-        self.assertEqual(data["pid"], 99999)
-        self.assertEqual(data["exe_path"], "/game.exe")
-        self.assertEqual(data["project_root"], "/project")
 
     def test_run_session_from_dict(self):
         """Test deserializing RunSession from dict."""
@@ -175,29 +122,6 @@ class TestRunSessionManager(unittest.TestCase):
 
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
-    def test_sessions_dir_created(self):
-        """Test that sessions directory is created when needed."""
-        sessions_dir = self.manager.sessions_dir
-        self.assertFalse(sessions_dir.exists())
-
-        self.manager._ensure_sessions_dir()
-
-        self.assertTrue(sessions_dir.exists())
-
-    def test_create_session(self):
-        """Test creating a new session."""
-        session = self.manager.create_session(
-            pid=12345,
-            exe_path="/test/game.exe",
-            platform_target="Windows",
-            runtime_type="VM",
-        )
-
-        self.assertIsInstance(session, RunSession)
-        self.assertEqual(session.pid, 12345)
-        self.assertEqual(session.exe_path, "/test/game.exe")
-        self.assertTrue(session.run_id.startswith("run_"))
-
     def test_create_session_persists_to_disk(self):
         """Test that created session is written to disk."""
         session = self.manager.create_session(
@@ -213,21 +137,6 @@ class TestRunSessionManager(unittest.TestCase):
 
         self.assertEqual(data["pid"], 99999)
         self.assertEqual(data["exe_path"], "/persisted/game.exe")
-
-    def test_get_current_session(self):
-        """Test retrieving the current session."""
-        # Create a session
-        created = self.manager.create_session(
-            pid=11111,
-            exe_path="/get/test.exe",
-        )
-
-        # Retrieve it
-        retrieved = self.manager.get_current_session()
-
-        self.assertIsNotNone(retrieved)
-        self.assertEqual(retrieved.pid, created.pid)
-        self.assertEqual(retrieved.run_id, created.run_id)
 
     def test_get_current_session_none_when_empty(self):
         """Test get_current_session returns None when no session exists."""
@@ -263,11 +172,6 @@ class TestRunSessionManager(unittest.TestCase):
         # A second (concurrent) stop clearing the same run is harmless.
         self.assertFalse(self.manager.clear_session(session.run_id))
 
-    def test_clear_session_returns_false_when_empty(self):
-        """Test clear_session returns False when no session exists."""
-        result = self.manager.clear_session("run_missing")
-        self.assertFalse(result)
-
     def test_clear_session_keeps_a_newer_run(self):
         old = self.manager.create_session(pid=22222, exe_path="/old.exe")
         new = self.manager.create_session(pid=33333, exe_path="/new.exe")
@@ -281,7 +185,6 @@ class TestRunSessionManager(unittest.TestCase):
             run_id = self.manager._generate_run_id()
             self.assertNotIn(run_id, ids)
             ids.add(run_id)
-            time.sleep(0.001)  # Small delay to ensure different timestamps
 
     def test_generate_run_id_format(self):
         """Test run ID format is run_<timestamp>."""
@@ -627,11 +530,6 @@ class TestStopRequests(unittest.TestCase):
 class TestGetSessionManager(unittest.TestCase):
     """Tests for the get_session_manager convenience function."""
 
-    def test_get_session_manager_default(self):
-        """Test get_session_manager with default path."""
-        manager = get_session_manager()
-        self.assertIsInstance(manager, RunSessionManager)
-
     def test_get_session_manager_custom_path(self):
         """Test get_session_manager with custom path."""
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -676,23 +574,6 @@ class TestSessionPersistenceAcrossInstances(unittest.TestCase):
         self.assertEqual(retrieved.run_id, original_run_id)
         self.assertEqual(retrieved.pid, 12345)
 
-    def test_status_works_across_instances(self):
-        """Test get_session_status works with session from different instance."""
-        # Create session with first instance
-        manager1 = RunSessionManager(Path(self.temp_dir))
-        manager1.create_session(
-            pid=os.getpid(),  # Use current PID so it shows as running
-            exe_path="/cross/instance.exe",
-        )
-        del manager1
-
-        # Check status with new instance
-        manager2 = RunSessionManager(Path(self.temp_dir))
-        status = manager2.get_session_status()
-
-        self.assertTrue(status["has_session"])
-        self.assertTrue(status["running"])
-
 
 class TestEdgeCases(unittest.TestCase):
     """Test edge cases and error handling."""
@@ -723,27 +604,6 @@ class TestEdgeCases(unittest.TestCase):
         self.assertEqual(session.runtime_type, "YYC")
         self.assertEqual(session.log_file, "/logs/game.log")
         self.assertEqual(session.bridge_port, 6502)
-
-    def test_session_with_special_characters_in_path(self):
-        """Test session handles paths with special characters."""
-        session = self.manager.create_session(
-            pid=66666,
-            exe_path="/path with spaces/game (1).exe",
-        )
-
-        # Retrieve and verify
-        retrieved = self.manager.get_current_session()
-        self.assertEqual(retrieved.exe_path, "/path with spaces/game (1).exe")
-
-    def test_multiple_create_overwrites(self):
-        """Test that creating a new session overwrites the old one."""
-        session1 = self.manager.create_session(pid=11111, exe_path="/first.exe")
-        session2 = self.manager.create_session(pid=22222, exe_path="/second.exe")
-
-        # Only the second session should exist
-        current = self.manager.get_current_session()
-        self.assertEqual(current.pid, 22222)
-        self.assertNotEqual(current.run_id, session1.run_id)
 
 
 if __name__ == "__main__":

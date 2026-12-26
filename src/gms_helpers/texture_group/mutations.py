@@ -117,7 +117,7 @@ def _in_logical_folder(asset_yy: Dict[str, Any], folder_prefix: str) -> bool:
     return parent_key == prefix_key or parent_key.startswith(prefix_key + "/")
 
 
-from .scan import _iter_resource_assets
+from .scan import _iter_resource_assets, _textured_assets
 
 
 # -----------------------------------------------------------------------------
@@ -328,13 +328,7 @@ def texture_group_rename(
     assets_skipped: List[str] = []
 
     if update_references:
-        for asset in _iter_resource_assets(project_root):
-            yy_path = get_asset_yy_path(project_root, asset["path"])
-            yy = read_asset_yy(project_root, asset["path"])
-            if not isinstance(yy, dict) or yy_path is None:
-                continue
-            if not _asset_supports_texture_groups(yy):
-                continue
+        for asset, yy_path, yy in _textured_assets(project_root, _iter_resource_assets(project_root)):
             changed, warn = _replace_asset_group_references(
                 yy,
                 from_group=old_name,
@@ -374,10 +368,7 @@ def texture_group_reference_evidence(project_root: Path, name: str) -> Dict[str,
     _, yyp_data = load_project_yyp(project_root)
     references: List[Dict[str, Any]] = []
     affected_assets: List[Dict[str, Any]] = []
-    for asset in _iter_resource_assets(project_root):
-        yy = read_asset_yy(project_root, asset["path"])
-        if not isinstance(yy, dict) or not _asset_supports_texture_groups(yy):
-            continue
+    for asset, _path, yy in _textured_assets(project_root, _iter_resource_assets(project_root)):
         assignments = get_asset_group_assignments(yy)
         where: List[str] = []
         if assignments["top"] == name:

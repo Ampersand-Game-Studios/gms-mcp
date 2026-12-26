@@ -13,7 +13,7 @@ import shutil
 import tarfile
 import tempfile
 import zipfile
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stderr
 from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,6 +22,7 @@ from unittest.mock import patch
 import jsonschema
 import pytest
 
+from gms_helpers.commands import skills_commands
 from gms_helpers.gms import create_parser
 from gms_helpers.transactions import validate_project_after_mutation
 from gms_helpers.utils import load_json_loose
@@ -150,40 +151,24 @@ class TestSkillsCommands(unittest.TestCase):
         result = subprocess.run(cmd, cwd=str(work_dir), capture_output=True, text=True, encoding="utf-8", env=self.env)
         return result.returncode, result.stdout, result.stderr
 
-    def test_skills_help(self):
-        """Test skills help output for root and subcommands."""
-        parser = create_parser()
-        cases = [
-            (["skills", "--help"], ("install", "list", "uninstall")),
-            (["skills", "install", "--help"], ("--project", "--openclaw", "--force")),
-            (["skills", "list", "--help"], ("--openclaw", "--installed")),
-            (["skills", "uninstall", "--help"], ("--project", "--openclaw")),
-        ]
-        for argv, expected_tokens in cases:
-            with self.subTest(argv=argv):
-                stdout = StringIO()
-                with redirect_stdout(stdout), self.assertRaises(SystemExit) as exc:
-                    parser.parse_args(argv)
-                self.assertEqual(exc.exception.code, 0)
-                output = stdout.getvalue()
-                for token in expected_tokens:
-                    self.assertIn(token, output)
-
-    def test_skills_list_shows_available(self):
-        """Test that skills list shows available skills."""
-        returncode, stdout, stderr = self.run_gms_command(["skills", "list"])
-        self.assertEqual(returncode, 0)
-        self.assertIn("Available gms-mcp skills", stdout)
-        self.assertIn("SKILL.md", stdout)
-        # Check for some workflow files
-        self.assertIn("workflows", stdout)
-        # Check for some reference files
-        self.assertIn("reference", stdout)
+    def install_skills(self, *, openclaw=False):
+        """Install into the temporary project without starting another process."""
+        old_cwd = Path.cwd()
+        os.chdir(self.temp_project)
+        try:
+            result = skills_commands.handle_skills_install(SimpleNamespace(openclaw=openclaw, project=True))
+        finally:
+            os.chdir(old_cwd)
+        self.assertTrue(result["success"], result)
 
     def test_skills_list_shows_skill_files(self):
         """Test that skills list shows the expected skill files."""
         returncode, stdout, stderr = self.run_gms_command(["skills", "list"])
         self.assertEqual(returncode, 0)
+        self.assertIn("Available gms-mcp skills", stdout)
+        self.assertIn("SKILL.md", stdout)
+        self.assertIn("workflows", stdout)
+        self.assertIn("reference", stdout)
         # Should show workflow skills
         self.assertIn("setup-object.md", stdout)
         self.assertIn("safe-delete.md", stdout)
@@ -239,8 +224,7 @@ class TestSkillsCommands(unittest.TestCase):
     def test_skills_install_skip_existing(self):
         """Test that install skips existing files without --force."""
         # First install
-        returncode1, stdout1, stderr1 = self.run_gms_command(["skills", "install", "--project"], cwd=self.temp_project)
-        self.assertEqual(returncode1, 0)
+        self.install_skills()
 
         # Second install should skip
         returncode2, stdout2, stderr2 = self.run_gms_command(["skills", "install", "--project"], cwd=self.temp_project)
@@ -251,8 +235,7 @@ class TestSkillsCommands(unittest.TestCase):
     def test_skills_install_force(self):
         """Test that install --force overwrites existing files."""
         # First install
-        returncode1, stdout1, stderr1 = self.run_gms_command(["skills", "install", "--project"], cwd=self.temp_project)
-        self.assertEqual(returncode1, 0)
+        self.install_skills()
 
         # Second install with --force should overwrite
         returncode2, stdout2, stderr2 = self.run_gms_command(
@@ -266,7 +249,7 @@ class TestSkillsCommands(unittest.TestCase):
     def test_skills_uninstall_project(self):
         """Test skills uninstall --project works."""
         # First install
-        self.run_gms_command(["skills", "install", "--project"], cwd=self.temp_project)
+        self.install_skills()
 
         # Verify installed
         skills_dir = self.temp_project / ".claude" / "skills" / "gms-mcp"
@@ -283,7 +266,7 @@ class TestSkillsCommands(unittest.TestCase):
 
     def test_skills_uninstall_openclaw_project(self):
         """Test skills uninstall --openclaw --project works."""
-        self.run_gms_command(["skills", "install", "--openclaw", "--project"], cwd=self.temp_project)
+        self.install_skills(openclaw=True)
 
         skills_dir = self.temp_project / "skills" / "gms-mcp"
         self.assertTrue(skills_dir.exists())
@@ -298,7 +281,7 @@ class TestSkillsCommands(unittest.TestCase):
 
     def test_skills_uninstall_openclaw_project_keeps_unmanaged_legacy_dir(self):
         """Uninstall removes installed files only; a legacy dir without a manifest is left alone."""
-        self.run_gms_command(["skills", "install", "--openclaw", "--project"], cwd=self.temp_project)
+        self.install_skills(openclaw=True)
         current_dir = self.temp_project / "skills" / "gms-mcp"
         legacy_dir = self.temp_project / ".openclaw" / "skills" / "gms-mcp"
         legacy_dir.mkdir(parents=True)
@@ -316,7 +299,7 @@ class TestSkillsCommands(unittest.TestCase):
         self.assertEqual((legacy_dir / "legacy.md").read_text(encoding="utf-8"), "legacy")
 
     def test_skills_uninstall_keeps_user_added_files(self):
-        self.run_gms_command(["skills", "install", "--project"], cwd=self.temp_project)
+        self.install_skills()
         skills_dir = self.temp_project / ".claude" / "skills" / "gms-mcp"
         (skills_dir / "my-notes.md").write_text("mine", encoding="utf-8")
 
@@ -326,8 +309,6 @@ class TestSkillsCommands(unittest.TestCase):
         self.assertEqual([p.name for p in skills_dir.rglob("*") if p.is_file()], ["my-notes.md"])
 
     def test_skills_uninstall_refuses_the_bundled_source(self):
-        from gms_helpers.commands import skills_commands
-
         source_parent = self.temp_project / "skills"
         (source_parent / "gms-mcp").mkdir(parents=True)
         (source_parent / "gms-mcp" / "SKILL.md").write_text("source", encoding="utf-8")

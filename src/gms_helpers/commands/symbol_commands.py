@@ -193,8 +193,11 @@ def symbols_report(
     total = len(symbols)
     symbols, next_offset = _page(symbols, offset, max_results)
     grouped: dict[str, dict[str, list[str]]] = {}
+    files: dict[Path, str] = {}
     for symbol in symbols:
-        file = _code_file(_make_relative(symbol.location.file_path, root))
+        file = files.get(symbol.location.file_path)
+        if file is None:
+            file = files[symbol.location.file_path] = _code_file(_make_relative(symbol.location.file_path, root))
         name = f"{symbol.parent_enum}.{symbol.name}" if symbol.parent_enum else symbol.name
         grouped.setdefault(symbol.kind.value, {}).setdefault(file, []).append(f"{name}:{symbol.location.line}")
     payload: dict[str, Any] = {"count": total, "symbols": grouped}

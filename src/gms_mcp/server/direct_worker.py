@@ -157,16 +157,16 @@ def _write_response(payload: dict[str, Any]) -> None:
     sys.stdout.flush()
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(add_help=False)
-    parser.parse_args(argv)
+def _answer(request: Any) -> dict[str, Any]:
+    """The payload for one request, read from standard input unless given."""
     try:
-        request = json.load(sys.stdin)
+        if request is None:
+            request = json.load(sys.stdin)
         if not isinstance(request, dict):
             raise TypeError("Direct worker request must be an object")
-        payload = _run_request(request)
+        return _run_request(request)
     except Exception:
-        payload = {
+        return {
             "ok": False,
             "stdout": "",
             "stderr": "",
@@ -174,6 +174,16 @@ def main(argv: list[str] | None = None) -> int:
             "error": traceback.format_exc(),
             "exit_code": 1,
         }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(add_help=False)
+    parser.add_argument("--serve", action="store_true")
+    if parser.parse_args(argv).serve:
+        from .direct_reader import serve
+
+        return serve(_answer)
+    payload = _answer(None)
     try:
         _write_response(payload)
         return 0

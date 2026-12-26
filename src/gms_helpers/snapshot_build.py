@@ -868,6 +868,7 @@ def stop_builds(tracker: run_status.RunTracker | None = None, *, grace_seconds: 
 
 
 _IGOR_POLL_SECONDS = 0.5
+_IGOR_TIMEOUT_MARKER = "[gms-mcp] Igor was stopped after "
 
 
 def _default_run_igor(command: list[str], log_path: Path, timeout_seconds: float) -> int:
@@ -902,9 +903,7 @@ def _default_run_igor(command: list[str], log_path: Path, timeout_seconds: float
                     return code
                 if time.monotonic() >= deadline:
                     _end_process_tree(process)
-                    log.write(
-                        f"\n[gms-mcp] Igor was stopped after {int(timeout_seconds)}s without finishing.\n".encode()
-                    )
+                    log.write(f"\n{_IGOR_TIMEOUT_MARKER}{int(timeout_seconds)}s without finishing.\n".encode())
                     return -9
         finally:
             _end_process_tree(process)
@@ -1028,7 +1027,17 @@ def compile_snapshot(
     # was written; the compiled game archive is what a run needs.
     archive = next((p for p in (out_dir / "game.zip", out_dir / "build.zip") if p.is_file()), None)
     crashed = ACCESS_VIOLATION_MARKER in text
+    igor_timed_out = return_code == -9 and _IGOR_TIMEOUT_MARKER in text
     desktop = platform in {"Mac", "Windows", "Linux"}
+    if igor_timed_out:
+        result.ok = False
+        result.status = "BUILD_TIMEOUT"
+        result.message = (
+            f"Igor build timed out after {int(igor_timeout_seconds)}s without finishing. "
+            "Pass a larger build_timeout_seconds on gm_test_run / gm_snapshot_compile, or raise "
+            "build.timeout_seconds in .gms-mcp.json (or GMS_MCP_IGOR_TIMEOUT_SECONDS)."
+        )
+        return result
     if archive is not None and not zipfile.is_zipfile(archive):
         archive = None
     if platform == "Mac" and str(runtime).upper() == "YYC":
@@ -1558,6 +1567,7 @@ def snapshot_compile(
     runtime: str = "VM",
     runtime_version: str | None = None,
     attempts: int | None = None,
+    build_timeout_seconds: float | None = None,
     test_code: str | None = None,
     keep_work_dir: bool = False,
     run_igor: Callable[[list[str], Path, float], int] | None = None,
@@ -1595,6 +1605,11 @@ def snapshot_compile(
                 prelude=prelude,
             )
         tools = toolchain or discover_toolchain(root, runtime_version)
+        effective_igor_timeout = float(
+            build_timeout_seconds
+            if build_timeout_seconds is not None and build_timeout_seconds > 0
+            else project_setting(root, "build.timeout_seconds", 1800)
+        )
         build = compile_snapshot(
             snapshot_root,
             work,
@@ -1605,6 +1620,7 @@ def snapshot_compile(
             jobs=int(project_setting(root, "build.jobs", 4)),
             max_parallel_builds=int(project_setting(root, "build.max_parallel_builds", 4)),
             build_log=run_dir / "build.log",
+            igor_timeout_seconds=effective_igor_timeout,
             run_igor=run_igor,
         )
     except BaseException as exc:
@@ -1674,6 +1690,7 @@ def _run_test_pipeline(
     test_file: str | None = None,
     label: str = "test",
     timeout_seconds: float | None = None,
+    build_timeout_seconds: float | None = None,
     isolate_paths: Iterable[str] | None = None,
     yyp_entries: Iterable[str] | None = None,
     ref: str = "HEAD",
@@ -1706,13 +1723,14 @@ def _run_test_pipeline(
         runtime=runtime,
         runtime_version=runtime_version,
         attempts=attempts,
+        build_timeout_seconds=build_timeout_seconds,
         test_code=source,
         run_igor=run_igor,
         toolchain=toolchain,
     )
     try:
         if not build.ok or build.game_archive is None:
-            public["status"] = "BUILD_FAILED"
+            public["status"] = build.status if build.status != "COMPILE_OK" else "BUILD_FAILED"
             return public
         run_dir = runs_directory(root, label)
         outcome = (run_game or run_game_archive)(
@@ -1950,6 +1968,7 @@ def run_test(
     test_file: str | None = None,
     label: str = "test",
     timeout_seconds: float | None = None,
+    build_timeout_seconds: float | None = None,
     isolate_paths: Iterable[str] | None = None,
     yyp_entries: Iterable[str] | None = None,
     ref: str = "HEAD",
@@ -1974,6 +1993,7 @@ def run_test(
                 test_file=test_file,
                 label=label,
                 timeout_seconds=timeout_seconds,
+                build_timeout_seconds=build_timeout_seconds,
                 isolate_paths=isolate_paths,
                 yyp_entries=yyp_entries,
                 ref=ref,
