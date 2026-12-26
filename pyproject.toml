@@ -84,6 +84,7 @@ python_files = ["test_*.py"]
 pythonpath = ["src", "."]
 markers = [
   "wheel: build and verify wheel/sdist packaging outside the repository",
+  "stubbed_tool_results: the test replaces a tool's handler with a stub, so its results are not checked against contracts/tool-outputs.json",
 ]
 # A test that hangs fails with every thread's stack instead of stalling a CI job until it is cancelled.
 timeout = 120
