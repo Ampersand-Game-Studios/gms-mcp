@@ -33,6 +33,10 @@ _TRUTHY_VALUES = {"1", "true", "yes", "on"}
 
 # Larger images are left on disk: a client that inlines every tool result would pay for them.
 MAX_INLINE_IMAGE_BYTES = 1_500_000
+# Called with (tool name, public result) for every tool call when set. Tests use it to check
+# results against contracts/tool-outputs.json; the server itself never sets it.
+result_observer: Callable[[str, Any], None] | None = None
+
 _RESULT_IMAGES: contextvars.ContextVar[tuple[tuple[bytes, str], ...]] = contextvars.ContextVar(
     "gms_mcp_result_images", default=()
 )
