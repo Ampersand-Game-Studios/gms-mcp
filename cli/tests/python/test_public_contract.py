@@ -157,6 +157,7 @@ class TestAcceptedBreaks(unittest.TestCase):
                 patch.object(public_contract, "CONTRACT_PATH", contract),
                 patch.object(public_contract, "ACCEPTED_BREAKS_PATH", accepted),
                 patch.object(public_contract, "_contract_at", return_value=baseline),
+                patch.object(public_contract, "_outputs_at", return_value=None),
             ):
                 self.assertEqual(public_contract.main(["--compare", "origin/main"]), 1)
                 accepted.write_text(json.dumps([{"break": "tool gm_gone: removed", "reason": "test"}]))

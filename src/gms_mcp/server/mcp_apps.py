@@ -272,6 +272,9 @@ def create_project_dashboard_app(
         if isinstance(payload, dict):
             payload["summary"] = summary
             payload["cards"] = _dashboard_cards(payload)
+            if payload.get("ok") is False:
+                # It is built here, not by mcp_tool_result, so it gets the failure code every other tool's has.
+                payload.setdefault("error_code", "tool_failed")
         return CallToolResult(
             content=[TextContent(type="text", text=summary + "\n" + json.dumps(payload, sort_keys=True))],
             structured_content=payload,
