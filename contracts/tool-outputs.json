@@ -1,0 +1,5871 @@
+{
+  "failure": {
+    "properties": {
+      "error": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "properties": {
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "message"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "error_code": {
+        "type": "string"
+      },
+      "hint": {
+        "type": "string"
+      },
+      "ok": {
+        "const": false
+      }
+    },
+    "required": [
+      "ok",
+      "error_code"
+    ],
+    "type": "object"
+  },
+  "tools": {
+    "gm_asset_move": {
+      "properties": {
+        "asset": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "moved": {
+          "type": "boolean"
+        },
+        "ok": {
+          "const": true
+        },
+        "parent": {
+          "type": "string"
+        },
+        "previous_parent": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "asset",
+        "moved",
+        "ok",
+        "parent",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_audio_group_create": {
+      "properties": {
+        "added": {
+          "type": "boolean"
+        },
+        "audio_group": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "added",
+        "audio_group",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_audio_group_list": {
+      "properties": {
+        "audio_groups": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "audio_groups",
+        "count",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_bridge_enable_one_shot": {
+      "properties": {
+        "install": {
+          "properties": {
+            "already_installed": {
+              "type": "boolean"
+            },
+            "files_created": {
+              "type": "integer"
+            },
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "instance_creation_order_ok": {
+          "type": "boolean"
+        },
+        "instance_id": {
+          "type": "string"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "project_directory": {
+          "type": "string"
+        },
+        "room_name": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "install",
+        "instance_creation_order_ok",
+        "instance_id",
+        "layer",
+        "ok",
+        "project_directory",
+        "room_name",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_bridge_install": {
+      "properties": {
+        "already_installed": {
+          "type": "boolean"
+        },
+        "files_created": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "already_installed",
+        "files_created",
+        "message",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_bridge_status": {
+      "properties": {
+        "game_connected": {
+          "type": "boolean"
+        },
+        "install_details": {
+          "properties": {
+            "folder_exists": {
+              "type": "boolean"
+            },
+            "installed": {
+              "type": "boolean"
+            },
+            "issues": {
+              "type": "array"
+            },
+            "object_exists": {
+              "type": "boolean"
+            },
+            "registered_in_yyp": {
+              "type": "boolean"
+            },
+            "script_exists": {
+              "type": "boolean"
+            },
+            "warnings": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "installed": {
+          "type": "boolean"
+        },
+        "log_count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "server_running": {
+          "type": "boolean"
+        },
+        "warnings": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "game_connected",
+        "install_details",
+        "installed",
+        "log_count",
+        "ok",
+        "server_running"
+      ],
+      "type": "object"
+    },
+    "gm_bridge_uninstall": {
+      "properties": {
+        "already_uninstalled": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "message",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_build_index": {
+      "properties": {
+        "files": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "references": {
+          "type": "integer"
+        },
+        "saved": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string"
+        },
+        "symbols": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "files",
+        "ok",
+        "references",
+        "saved",
+        "status",
+        "symbols"
+      ],
+      "type": "object"
+    },
+    "gm_build_status": {
+      "properties": {
+        "attempt": {
+          "type": "integer"
+        },
+        "build_log": {
+          "type": "string"
+        },
+        "build_seconds": {
+          "type": "number"
+        },
+        "errors": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "exit_code": {
+          "type": "integer"
+        },
+        "finished": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "log_quiet_seconds": {
+          "type": "number"
+        },
+        "log_tail": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_attempts": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "previous_attempt": {
+          "type": "string"
+        },
+        "run_seconds": {
+          "type": "number"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "stage_seconds": {
+          "type": "number"
+        },
+        "stages": {
+          "type": "object"
+        },
+        "stages_done": {
+          "type": "object"
+        },
+        "status": {
+          "type": "string"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "stopped_during": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "finished",
+        "label",
+        "ok",
+        "operation",
+        "run_seconds",
+        "status"
+      ],
+      "type": "object"
+    },
+    "gm_build_stop": {
+      "properties": {
+        "already_finished": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "status": {
+          "type": "string"
+        },
+        "stopped": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "message",
+        "ok",
+        "stopped"
+      ],
+      "type": "object"
+    },
+    "gm_capabilities": {
+      "properties": {
+        "configuration": {
+          "properties": {
+            "all_value": {
+              "type": "string"
+            },
+            "environment_variable": {
+              "type": "string"
+            },
+            "example": {
+              "type": "string"
+            },
+            "restart_required": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "disabled_toolsets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "enabled_toolsets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "optional_toolsets": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "profile": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "configuration",
+        "disabled_toolsets",
+        "enabled_toolsets",
+        "ok",
+        "optional_toolsets",
+        "profile"
+      ],
+      "type": "object"
+    },
+    "gm_check_updates": {
+      "properties": {
+        "checked_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "current_version": {
+          "type": "string"
+        },
+        "custom": {
+          "type": "boolean"
+        },
+        "last_notified_at": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "latest_version": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "notification_due": {
+          "type": "boolean"
+        },
+        "ok": {
+          "const": true
+        },
+        "source": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "status": {
+          "type": "string"
+        },
+        "update_available": {
+          "type": "boolean"
+        },
+        "upgrade_command": {
+          "type": "string"
+        },
+        "url": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "used_cache": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "checked_at",
+        "current_version",
+        "last_notified_at",
+        "latest_version",
+        "message",
+        "notification_due",
+        "ok",
+        "source",
+        "status",
+        "update_available",
+        "upgrade_command",
+        "url",
+        "used_cache"
+      ],
+      "type": "object"
+    },
+    "gm_compile": {
+      "properties": {
+        "build_seconds": {
+          "type": "number"
+        },
+        "finished": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "log_quiet_seconds": {
+          "type": "number"
+        },
+        "log_tail": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        },
+        "next": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "run_seconds": {
+          "type": "number"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "stage_seconds": {
+          "type": "number"
+        },
+        "stages": {
+          "properties": {
+            "compiling": {
+              "type": "number"
+            },
+            "starting": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "stages_done": {
+          "properties": {
+            "starting": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "status": {
+          "type": "string"
+        },
+        "stderr": {
+          "type": "string"
+        },
+        "stdout": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "ok",
+        "operation",
+        "status"
+      ],
+      "type": "object"
+    },
+    "gm_config_add": {
+      "properties": {
+        "added": {
+          "type": "boolean"
+        },
+        "config": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "parent": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "added",
+        "config",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_config_list": {
+      "properties": {
+        "configs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "configs",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_create_animcurve": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "total_seconds": {
+          "type": "number"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_folder": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_font": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "total_seconds": {
+          "type": "number"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_note": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_object": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "preexisting_issues": {
+              "type": "integer"
+            },
+            "verification_policy": {
+              "type": "object"
+            },
+            "warnings": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_path": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_room": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_script": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "preexisting_issues": {
+              "type": "integer"
+            },
+            "verification_policy": {
+              "type": "object"
+            },
+            "warnings": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_sequence": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_shader": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "total_seconds": {
+          "type": "number"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_sound": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_sprite": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_tileset": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_create_timeline": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_diagnostics": {
+      "properties": {
+        "depth": {
+          "type": "string"
+        },
+        "issues": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "summary": {
+          "properties": {
+            "warning": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "depth",
+        "issues",
+        "ok",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "gm_doc_cache_clear": {
+      "properties": {
+        "functions_removed": {
+          "type": "integer"
+        },
+        "index_removed": {
+          "type": "boolean"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "functions_removed",
+        "index_removed",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_doc_cache_stats": {
+      "properties": {
+        "cache_dir": {
+          "type": "string"
+        },
+        "cache_size_bytes": {
+          "type": "integer"
+        },
+        "cache_size_kb": {
+          "type": "number"
+        },
+        "cached_function_count": {
+          "type": "integer"
+        },
+        "index_age_seconds": {},
+        "index_exists": {
+          "type": "boolean"
+        },
+        "index_failed_pages": {
+          "type": "array"
+        },
+        "index_function_count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "cache_dir",
+        "cache_size_bytes",
+        "cache_size_kb",
+        "cached_function_count",
+        "index_age_seconds",
+        "index_exists",
+        "index_failed_pages",
+        "index_function_count",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_doc_categories": {
+      "properties": {
+        "categories": {
+          "items": {
+            "type": [
+              "object",
+              "string"
+            ]
+          },
+          "type": "array"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "categories",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_doc_list": {
+      "properties": {
+        "category_filter": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "pattern_filter": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "results": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "total_in_index": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "category_filter",
+        "count",
+        "ok",
+        "pattern_filter",
+        "results",
+        "total_in_index"
+      ],
+      "type": "object"
+    },
+    "gm_doc_lookup": {
+      "properties": {
+        "cached": {
+          "type": "boolean"
+        },
+        "category": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "examples": {
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "parameters": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "returns": {
+          "type": "string"
+        },
+        "subcategory": {
+          "type": "string"
+        },
+        "syntax": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cached",
+        "category",
+        "description",
+        "examples",
+        "name",
+        "ok",
+        "parameters",
+        "returns",
+        "subcategory",
+        "syntax",
+        "url"
+      ],
+      "type": "object"
+    },
+    "gm_doc_search": {
+      "properties": {
+        "category_filter": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "query": {
+          "type": "string"
+        },
+        "results": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "category_filter",
+        "count",
+        "ok",
+        "query",
+        "results"
+      ],
+      "type": "object"
+    },
+    "gm_event_add": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changed": {
+              "type": "boolean"
+            },
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_event_duplicate": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "data": {
+              "type": "object"
+            },
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_event_fix": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_event_list": {
+      "properties": {
+        "collision_objects": {
+          "type": "object"
+        },
+        "events": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "object": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "events",
+        "object",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_event_remove": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "data": {
+              "type": "object"
+            },
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_event_validate": {
+      "properties": {
+        "missing_found": {
+          "type": "integer"
+        },
+        "object": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "orphaned_found": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "missing_found",
+        "object",
+        "ok",
+        "orphaned_found"
+      ],
+      "type": "object"
+    },
+    "gm_find_definition": {
+      "properties": {
+        "definitions": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "note": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "symbol": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "definitions",
+        "ok",
+        "symbol"
+      ],
+      "type": "object"
+    },
+    "gm_find_references": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "defined_at": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "references": {
+          "type": "object"
+        },
+        "symbol": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "count",
+        "defined_at",
+        "ok",
+        "references",
+        "symbol"
+      ],
+      "type": "object"
+    },
+    "gm_game_command": {
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "data": {},
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "type": [
+            "null",
+            "string"
+          ]
+        }
+      },
+      "required": [
+        "command",
+        "ok",
+        "result"
+      ],
+      "type": "object"
+    },
+    "gm_game_log": {
+      "properties": {
+        "lines": {
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "total_lines": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "lines",
+        "ok",
+        "running",
+        "total_lines"
+      ],
+      "type": "object"
+    },
+    "gm_game_screenshot": {
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "screenshot": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "message",
+        "ok",
+        "screenshot"
+      ],
+      "type": "object"
+    },
+    "gm_game_start": {
+      "properties": {
+        "bridge_enabled": {
+          "type": "boolean"
+        },
+        "bridge_port": {
+          "type": "integer"
+        },
+        "build_log": {
+          "type": "string"
+        },
+        "build_seconds": {
+          "type": "number"
+        },
+        "bundle_id": {
+          "type": "string"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "endpoint": {
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "finished": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "operation": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "run_seconds": {
+          "type": "number"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "runtime_version": {
+          "type": "string"
+        },
+        "snapshot": {
+          "properties": {
+            "mode": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "stages": {
+          "type": "object"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bridge_enabled",
+        "bridge_port",
+        "bundle_id",
+        "connected",
+        "endpoint",
+        "label",
+        "message",
+        "ok",
+        "operation",
+        "run_id",
+        "running",
+        "status"
+      ],
+      "type": "object"
+    },
+    "gm_game_status": {
+      "properties": {
+        "connected": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "running": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "connected",
+        "message",
+        "ok",
+        "running"
+      ],
+      "type": "object"
+    },
+    "gm_game_stop": {
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "stopped": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "stopped"
+      ],
+      "type": "object"
+    },
+    "gm_get_asset_graph": {
+      "properties": {
+        "asset": {
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "type": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "assets": {
+          "properties": {
+            "object": {
+              "type": "object"
+            },
+            "room": {
+              "type": "object"
+            },
+            "script": {
+              "type": "object"
+            },
+            "sprite": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "deep_scan": {
+          "type": "boolean"
+        },
+        "edge_count": {
+          "type": "integer"
+        },
+        "edges": {
+          "properties": {
+            "contains": {
+              "type": "object"
+            },
+            "sprite": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "edges_by_relation": {
+          "properties": {
+            "contains": {
+              "type": "integer"
+            },
+            "sprite": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "included_files": {
+          "properties": {
+            "datafiles": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "message": {
+          "type": "string"
+        },
+        "most_used": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "node_count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "used_by": {
+          "properties": {
+            "code_reference": {
+              "type": "object"
+            },
+            "contains": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "uses": {
+          "properties": {
+            "code_reference": {
+              "type": "object"
+            },
+            "sprite": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "deep_scan",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_get_project_stats": {
+      "properties": {
+        "counts_by_type": {
+          "properties": {
+            "object": {
+              "type": "integer"
+            },
+            "room": {
+              "type": "integer"
+            },
+            "script": {
+              "type": "integer"
+            },
+            "sprite": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "ok": {
+          "const": true
+        },
+        "total_folders": {
+          "type": "integer"
+        },
+        "total_included_files": {
+          "type": "integer"
+        },
+        "total_resources": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "counts_by_type",
+        "ok",
+        "total_folders",
+        "total_included_files",
+        "total_resources"
+      ],
+      "type": "object"
+    },
+    "gm_included_file_add": {
+      "properties": {
+        "added": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "already_included": {
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "added",
+        "already_included",
+        "ok",
+        "transaction",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_included_file_list": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "included_files": {
+          "type": "object"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "count",
+        "included_files",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_included_file_remove": {
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "removed": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "removed",
+        "transaction",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_list_assets": {
+      "properties": {
+        "assets": {
+          "properties": {
+            "objects": {
+              "type": "array"
+            },
+            "rooms": {
+              "type": "array"
+            },
+            "scripts": {
+              "type": "array"
+            },
+            "sprites": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "by_folder": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "by_type": {
+          "properties": {
+            "folder": {
+              "type": "integer"
+            },
+            "includedfile": {
+              "type": "integer"
+            },
+            "object": {
+              "type": "integer"
+            },
+            "room": {
+              "type": "integer"
+            },
+            "script": {
+              "type": "integer"
+            },
+            "sprite": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "folders": {
+          "type": "object"
+        },
+        "included_files": {
+          "properties": {
+            "datafiles": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "next_offset": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ok": {
+          "const": true
+        },
+        "returned": {
+          "type": "integer"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "by_type",
+        "count",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_list_symbols": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "symbols": {
+          "properties": {
+            "function": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "count",
+        "ok",
+        "symbols"
+      ],
+      "type": "object"
+    },
+    "gm_live_reload_start": {
+      "properties": {
+        "log": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "started": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "log",
+        "message",
+        "ok",
+        "started"
+      ],
+      "type": "object"
+    },
+    "gm_live_reload_status": {
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "warnings": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "configured",
+        "message",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_live_reload_stop": {
+      "properties": {
+        "exit_code": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "output": {
+          "type": "string"
+        },
+        "stopped": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "exit_code",
+        "ok",
+        "output",
+        "stopped"
+      ],
+      "type": "object"
+    },
+    "gm_lock_status": {
+      "properties": {
+        "build_turn": {
+          "properties": {
+            "held": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "left_behind": {
+          "type": "integer"
+        },
+        "locks": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "run_labels_in_use": {
+          "type": "integer"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "this_session_runs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "build_turn",
+        "locks",
+        "ok",
+        "summary",
+        "this_session_runs"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_auto": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_clean_old_files": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_clean_orphans": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_dedupe_resources": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_fix_issues": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_lint": {
+      "properties": {
+        "depth": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "issues": {
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "summary": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "depth",
+        "issues",
+        "ok",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_list_orphans": {
+      "properties": {
+        "missing_count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "orphaned": {
+          "properties": {
+            "files": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "orphaned_count": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "missing_count",
+        "ok",
+        "orphaned_count"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_normalize_names": {
+      "properties": {
+        "dry_run": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "dry_run",
+        "message",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_prune_missing": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_sync_events": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_validate_json": {
+      "properties": {
+        "files_checked": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "files_checked",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_maintenance_validate_paths": {
+      "properties": {
+        "issue_count": {
+          "type": "integer"
+        },
+        "issues": {
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "issue_count",
+        "issues",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_mcp_health": {
+      "properties": {
+        "data": {
+          "properties": {
+            "checks": {
+              "type": "array"
+            },
+            "issues_found": {
+              "type": "integer"
+            },
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "details": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "error": {
+          "type": "null"
+        },
+        "issues_fixed": {
+          "type": "integer"
+        },
+        "issues_found": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "warnings": {
+          "type": "array"
+        }
+      },
+      "required": [
+        "data",
+        "details",
+        "error",
+        "issues_fixed",
+        "issues_found",
+        "message",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_project_check": {
+      "properties": {
+        "asset_reference_issue_count": {
+          "type": "integer"
+        },
+        "asset_reference_issues": {
+          "type": "array"
+        },
+        "counts": {
+          "properties": {
+            "folders": {
+              "type": "integer"
+            },
+            "included_files": {
+              "type": "integer"
+            },
+            "resources": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "native_layout": {
+          "type": "boolean"
+        },
+        "ok": {
+          "const": true
+        },
+        "ordering": {
+          "type": "object"
+        },
+        "ordering_ambiguous": {
+          "type": "object"
+        },
+        "problem_count": {
+          "type": "integer"
+        },
+        "problems": {
+          "type": "array"
+        },
+        "warning_count": {
+          "type": "integer"
+        },
+        "warnings": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "counts",
+        "native_layout",
+        "ok",
+        "ordering",
+        "ordering_ambiguous",
+        "problem_count",
+        "problems",
+        "warning_count",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_project_dashboard": {
+      "properties": {
+        "cards": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "counts_by_type": {
+          "properties": {
+            "room": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "ok": {
+          "const": true
+        },
+        "project_name": {
+          "type": "string"
+        },
+        "summary": {
+          "type": "string"
+        },
+        "total_folders": {
+          "type": "integer"
+        },
+        "total_included_files": {
+          "type": "integer"
+        },
+        "total_resources": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cards",
+        "counts_by_type",
+        "ok",
+        "project_name",
+        "summary",
+        "total_folders",
+        "total_included_files",
+        "total_resources"
+      ],
+      "type": "object"
+    },
+    "gm_project_info": {
+      "properties": {
+        "assets": {
+          "properties": {
+            "by_type": {
+              "type": "object"
+            },
+            "folders": {
+              "type": "integer"
+            },
+            "total": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "guide": {
+          "properties": {
+            "change": {
+              "type": "string"
+            },
+            "check": {
+              "type": "string"
+            },
+            "read": {
+              "type": "string"
+            },
+            "run": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "notices": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "project": {
+          "type": "string"
+        },
+        "project_directory": {
+          "type": "string"
+        },
+        "rooms": {
+          "properties": {
+            "first": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "order": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "toolsets": {
+          "properties": {
+            "disabled": {
+              "type": "array"
+            },
+            "enabled": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "updates": {
+          "properties": {
+            "status": {
+              "type": "string"
+            },
+            "update_available": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "version": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "workspace": {
+          "properties": {
+            "folder": {
+              "type": "string"
+            },
+            "git_branch": {
+              "type": "string"
+            },
+            "git_commit": {
+              "type": "string"
+            },
+            "git_linked_worktree": {
+              "type": "boolean"
+            },
+            "project_folder": {
+              "type": [
+                "null",
+                "string"
+              ]
+            }
+          },
+          "type": "object"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "assets",
+        "guide",
+        "notices",
+        "ok",
+        "project",
+        "project_directory",
+        "rooms",
+        "toolsets",
+        "version",
+        "workspace",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_read_asset": {
+      "properties": {
+        "asset_data": {
+          "type": "object"
+        },
+        "asset_data_omitted": {
+          "type": "string"
+        },
+        "asset_type": {
+          "type": "string"
+        },
+        "code": {
+          "type": "string"
+        },
+        "code_files": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "creation_order": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "events": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "folder": {
+          "type": "string"
+        },
+        "instances": {
+          "type": "integer"
+        },
+        "instances_by_layer": {
+          "type": "object"
+        },
+        "layers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "lines": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "parent_object": {},
+        "path": {
+          "type": "string"
+        },
+        "size": {
+          "items": {
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "sprite": {
+          "type": "string"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ok",
+        "path"
+      ],
+      "type": "object"
+    },
+    "gm_resourcetool_validate": {
+      "properties": {
+        "evidence": {
+          "type": "object"
+        },
+        "executed": {
+          "const": true
+        },
+        "ok": {
+          "const": true
+        },
+        "status": {
+          "const": "validated"
+        }
+      },
+      "required": [
+        "evidence",
+        "executed",
+        "ok",
+        "status"
+      ],
+      "type": "object"
+    },
+    "gm_room_instance_add": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_room_instance_list": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "instances": {
+          "type": "object"
+        },
+        "ok": {
+          "const": true
+        },
+        "room": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "count",
+        "instances",
+        "ok",
+        "room"
+      ],
+      "type": "object"
+    },
+    "gm_room_instance_remove": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_room_layer_add": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_room_layer_list": {
+      "properties": {
+        "layers": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "room": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "layers",
+        "ok",
+        "room"
+      ],
+      "type": "object"
+    },
+    "gm_room_layer_remove": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_room_map_validate": {
+      "properties": {
+        "data": {
+          "properties": {
+            "layers_checked": {
+              "type": "integer"
+            },
+            "rooms": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "issue_count": {
+          "type": "integer"
+        },
+        "issues": {
+          "type": "array"
+        },
+        "layers_checked": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "rooms": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "data",
+        "issue_count",
+        "issues",
+        "layers_checked",
+        "ok",
+        "rooms"
+      ],
+      "type": "object"
+    },
+    "gm_room_ops_delete": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "data": {
+              "type": "object"
+            },
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            },
+            "warnings": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout"
+      ],
+      "type": "object"
+    },
+    "gm_room_ops_duplicate": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_room_ops_list": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "rooms": {
+          "properties": {
+            "r_keep": {
+              "type": "string"
+            },
+            "r_main": {
+              "type": "string"
+            },
+            "r_mcp_smoke": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "count",
+        "ok",
+        "rooms"
+      ],
+      "type": "object"
+    },
+    "gm_room_ops_rename": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_room_tilemap_patch": {
+      "properties": {
+        "changes": {
+          "properties": {
+            "count": {
+              "type": "integer"
+            },
+            "samples": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "issues": {
+          "type": "array"
+        },
+        "layer": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "op": {
+          "type": "string"
+        },
+        "room": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "preexisting_issues": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "written": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "changes",
+        "dry_run",
+        "issues",
+        "layer",
+        "ok",
+        "op",
+        "room"
+      ],
+      "type": "object"
+    },
+    "gm_room_tilemap_query": {
+      "properties": {
+        "data": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "issues": {
+          "type": "array"
+        },
+        "layer_count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "room": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "data",
+        "issues",
+        "layer_count",
+        "ok",
+        "room"
+      ],
+      "type": "object"
+    },
+    "gm_run": {
+      "properties": {
+        "background": {
+          "type": "boolean"
+        },
+        "bridge_enabled": {
+          "type": "boolean"
+        },
+        "bridge_error": {
+          "type": "string"
+        },
+        "bridge_port": {},
+        "build_log": {
+          "type": "string"
+        },
+        "build_seconds": {
+          "type": "number"
+        },
+        "bundle_id": {
+          "type": "string"
+        },
+        "connected": {
+          "type": "boolean"
+        },
+        "endpoint": {},
+        "exe_path": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "platform": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "runtime_version": {
+          "type": "string"
+        },
+        "snapshot": {
+          "properties": {
+            "mode": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bridge_enabled",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_run_command": {
+      "properties": {
+        "command": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "command",
+        "message",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_run_log": {
+      "properties": {
+        "label": {
+          "type": "string"
+        },
+        "lines": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "log": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "screenshots": {
+          "type": "array"
+        },
+        "total_lines": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "label",
+        "lines",
+        "log",
+        "ok",
+        "total_lines"
+      ],
+      "type": "object"
+    },
+    "gm_run_logs": {
+      "properties": {
+        "connected": {
+          "const": true
+        },
+        "log_count": {
+          "type": "integer"
+        },
+        "logs": {
+          "type": "array"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "connected",
+        "log_count",
+        "logs",
+        "message",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_run_status": {
+      "properties": {
+        "bridge_port": {},
+        "exe_path": {
+          "type": "string"
+        },
+        "has_session": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "platform": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "started_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "has_session",
+        "message",
+        "ok",
+        "running"
+      ],
+      "type": "object"
+    },
+    "gm_run_stop": {
+      "properties": {
+        "bridge_stopped": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "stopped": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "bridge_stopped",
+        "message",
+        "ok",
+        "stopped"
+      ],
+      "type": "object"
+    },
+    "gm_runtime_list": {
+      "properties": {
+        "active_version": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "pinned_version": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "runtimes": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "active_version",
+        "count",
+        "ok",
+        "pinned_version",
+        "runtimes"
+      ],
+      "type": "object"
+    },
+    "gm_runtime_pin": {
+      "properties": {
+        "error": {
+          "type": "null"
+        },
+        "ok": {
+          "const": true
+        },
+        "pinned_version": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "error",
+        "ok",
+        "pinned_version",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_runtime_unpin": {
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "message",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_runtime_verify": {
+      "properties": {
+        "checks": {
+          "properties": {
+            "igor_executable": {
+              "type": "boolean"
+            },
+            "license_found": {
+              "type": "boolean"
+            },
+            "runtime_exists": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "discovery_diagnostics": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "issues": {
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "selection_note": {
+          "type": [
+            "null",
+            "string"
+          ]
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "checks",
+        "discovery_diagnostics",
+        "issues",
+        "ok",
+        "selection_note",
+        "version"
+      ],
+      "type": "object"
+    },
+    "gm_safe_delete": {
+      "properties": {
+        "asset_path": {
+          "type": "string"
+        },
+        "deleted": {
+          "type": "boolean"
+        },
+        "deleted_code_files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "dependencies": {
+          "properties": {
+            "code_reference": {
+              "type": "object"
+            },
+            "contains": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "dependency_count": {
+          "type": "integer"
+        },
+        "detached_references": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "final_validation": {
+          "properties": {
+            "asset_absent": {
+              "type": "boolean"
+            },
+            "deleted": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "force": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "next": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "remove_with": {
+          "type": "string"
+        },
+        "room_instances": {
+          "properties": {
+            "r_play": {
+              "type": "array"
+            },
+            "r_start": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "preexisting_issues": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "updated_order_files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "would_be_blocked": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "asset_path",
+        "deleted",
+        "dependencies",
+        "dependency_count",
+        "dry_run",
+        "message",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_search_references": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "results": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "count",
+        "ok",
+        "results"
+      ],
+      "type": "object"
+    },
+    "gm_snapshot_compile": {
+      "properties": {
+        "attempt": {
+          "type": "integer"
+        },
+        "build_log": {
+          "type": "string"
+        },
+        "build_seconds": {
+          "type": "number"
+        },
+        "errors": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "finished": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "max_attempts": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "next": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        },
+        "run_seconds": {
+          "type": "number"
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "runtime_version": {
+          "type": "string"
+        },
+        "snapshot": {
+          "properties": {
+            "mode": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "stage": {
+          "type": "string"
+        },
+        "stage_seconds": {
+          "type": "number"
+        },
+        "stages": {
+          "type": "object"
+        },
+        "stages_done": {
+          "properties": {
+            "starting": {
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "status": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "ok",
+        "operation",
+        "status"
+      ],
+      "type": "object"
+    },
+    "gm_sprite_add_frame": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "data": {
+              "type": "object"
+            },
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_sprite_duplicate_frame": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_sprite_frame_count": {
+      "properties": {
+        "frame_count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "sprite": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "frame_count",
+        "ok",
+        "sprite"
+      ],
+      "type": "object"
+    },
+    "gm_sprite_import_strip": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_sprite_remove_frame": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_test_run": {
+      "properties": {
+        "build_log": {
+          "type": "string"
+        },
+        "build_seconds": {
+          "type": "number"
+        },
+        "finished": {
+          "type": "boolean"
+        },
+        "label": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        },
+        "result_line": {
+          "type": "string"
+        },
+        "run_log": {
+          "type": "string"
+        },
+        "run_seconds": {
+          "type": "number"
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "runtime_version": {
+          "type": "string"
+        },
+        "screenshots": {
+          "type": "array"
+        },
+        "snapshot": {
+          "properties": {
+            "mode": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "stages": {
+          "type": "object"
+        },
+        "status": {
+          "type": "string"
+        },
+        "test_lines": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "waited_seconds": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "ok",
+        "operation",
+        "status"
+      ],
+      "type": "object"
+    },
+    "gm_texture_group_assign": {
+      "properties": {
+        "changed_files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "details": {
+          "properties": {
+            "assets_changed": {
+              "type": "integer"
+            },
+            "assets_skipped": {
+              "type": "array"
+            },
+            "configs": {},
+            "from_group": {},
+            "group_name": {
+              "type": "string"
+            },
+            "include_top_level": {
+              "type": "boolean"
+            },
+            "update_existing_configs": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "project_directory": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "warnings": {
+          "type": "array"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changed_files",
+        "details",
+        "dry_run",
+        "message",
+        "ok",
+        "project_directory",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_texture_group_create": {
+      "properties": {
+        "changed_files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "details": {
+          "properties": {
+            "template": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "project_directory": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "warnings": {
+          "type": "array"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "project_directory",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_texture_group_delete": {
+      "properties": {
+        "changed_files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "details": {
+          "properties": {
+            "affected_assets": {
+              "type": "array"
+            },
+            "assets_changed": {
+              "type": "integer"
+            },
+            "assets_skipped": {
+              "type": "array"
+            },
+            "blocked": {
+              "type": "boolean"
+            },
+            "final_validation": {
+              "type": "object"
+            },
+            "name": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            },
+            "preflight": {
+              "type": "object"
+            },
+            "ready": {
+              "type": "boolean"
+            },
+            "reassign_to": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "references_found": {
+              "type": "array"
+            },
+            "resolution_required": {},
+            "revalidation": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "project_directory": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "cleared_pending_compile_verification": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "warnings": {
+          "type": "array"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changed_files",
+        "details",
+        "dry_run",
+        "message",
+        "ok",
+        "project_directory",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_texture_group_list": {
+      "properties": {
+        "configs": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "texture_groups": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "configs",
+        "count",
+        "ok",
+        "texture_groups",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_texture_group_members": {
+      "properties": {
+        "by_asset_type": {
+          "properties": {
+            "sprite": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "by_config": {
+          "type": "object"
+        },
+        "count": {
+          "type": "integer"
+        },
+        "group_name": {
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "by_asset_type",
+        "by_config",
+        "count",
+        "group_name",
+        "members",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_texture_group_read": {
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "project_directory": {
+          "type": "string"
+        },
+        "texture_group": {
+          "type": "object"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "project_directory",
+        "texture_group",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_texture_group_rename": {
+      "properties": {
+        "changed_files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "details": {
+          "properties": {
+            "assets_changed": {
+              "type": "integer"
+            },
+            "assets_unchanged": {
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "project_directory": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "warnings": {
+          "type": "array"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changed_files",
+        "details",
+        "dry_run",
+        "message",
+        "ok",
+        "project_directory",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_texture_group_scan": {
+      "properties": {
+        "groups_defined": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "groups_referenced": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mismatched_assets": {
+          "type": "array"
+        },
+        "missing_groups_referenced": {
+          "type": "object"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "groups_defined",
+        "groups_referenced",
+        "mismatched_assets",
+        "missing_groups_referenced",
+        "ok"
+      ],
+      "type": "object"
+    },
+    "gm_texture_group_update": {
+      "properties": {
+        "changed_files": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "details": {
+          "properties": {
+            "patched_keys": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "project_directory": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "warnings": {
+          "type": "array"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changed_files",
+        "details",
+        "dry_run",
+        "message",
+        "ok",
+        "project_directory",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_vcs_stage": {
+      "properties": {
+        "committed": {
+          "type": "boolean"
+        },
+        "ok": {
+          "const": true
+        },
+        "staged": {
+          "type": "array"
+        },
+        "staged_count": {
+          "type": "integer"
+        },
+        "yyp_entries": {},
+        "yyp_mode": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "committed",
+        "ok",
+        "staged",
+        "staged_count",
+        "yyp_entries",
+        "yyp_mode"
+      ],
+      "type": "object"
+    },
+    "gm_verification_flush": {
+      "properties": {
+        "cleared_pending_compile_verification": {
+          "properties": {
+            "first_pending_at": {
+              "type": "string"
+            },
+            "last_pending_at": {
+              "type": "string"
+            },
+            "operation_count": {
+              "type": "integer"
+            },
+            "operations": {
+              "type": "array"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "tools": {
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "compile_verification": {
+          "properties": {
+            "elapsed_seconds": {
+              "type": "number"
+            },
+            "exit_code": {
+              "type": "integer"
+            },
+            "mode": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            },
+            "platform": {
+              "type": "string"
+            },
+            "runtime": {
+              "type": "string"
+            },
+            "stderr_tail": {
+              "type": "string"
+            },
+            "stdout_tail": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "compiled": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
+        },
+        "mode": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "pending_compile_verification": {},
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "compiled",
+        "mode",
+        "ok",
+        "pending_compile_verification"
+      ],
+      "type": "object"
+    },
+    "gm_verification_status": {
+      "properties": {
+        "mode": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "pending_compile_verification": {
+          "properties": {
+            "first_pending_at": {
+              "type": "string"
+            },
+            "last_pending_at": {
+              "type": "string"
+            },
+            "operation_count": {
+              "type": "integer"
+            },
+            "operations": {
+              "type": "array"
+            },
+            "required": {
+              "type": "boolean"
+            },
+            "tools": {
+              "type": "array"
+            }
+          },
+          "type": [
+            "null",
+            "object"
+          ]
+        },
+        "project_root": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "ok",
+        "pending_compile_verification",
+        "project_root"
+      ],
+      "type": "object"
+    },
+    "gm_workflow_duplicate": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_workflow_rename": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "result",
+        "stdout",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_workflow_swap_sprite": {
+      "properties": {
+        "elapsed_seconds": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "result": {
+          "properties": {
+            "message": {
+              "type": "string"
+            },
+            "ok": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "message",
+            "ok"
+          ],
+          "type": "object"
+        },
+        "stdout": {
+          "type": "string"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "elapsed_seconds",
+        "ok",
+        "transaction"
+      ],
+      "type": "object"
+    },
+    "gm_yyp_normalize_order": {
+      "properties": {
+        "changed": {
+          "type": "boolean"
+        },
+        "changed_lines": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "pending_compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "changed",
+        "changed_lines",
+        "ok",
+        "transaction",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_yyp_register": {
+      "properties": {
+        "already_registered": {
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "registered": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "already_registered",
+        "ok",
+        "registered",
+        "transaction",
+        "yyp"
+      ],
+      "type": "object"
+    },
+    "gm_yyp_unregister": {
+      "properties": {
+        "not_registered": {
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        },
+        "transaction": {
+          "properties": {
+            "changes": {
+              "type": "object"
+            },
+            "committed": {
+              "type": "boolean"
+            },
+            "compile_verification": {
+              "type": "object"
+            },
+            "verification_policy": {
+              "type": "object"
+            }
+          },
+          "type": "object"
+        },
+        "unregistered": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "yyp": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "not_registered",
+        "ok",
+        "transaction",
+        "unregistered",
+        "yyp"
+      ],
+      "type": "object"
+    }
+  }
+}
