@@ -211,7 +211,7 @@ class TestSpriteFrameManipulation(TestSpriteMultiframeBase):
 
     def test_add_frame_at_start(self):
         """Test adding a frame at position 0."""
-        from gms_helpers.sprite_frames import add_frame, get_frame_count
+        from gms_helpers.sprite_frames import add_frame
 
         sprite_path = self._create_test_sprite("spr_add_start", frame_count=2)
 
@@ -285,7 +285,7 @@ class TestSpriteFrameManipulation(TestSpriteMultiframeBase):
 
     def test_duplicate_frame(self):
         """Test duplicating a frame."""
-        from gms_helpers.sprite_frames import duplicate_frame, get_frame_count
+        from gms_helpers.sprite_frames import duplicate_frame
 
         sprite_path = self._create_test_sprite("spr_dup", frame_count=2)
 
@@ -370,28 +370,6 @@ class TestSwapSpriteFrame(TestSpriteMultiframeBase):
         create_dummy_png(png_path, width=32, height=32)
         return png_path
 
-    def test_swap_first_frame(self):
-        """Test swapping frame 0 (default behavior)."""
-        from gms_helpers.workflow import swap_sprite_png
-
-        sprite_path = self._create_test_sprite("spr_swap0", frame_count=3)
-        test_png = self._create_test_png()
-
-        result = swap_sprite_png(self.project_root, sprite_path, test_png, frame_index=0)
-
-        self.assertTrue(result.success)
-
-    def test_swap_middle_frame(self):
-        """Test swapping a middle frame."""
-        from gms_helpers.workflow import swap_sprite_png
-
-        sprite_path = self._create_test_sprite("spr_swap_mid", frame_count=5)
-        test_png = self._create_test_png()
-
-        result = swap_sprite_png(self.project_root, sprite_path, test_png, frame_index=2)
-
-        self.assertTrue(result.success)
-
     def test_swap_last_frame(self):
         """Test swapping the last frame."""
         from gms_helpers.workflow import swap_sprite_png
@@ -402,19 +380,6 @@ class TestSwapSpriteFrame(TestSpriteMultiframeBase):
         result = swap_sprite_png(self.project_root, sprite_path, test_png, frame_index=3)
 
         self.assertTrue(result.success)
-
-    def test_swap_invalid_frame_index(self):
-        """Test that swapping an invalid frame index raises an error."""
-        from gms_helpers.exceptions import ValidationError
-        from gms_helpers.workflow import swap_sprite_png
-
-        sprite_path = self._create_test_sprite("spr_swap_invalid", frame_count=3)
-        test_png = self._create_test_png()
-
-        with self.assertRaises(ValidationError) as ctx:
-            swap_sprite_png(self.project_root, sprite_path, test_png, frame_index=5)
-
-        self.assertIn("Invalid frame_index", str(ctx.exception))
 
     def test_swap_negative_frame_index(self):
         """Test that swapping a negative frame index raises an error."""

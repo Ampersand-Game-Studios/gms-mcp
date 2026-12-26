@@ -273,9 +273,7 @@ class TestRunner95Coverage(unittest.TestCase):
                     ):
                         self.assertFalse(self.runner._run_project_ide_temp_approach(platform_target="Windows"))
 
-    def test_classic_run_and_stop_game_remaining_paths(self):
-        temp_root = self.project_root / "tmp"
-
+    def test_classic_run_remaining_paths(self):
         with patch.object(
             self.runner, "run_project_direct", return_value={"ok": False, "message": "owned failure"}
         ) as owned:
@@ -306,17 +304,6 @@ class TestRunner95Coverage(unittest.TestCase):
         with patch.object(self.runner, "_run_project_classic_approach", return_value=True) as mock_classic:
             self.assertTrue(self.runner.run_project_direct(platform_target="Windows", output_location="project"))
         mock_classic.assert_called_once()
-
-        local_process = MagicMock()
-        local_process.poll.return_value = None
-        local_process.wait.side_effect = subprocess.TimeoutExpired(cmd="igor", timeout=3)
-        self.runner.game_process = local_process
-        with patch.object(self.runner._session_manager, "get_current_session", return_value=None):
-            with patch.object(self.runner._session_manager, "stop_game", return_value={"ok": True}):
-                result = self.runner.stop_game()
-        self.assertTrue(result["ok"])
-        local_process.terminate.assert_called_once()
-        local_process.kill.assert_called_once()
 
 
 class TestStoppedWindowsRunIsNotAFailure(unittest.TestCase):

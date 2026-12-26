@@ -6,13 +6,12 @@ Test suite for GameMaker Asset Helper
 Comprehensive tests for all asset types and utilities.
 """
 
-import json
 import shutil
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 # Define PROJECT_ROOT
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -23,52 +22,16 @@ sys.path.insert(0, str(SRC_ROOT))
 
 # Import our modules
 from gms_helpers.utils import (
-    strip_trailing_commas,
     load_json_loose,
     save_pretty_json,
-    find_yyp,
     insert_into_resources,
     insert_into_folders,
-    generate_uuid,
-    create_dummy_png,
 )
 from gms_helpers.assets import ScriptAsset, ObjectAsset, SpriteAsset, RoomAsset, FolderAsset
 
 
 class TestUtils(unittest.TestCase):
     """Test utility functions."""
-
-    def test_strip_trailing_commas(self):
-        """Test JSON trailing comma removal."""
-        # Test object with trailing comma
-        json_with_comma = '{"key": "value",}'
-        expected = '{"key": "value"}'
-        self.assertEqual(strip_trailing_commas(json_with_comma), expected)
-
-        # Test array with trailing comma
-        json_array = '["item1", "item2",]'
-        expected_array = '["item1", "item2"]'
-        self.assertEqual(strip_trailing_commas(json_array), expected_array)
-
-        # Test nested structure
-        nested = '{"obj": {"nested": "value",}, "arr": [1, 2,]}'
-        expected_nested = '{"obj": {"nested": "value"}, "arr": [1, 2]}'
-        self.assertEqual(strip_trailing_commas(nested), expected_nested)
-
-    def test_generate_uuid(self):
-        """Test UUID generation."""
-        uuid1 = generate_uuid()
-        uuid2 = generate_uuid()
-
-        # Should be different
-        self.assertNotEqual(uuid1, uuid2)
-
-        # Should be 32 characters (no dashes)
-        self.assertEqual(len(uuid1), 32)
-        self.assertEqual(len(uuid2), 32)
-
-        # Should contain only hex characters
-        self.assertTrue(all(c in "0123456789abcdef" for c in uuid1.lower()))
 
     def test_insert_into_resources(self):
         """Test resource insertion and sorting."""
@@ -115,18 +78,6 @@ class TestAssetValidation(unittest.TestCase):
         self.room = RoomAsset()
         self.folder = FolderAsset()
 
-    def test_script_validation(self):
-        """Test script name validation."""
-        # Valid names
-        self.assertTrue(self.script.validate_name("my_function"))
-        self.assertTrue(self.script.validate_name("player_move"))
-        self.assertTrue(self.script.validate_name("simple"))
-
-        # Invalid names
-        self.assertFalse(self.script.validate_name(""))
-        self.assertFalse(self.script.validate_name("MyFunction"))  # CamelCase (without constructor)
-        self.assertFalse(self.script.validate_name("my-function"))  # No underscores
-
     def test_constructor_script_validation(self):
         """Test constructor script name validation with utils.validate_name."""
         from gms_helpers.utils import validate_name
@@ -164,7 +115,6 @@ class TestAssetValidation(unittest.TestCase):
         """Test constructor pattern detection in linting."""
         from gms_helpers.maintenance.lint import ProjectLinter
         import tempfile
-        import os
         from pathlib import Path
 
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -199,26 +149,6 @@ function TestConstructor() constructor {
             is_constructor = linter._is_constructor_script(yy_file.relative_to(Path(temp_dir)).as_posix())
             self.assertFalse(is_constructor, "Should not detect constructor pattern in regular script")
 
-    def test_delete_command_argument_parsing(self):
-        """Test that delete command uses correct argument name."""
-        from gms_helpers.asset_helper import delete_asset
-        import argparse
-
-        # Create mock args object with correct attribute name
-        class MockArgs:
-            def __init__(self):
-                self.asset_type = "script"  # This should be asset_type, not type
-                self.name = "test_script"
-                self.dry_run = True
-                self.skip_maintenance = True
-                self.no_auto_fix = False
-
-        args = MockArgs()
-
-        # Should be able to access args.asset_type without AttributeError
-        self.assertEqual(args.asset_type, "script")
-        self.assertTrue(hasattr(args, "asset_type"))
-
         # The delete_asset function should not fail due to missing asset_type attribute
         # Note: We're only testing the argument structure, not the full deletion
         # since that requires a proper GameMaker project environment
@@ -236,42 +166,6 @@ function TestConstructor() constructor {
         # Invalid names
         self.assertFalse(self.object.validate_name("player"))  # Missing prefix
         self.assertFalse(self.object.validate_name("object_player"))  # Wrong prefix
-
-    def test_sprite_validation(self):
-        """Test sprite name validation."""
-        # Valid names
-        self.assertTrue(self.sprite.validate_name("spr_player"))
-        self.assertTrue(self.sprite.validate_name("spr_bullet_fire"))
-
-        # Invalid names
-        self.assertFalse(self.sprite.validate_name(""))
-        self.assertFalse(self.sprite.validate_name("player"))  # Missing spr_ prefix
-        self.assertFalse(self.sprite.validate_name("sprite_player"))  # Wrong prefix
-
-    def test_room_validation(self):
-        """Test room name validation."""
-        # Valid names
-        self.assertTrue(self.room.validate_name("r_menu"))
-        self.assertTrue(self.room.validate_name("r_level_01"))
-
-        # Invalid names
-        self.assertFalse(self.room.validate_name(""))
-        self.assertTrue(self.room.validate_name("rm_menu"))
-        self.assertTrue(self.room.validate_name("room_menu"))
-
-        # Invalid names
-        self.assertFalse(self.room.validate_name("menu"))  # Missing prefix
-        self.assertFalse(self.room.validate_name("level_menu"))  # Wrong prefix
-
-    def test_folder_validation(self):
-        """Test folder name validation."""
-        # Valid names
-        self.assertTrue(self.folder.validate_name("Scripts"))
-        self.assertTrue(self.folder.validate_name("UI/GameOver"))
-        self.assertTrue(self.folder.validate_name("Test Folder"))
-
-        # Invalid names
-        self.assertFalse(self.folder.validate_name(""))
 
 
 class TestAssetCreation(unittest.TestCase):

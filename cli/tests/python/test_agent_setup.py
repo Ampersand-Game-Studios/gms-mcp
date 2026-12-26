@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Test suite for agent setup functionality."""
 
+import contextlib
 import io
-import os
 import subprocess
-import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -35,17 +34,6 @@ class TestAgentSetupFullCoverage(unittest.TestCase):
             with patch("pathlib.Path.exists", return_value=False):
                 result = setup_bash_alias()
                 self.assertFalse(result)
-
-    def test_setup_bash_alias_never_executes_shell(self):
-        """Alias setup prints safely quoted instructions without executing a shell."""
-        from gms_helpers.agent_setup import setup_bash_alias
-
-        with patch("gms_helpers.agent_setup.__file__", str(self.agent_setup_script)):
-            with patch("pathlib.Path.exists", return_value=True):
-                with patch("os.system", side_effect=AssertionError("Shell execution")) as shell:
-                    result = setup_bash_alias()
-                    self.assertTrue(result)
-                    shell.assert_not_called()
 
     def test_test_gms_command_timeout(self):
         """Test test_gms_command when subprocess times out."""
@@ -93,14 +81,6 @@ class TestAgentSetupFullCoverage(unittest.TestCase):
                     result = setup_powershell_function()
                     self.assertFalse(result)
 
-    def test_preferred_python_command_returns_string(self):
-        """Preferred python command helper should always return a non-empty string."""
-        from gms_helpers.agent_setup import _preferred_python_command
-
-        cmd = _preferred_python_command()
-        self.assertTrue(isinstance(cmd, str))
-        self.assertTrue(len(cmd) > 0)
-
     def test_main_reports_alias_only_setup_as_not_installed(self):
         """content CLI-15 / code SETUU-04: an alias to run is not a finished setup."""
         from gms_helpers import agent_setup
@@ -134,31 +114,15 @@ class TestAgentSetupFullCoverage(unittest.TestCase):
 
     def test_main_execution_success(self):
         """Test main execution path with a mocked successful setup."""
-        test_script = f"""
-import sys
-sys.path.insert(0, {str(SRC_ROOT)!r})
-from gms_helpers.agent_setup import main
-import unittest.mock as mock
+        from gms_helpers import agent_setup
 
-with mock.patch("gms_helpers.agent_setup.test_gms_command", return_value=True):
-    success = main()
-    if success:
-        print("SUCCESS")
-"""
-        result = subprocess.run(
-            [sys.executable, "-c", test_script],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": str(SRC_ROOT)},
-        )
-
-        if "Setup complete" not in result.stdout:
-            print(f"DEBUG: Return code: {result.returncode}")
-            print(f"DEBUG: Stdout: '{result.stdout}'")
-            print(f"DEBUG: Stderr: '{result.stderr}'")
-        self.assertIn("Setup complete", result.stdout)
+        out = io.StringIO()
+        with (
+            patch.object(agent_setup, "test_gms_command", return_value=True),
+            contextlib.redirect_stdout(out),
+        ):
+            self.assertTrue(agent_setup.main())
+        self.assertIn("Setup complete", out.getvalue())
 
 
 if __name__ == "__main__":

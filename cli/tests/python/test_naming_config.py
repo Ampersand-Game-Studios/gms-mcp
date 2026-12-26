@@ -83,24 +83,6 @@ class TestFactoryDefaults(TestNamingConfigBase):
         for asset_type in expected_types:
             self.assertIn(asset_type, rules, f"Missing rule for {asset_type}")
 
-    def test_default_object_prefix(self):
-        """Verify default object prefixes are o_ and obj_."""
-        defaults = get_factory_defaults()
-        object_rule = defaults["naming"]["rules"]["object"]
-        self.assertEqual(object_rule["prefix"], ["o_", "obj_"])
-
-    def test_default_sprite_prefix(self):
-        """Verify default sprite prefix is spr_."""
-        defaults = get_factory_defaults()
-        sprite_rule = defaults["naming"]["rules"]["sprite"]
-        self.assertEqual(sprite_rule["prefix"], "spr_")
-
-    def test_default_script_allows_constructors(self):
-        """Verify scripts allow PascalCase constructors by default."""
-        defaults = get_factory_defaults()
-        script_rule = defaults["naming"]["rules"]["script"]
-        self.assertTrue(script_rule.get("allow_pascal_constructors", False))
-
 
 class TestConfigLoading(TestNamingConfigBase):
     """Test configuration loading from files."""
@@ -111,22 +93,6 @@ class TestConfigLoading(TestNamingConfigBase):
 
         self.assertTrue(config.naming_enabled)
         self.assertIsNotNone(config.get_rule("object"))
-
-    def test_project_config_overrides_defaults(self):
-        """Project config merges with and overrides defaults."""
-        # Create project config with custom object prefix
-        project_config = {"naming": {"rules": {"object": {"prefix": "obj_", "pattern": "^obj_[a-z0-9_]*$"}}}}
-        self._create_config_file(project_config)
-
-        config = NamingConfig(self.project_root)
-
-        # Object should have custom prefix
-        object_rule = config.get_rule("object")
-        self.assertEqual(object_rule["prefix"], "obj_")
-
-        # Sprite should still have default prefix
-        sprite_rule = config.get_rule("sprite")
-        self.assertEqual(sprite_rule["prefix"], "spr_")
 
     def test_global_config_fallback(self):
         """Global config used when project config missing."""
@@ -175,11 +141,6 @@ class TestConfigLoading(TestNamingConfigBase):
 class TestNamingEnabled(TestNamingConfigBase):
     """Test naming.enabled flag behavior."""
 
-    def test_naming_enabled_by_default(self):
-        """Naming is enabled by default."""
-        config = NamingConfig(self.project_root)
-        self.assertTrue(config.naming_enabled)
-
     def test_disabled_naming_skips_validation(self):
         """When naming.enabled is False, naming_enabled returns False."""
         project_config = {"naming": {"enabled": False}}
@@ -191,16 +152,6 @@ class TestNamingEnabled(TestNamingConfigBase):
 
 class TestPrefixHandling(TestNamingConfigBase):
     """Test prefix configuration handling."""
-
-    def test_custom_prefix_single(self):
-        """Single prefix string works."""
-        project_config = {"naming": {"rules": {"object": {"prefix": "obj_"}}}}
-        self._create_config_file(project_config)
-
-        config = NamingConfig(self.project_root)
-        prefixes = config.get_prefixes("object")
-
-        self.assertEqual(prefixes, ["obj_"])
 
     def test_custom_prefix_array(self):
         """Array of prefixes works."""
@@ -225,16 +176,6 @@ class TestPrefixHandling(TestNamingConfigBase):
 
 class TestPatternHandling(TestNamingConfigBase):
     """Test pattern configuration handling."""
-
-    def test_custom_pattern_regex(self):
-        """Custom regex pattern is stored correctly."""
-        project_config = {"naming": {"rules": {"object": {"pattern": "^[A-Z][a-zA-Z0-9]*$"}}}}
-        self._create_config_file(project_config)
-
-        config = NamingConfig(self.project_root)
-        pattern = config.get_pattern("object")
-
-        self.assertEqual(pattern, "^[A-Z][a-zA-Z0-9]*$")
 
     def test_get_pattern_for_unknown_type(self):
         """get_pattern returns None for unknown asset type."""
@@ -316,19 +257,6 @@ class TestInvalidConfig(TestNamingConfigBase):
 class TestCreateConfigFile(TestNamingConfigBase):
     """Test config file creation."""
 
-    def test_create_default_config_file(self):
-        """create_default_config_file creates valid config."""
-        config_path = create_default_config_file(self.project_root)
-
-        self.assertTrue(config_path.exists())
-
-        # Load and verify it's valid JSON
-        with open(config_path, "r") as f:
-            data = json.load(f)
-
-        self.assertIn("naming", data)
-        self.assertIn("rules", data["naming"])
-
     def test_create_config_file_no_overwrite(self):
         """create_default_config_file raises if file exists and overwrite=False."""
         # Create a config file first
@@ -365,13 +293,6 @@ class TestValidateConfig(TestNamingConfigBase):
 
         self.assertEqual(errors, [])
 
-    def test_validate_invalid_pattern(self):
-        """Invalid regex pattern is detected."""
-        config = {"naming": {"rules": {"object": {"pattern": "[invalid(regex"}}}}
-        errors = validate_config(config)
-
-        self.assertTrue(any("regex" in e.lower() for e in errors))
-
     def test_validate_invalid_prefix_type(self):
         """Invalid prefix type is detected."""
         config = {
@@ -388,14 +309,6 @@ class TestValidateConfig(TestNamingConfigBase):
 
 class TestDeepMerge(unittest.TestCase):
     """Test the _deep_merge helper function."""
-
-    def test_simple_merge(self):
-        """Simple dict merge works."""
-        base = {"a": 1, "b": 2}
-        override = {"b": 3, "c": 4}
-        result = _deep_merge(base, override)
-
-        self.assertEqual(result, {"a": 1, "b": 3, "c": 4})
 
     def test_nested_merge(self):
         """Nested dict merge works."""

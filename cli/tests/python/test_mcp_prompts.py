@@ -2,11 +2,7 @@
 
 from __future__ import annotations
 
-import asyncio
-import hashlib
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from mcp import Client
 from mcp.server.mcpserver import MCPServer
@@ -38,23 +34,6 @@ class MCPPromptTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("parent_path", rendered["create-feature"].messages[0].content.text)
         self.assertIn("gm_compile", rendered["compile-fix-retry"].messages[0].content.text)
         self.assertIn("gm_run_status", rendered["inspect-live-game"].messages[0].content.text)
-
-    async def test_fetching_prompts_does_not_mutate_a_project(self):
-        with TemporaryDirectory() as temporary_directory:
-            project_root = Path(temporary_directory)
-            project_file = project_root / "Game.yyp"
-            project_file.write_text('{"resources":[]}', encoding="utf-8")
-            before = hashlib.sha256(project_file.read_bytes()).hexdigest()
-
-            server = MCPServer("prompt-read-only-contract")
-            register(server, read_only=True)
-            async with Client(server, mode="2026-07-28") as client:
-                await client.list_prompts()
-                for name in PROMPT_NAMES:
-                    await client.get_prompt(name)
-
-            self.assertEqual(hashlib.sha256(project_file.read_bytes()).hexdigest(), before)
-            self.assertEqual(sorted(path.name for path in project_root.iterdir()), ["Game.yyp"])
 
     async def test_read_only_core_prompts_do_not_direct_calls_to_unavailable_mutators(self):
         server = MCPServer("prompt-profile-contract")

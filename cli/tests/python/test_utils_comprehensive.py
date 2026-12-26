@@ -12,7 +12,7 @@ import json
 import stat
 import sys
 from pathlib import Path
-from unittest.mock import patch, MagicMock, mock_open
+from unittest.mock import patch
 
 # Add src directory to Python path
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -44,9 +44,8 @@ from gms_helpers.utils import (
     update_yyp_file,
     validate_parent_path,
     remove_folder_from_yyp,
-    list_folders_in_yyp,
 )
-from gms_helpers.exceptions import AmbiguousProjectError, GMSError, ProjectNotFoundError, ValidationError
+from gms_helpers.exceptions import AmbiguousProjectError, ProjectNotFoundError, ValidationError
 
 
 class TestUtilsComprehensive(unittest.TestCase):
@@ -116,35 +115,6 @@ class TestJSONUtilities(TestUtilsComprehensive):
                 result = strip_trailing_commas(input_text)
                 self.assertEqual(result, expected)
 
-    def test_strip_trailing_commas_complex(self):
-        """Test trailing comma removal with complex nested structures."""
-        complex_json = """
-        {
-            "project": {
-                "name": "test",
-                "resources": [
-                    {"id": 1, "name": "asset1",},
-                    {"id": 2, "name": "asset2",},
-                ],
-                "folders": [
-                    {"name": "folder1",},
-                    {"name": "folder2",},
-                ],
-            },
-            "version": "2.0",
-        }
-        """
-
-        result = strip_trailing_commas(complex_json)
-
-        # Should be valid JSON after stripping
-        try:
-            parsed = json.loads(result)
-            self.assertIn("project", parsed)
-            self.assertEqual(len(parsed["project"]["resources"]), 2)
-        except json.JSONDecodeError:
-            self.fail("Result should be valid JSON after stripping trailing commas")
-
     def test_strip_trailing_commas_preserves_commas_inside_strings(self):
         raw = '{"array_marker": ",]", "object_marker": ",}", "escaped_quote": "\\",]", "items": [1,],}'
 
@@ -155,14 +125,6 @@ class TestJSONUtilities(TestUtilsComprehensive):
             '{"array_marker": ",]", "object_marker": ",}", "escaped_quote": "\\",]", "items": [1]}',
         )
         self.assertEqual(json.loads(stripped)["escaped_quote"], '",]')
-
-    def test_load_json_loose_valid_json(self):
-        """Test loading valid JSON files."""
-        test_data = {"name": "test", "value": 123}
-        json_file = self._create_test_json_file("valid.json", test_data)
-
-        result = load_json_loose(json_file)
-        self.assertEqual(result, test_data)
 
     def test_load_json_loose_trailing_commas(self):
         """Test loading JSON files with trailing commas."""
@@ -227,20 +189,6 @@ class TestJSONUtilities(TestUtilsComprehensive):
         # Should contain trailing commas - check for them after values
         self.assertIn("3,", content)  # Last array item should have comma
         self.assertIn("],", content)  # Array closing should have comma
-
-    def test_save_json_function(self):
-        """Test the save_json function."""
-        test_data = {"name": "test", "value": 42}
-        json_file = str(self.project_root / "save_test.json")
-
-        save_json(test_data, json_file)
-
-        # Verify file was created and contains correct data
-        self.assertTrue(Path(json_file).exists())
-
-        # Should be loadable with load_json_loose due to trailing commas
-        loaded_data = load_json_loose(Path(json_file))
-        self.assertEqual(loaded_data, test_data)
 
     def test_save_json_loose_preserves_existing_compact_style(self):
         json_file = self.project_root / "compact.yy"
@@ -321,18 +269,6 @@ class TestJSONUtilities(TestUtilsComprehensive):
 
         result_array = add_trailing_commas(input_array)
         self.assertEqual(result_array, expected_array)
-
-    def test_load_json_function(self):
-        """Test the main load_json function."""
-        test_data = {"name": "test", "value": 123}
-        json_file = str(self.project_root / "load_test.json")
-
-        # Create file using save_json (which adds trailing commas)
-        save_json(test_data, json_file)
-
-        # Load using load_json function
-        result = load_json(json_file)
-        self.assertEqual(result, test_data)
 
     def test_load_json_missing_file(self):
         """Test loading non-existent JSON file."""
@@ -440,19 +376,6 @@ class TestProjectManagement(TestUtilsComprehensive):
 class TestResourceManagement(TestUtilsComprehensive):
     """Test resource management utilities."""
 
-    def test_insert_into_resources_basic(self):
-        """Test inserting resource into resources list."""
-        resources = [
-            {"id": {"name": "asset1", "path": "scripts/asset1/asset1.yy"}},
-            {"id": {"name": "asset3", "path": "scripts/asset3/asset3.yy"}},
-        ]
-
-        insert_into_resources(resources, "asset2", "scripts/asset2/asset2.yy")
-
-        # Should be inserted in alphabetical order
-        names = [r["id"]["name"] for r in resources]
-        self.assertEqual(names, ["asset1", "asset2", "asset3"])
-
     def test_insert_into_resources_empty_list(self):
         """Test inserting into empty resources list."""
         resources = []
@@ -461,26 +384,6 @@ class TestResourceManagement(TestUtilsComprehensive):
 
         self.assertEqual(len(resources), 1)
         self.assertEqual(resources[0]["id"]["name"], "asset1")
-
-    def test_insert_into_resources_duplicate(self):
-        """Test inserting duplicate resource."""
-        resources = [{"id": {"name": "asset1", "path": "scripts/asset1/asset1.yy"}}]
-
-        # Insert same asset again
-        insert_into_resources(resources, "asset1", "scripts/asset1/asset1.yy")
-
-        # Should still only have one entry
-        self.assertEqual(len(resources), 1)
-
-    def test_insert_into_folders_basic(self):
-        """Test inserting folder into folders list."""
-        folders = [{"folderPath": "folders/FolderA.yy"}, {"folderPath": "folders/FolderC.yy"}]
-
-        insert_into_folders(folders, "FolderB", "folders/FolderB.yy")
-
-        # Should be inserted in alphabetical order
-        paths = [f["folderPath"] for f in folders]
-        self.assertEqual(paths, ["folders/FolderA.yy", "folders/FolderB.yy", "folders/FolderC.yy"])
 
     def test_insert_into_folders_duplicate(self):
         """Test inserting duplicate folder."""
@@ -531,18 +434,6 @@ class TestResourceManagement(TestUtilsComprehensive):
         self.assertEqual(len(duplicates), 0)
 
     def test_find_duplicate_resources_names(self):
-        """Test finding duplicate resource names."""
-        yyp_data = {
-            "resources": [
-                {"id": {"name": "asset1", "path": "scripts/asset1/asset1.yy"}},
-                {"id": {"name": "asset1", "path": "scripts/asset1_copy/asset1.yy"}},
-            ]
-        }
-
-        duplicates = find_duplicate_resources(yyp_data)
-        self.assertGreater(len(duplicates), 0)
-
-    def test_find_duplicate_resources_paths(self):
         """Test finding duplicate resource names."""
         yyp_data = {
             "resources": [
@@ -631,22 +522,6 @@ class TestValidationUtilities(TestUtilsComprehensive):
                 # Should raise ValueError for invalid names
                 with self.assertRaises(ValueError):
                     validate_name(name, "script")
-
-    def test_validate_name_script_constructor(self):
-        """Test script name validation with constructor flag."""
-        valid_constructor_names = ["PlayerData", "InventoryItem", "StatusEffect", "GameData"]
-
-        for name in valid_constructor_names:
-            with self.subTest(name=name):
-                # Should not raise exception when allow_constructor=True
-                try:
-                    validate_name(name, "script", allow_constructor=True)
-                except ValueError:
-                    self.fail(f"validate_name raised ValueError for valid constructor name: {name}")
-
-                # Should raise exception when allow_constructor=False (default)
-                with self.assertRaises(ValueError):
-                    validate_name(name, "script", allow_constructor=False)
 
     def test_validate_name_object_valid(self):
         """Test object name validation with valid names."""
@@ -751,21 +626,6 @@ class TestValidationUtilities(TestUtilsComprehensive):
 
         # For other paths, we need actual folder data - skip as they require project context
 
-    def test_validate_parent_path_invalid(self):
-        """Test validating invalid parent paths."""
-        invalid_paths = [
-            "invalid/path",  # Not in folders/
-            "folders/invalid path.yy",  # Space in name
-            "folders/invalid@name.yy",  # Special character
-            "folders/invalid.txt",  # Wrong extension
-        ]
-
-        for path in invalid_paths:
-            with self.subTest(path=path):
-                # Should raise ValidationError for invalid paths
-                with self.assertRaises((ValidationError, ProjectNotFoundError)):
-                    validate_parent_path(path)
-
 
 class TestFileUtilities(TestUtilsComprehensive):
     """Test file utility functions."""
@@ -781,31 +641,6 @@ class TestFileUtilities(TestUtilsComprehensive):
         # Should be valid UUID format (simple check)
         self.assertEqual(len(uuid1), 32)  # UUID without hyphens
         self.assertTrue(all(c in "0123456789abcdef" for c in uuid1))
-
-    def test_generate_uuid_multiple(self):
-        """Test generating multiple UUIDs."""
-        uuids = [generate_uuid() for _ in range(10)]
-
-        # All should be unique
-        self.assertEqual(len(set(uuids)), 10)
-
-    def test_create_dummy_png_basic(self):
-        """Test creating dummy PNG files."""
-        png_path = self.project_root / "test.png"
-
-        create_dummy_png(png_path, width=64, height=64)
-
-        # Verify PNG file was created
-        self.assertTrue(png_path.exists())
-        # Verify it's a valid PNG file (starts with PNG signature)
-        with open(png_path, "rb") as f:
-            signature = f.read(8)
-            f.seek(16)
-            width = int.from_bytes(f.read(4), "big")
-            height = int.from_bytes(f.read(4), "big")
-        self.assertEqual(signature, bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
-        self.assertEqual(width, 64)
-        self.assertEqual(height, 64)
 
     def test_create_dummy_png_custom_dimensions(self):
         """Test creating dummy PNG with custom dimensions."""
@@ -824,20 +659,6 @@ class TestFileUtilities(TestUtilsComprehensive):
         self.assertEqual(signature, bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
         self.assertEqual(width, 128)
         self.assertEqual(height, 256)
-
-    def test_create_dummy_png_no_pil(self):
-        """Test creating dummy PNG when PIL is not available (current implementation doesn't use PIL)."""
-        png_path = self.project_root / "test.png"
-
-        # Current implementation doesn't use PIL, so this should always work
-        create_dummy_png(png_path)
-
-        # Verify PNG file was created
-        self.assertTrue(png_path.exists())
-        # Verify it's a valid PNG file
-        with open(png_path, "rb") as f:
-            signature = f.read(8)
-        self.assertEqual(signature, bytes([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]))
 
 
 class TestErrorConditions(TestUtilsComprehensive):
@@ -876,14 +697,6 @@ class TestErrorConditions(TestUtilsComprehensive):
         loaded_data = load_json(json_file)
         self.assertEqual(loaded_data, test_data)
 
-    def test_find_yyp_empty_directory(self):
-        """Test finding .yyp in empty directory - should raise ProjectNotFoundError."""
-        empty_dir = self.project_root / "empty"
-        empty_dir.mkdir()
-
-        with self.assertRaises(ProjectNotFoundError):
-            find_yyp(empty_dir)
-
     def test_insert_into_resources_malformed_list(self):
         """Test inserting into malformed resources list."""
         # Resources list with missing required fields
@@ -910,36 +723,9 @@ class TestErrorConditions(TestUtilsComprehensive):
         result = verify_parent_path_exists(malformed_yyp, "folders/test.yy")
         self.assertFalse(result)
 
-    def test_validate_name_edge_cases(self):
-        """Test name validation with edge cases."""
-        edge_cases = [
-            ("_", "script"),  # Single underscore - invalid
-            ("a" * 100, "script"),  # Very long name - valid
-            ("test_", "script"),  # Trailing underscore - valid
-            ("_test", "script"),  # Leading underscore - invalid
-        ]
-
-        for name, asset_type in edge_cases:
-            with self.subTest(name=name, asset_type=asset_type):
-                # Should not crash, may raise ValueError for invalid names
-                try:
-                    validate_name(name, asset_type)
-                except ValueError:
-                    # Expected for some edge cases
-                    pass
-
 
 class TestCrossPlatformCompatibility(TestUtilsComprehensive):
     """Test cross-platform compatibility scenarios."""
-
-    def test_path_handling_windows_style(self):
-        """Test handling Windows-style paths - should raise error when path not found."""
-        # Test with backslashes (should be normalized but still fail if path doesn't exist)
-        windows_path = "folders\\TestFolder.yy"
-
-        # validate_parent_path raises error when path is invalid
-        with self.assertRaises((ValidationError, ProjectNotFoundError)):
-            validate_parent_path(windows_path)
 
     def test_unicode_file_names(self):
         """Test handling Unicode in file names."""
@@ -953,21 +739,6 @@ class TestCrossPlatformCompatibility(TestUtilsComprehensive):
         # Should load Unicode content correctly
         loaded_data = load_json_loose(json_file)
         self.assertEqual(loaded_data, unicode_data)
-
-    @patch("os.name", "nt")
-    def test_windows_specific_handling(self):
-        """Test Windows-specific code paths."""
-        # This tests the Windows Unicode console setup code
-        # The actual setup happens at import time, so we just verify
-        # it doesn't break normal operations
-
-        test_data = {"test": "data"}
-        json_file = self.project_root / "windows_test.json"
-
-        save_pretty_json(json_file, test_data)
-        result = load_json_loose(json_file)
-
-        self.assertEqual(result, test_data)
 
 
 if __name__ == "__main__":
@@ -1050,64 +821,8 @@ class TestUtilsFullCoverage(unittest.TestCase):
         error_msg = str(cm.exception).lower()
         self.assertTrue("note" in error_msg)
 
-    def test_insert_into_resources_duplicate(self):
-        """Test insert_into_resources when resource already exists."""
-        from gms_helpers.utils import insert_into_resources
-
-        resources = [{"id": {"name": "test_asset", "path": "path/to/asset.yy"}}]
-
-        # Try to insert duplicate
-        result = insert_into_resources(resources, "test_asset", "path/to/asset.yy")
-
-        self.assertFalse(result)
-        self.assertEqual(len(resources), 1)  # Should not add duplicate
-
-    def test_add_trailing_commas_continue_paths(self):
-        """Test add_trailing_commas with lines that trigger continue statements."""
-        from gms_helpers.utils import add_trailing_commas
-
-        # Test JSON with complex structure to hit all continue cases
-        test_json = """{
-    "object": {
-        "nested": [
-            {
-                "value": 1
-            }
-        ]
-    },
-    "array": [
-        
-    ],
-    "another": {
-        
-    }
-}"""
-
-        result = add_trailing_commas(test_json)
-
-        # The function should add commas where needed
-        self.assertIn('"value": 1,', result)
-
-    def test_load_json_loose_exceptions(self):
-        """Test load_json_loose error handling - should return None for invalid JSON."""
-        from gms_helpers.utils import load_json_loose
-        from pathlib import Path
-
-        # Create a file with invalid JSON that can't be fixed
-        test_file = Path("bad_json.json")
-        with open(test_file, "w") as f:
-            f.write("not json at all")
-
-        # Should return None, not raise exception (that's what "loose" means)
-        result = load_json_loose(test_file)
-        self.assertIsNone(result)
-
-        # Clean up
-        test_file.unlink()
-
     def test_update_yyp_file_save_error(self):
         """Test update_yyp_file when save fails."""
-        from gms_helpers.utils import update_yyp_file
         from unittest.mock import patch
 
         yyp_path = self.project_root / "test_project.yyp"

@@ -87,7 +87,7 @@
   "uv run --frozen python scripts/run_mcp_tool_smoke.py --init-minimal-base --base-project build/mcp-smoke/base-project --work-root build/mcp-smoke/work --output build/reports/mcp_tool_smoke_report.json --tools gm_safe_delete gm_create_object gm_event_add gm_maintenance_validate_json gm_room_instance_add gm_room_layer_add gm_verification_status gm_list_assets gm_project_info gm_search_references gm_workflow_duplicate gm_sprite_frame_count",
   "uv run --frozen python scripts/build_release.py --output-dir dist && uv run --frozen python scripts/verify_package_artifacts.py dist",
   "cd services/telemetry && npm run check && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=../../build/reports/telemetry-junit.xml test/*.test.js",
-  "uv export --frozen --all-extras --format requirements-txt --no-emit-project | uv run --frozen pip-audit --requirement /dev/stdin --no-deps --disable-pip --strict --progress-spinner off"
+  "uv export --frozen --all-extras --format requirements-txt --no-emit-project | uv run --frozen python scripts/audit_dependencies.py"
  ],
  "coverage": [
   "build/reports/coverage.json"

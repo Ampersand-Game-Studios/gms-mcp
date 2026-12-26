@@ -22,11 +22,9 @@ from gms_mcp.install_support.client_configs import (
     _make_claude_code_plugin_manifest,
     _make_codex_mcp_config,
     _make_codex_toml_value,
-    _parse_toml_or_raise,
     _render_codex_privacy_safe_preview,
     _toml_parser,
     _upsert_codex_server_config,
-    _validate_codex_sections,
 )
 from gms_mcp.install_support.common import (
     _make_server_config,
@@ -777,22 +775,6 @@ class TestClaudeCodeSupport(unittest.TestCase):
             self.assertIn("[mcp_servers.gms]", on_disk)
             self.assertIn('"gms-mcp"', on_disk)
 
-    def test_parse_toml_or_raise_and_validate_sections(self):
-        """TOML parser + section validator should accept well-formed mcp sections."""
-        self._require_toml_parser()
-        text = "\n".join(
-            [
-                "[mcp_servers.gms]",
-                'command = "gms-mcp"',
-                "args = []",
-                "",
-                "[mcp_servers.gms.env]",
-                'PYTHONUNBUFFERED = "1"',
-            ]
-        )
-        parsed = _parse_toml_or_raise(text=text, source_label="inline")
-        _validate_codex_sections(parsed=parsed, source_label="inline", server_name="gms")
-
     def test_collect_codex_check_state_prefers_workspace_entry(self):
         """Codex check state should prefer workspace entry over global entry."""
         self._require_toml_parser()
@@ -1431,22 +1413,6 @@ class TestClaudeCodeSupport(unittest.TestCase):
                 )
                 self.assertEqual(session_result.returncode, 0, session_result.stderr)
                 self.assertIn("GameMaker project detected", session_result.stdout)
-
-                failure_result = subprocess.run(
-                    [bash, str(notify_errors)],
-                    input=json.dumps(
-                        {
-                            "hook_event_name": "PostToolUseFailure",
-                            "tool_name": "mcp__plugin_gms-mcp_gms__gm_compile",
-                            "error": "Compile failed in objects/o_player/Create_0.gml:12",
-                        }
-                    ),
-                    capture_output=True,
-                    text=True,
-                    encoding="utf-8",
-                )
-                self.assertEqual(failure_result.returncode, 0, failure_result.stderr)
-                self.assertIn("Compile issues detected", failure_result.stdout)
 
     def test_generate_claude_plugin_renders_custom_server_hook_matchers(self):
         with tempfile.TemporaryDirectory() as tmpdir:

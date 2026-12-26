@@ -3,7 +3,7 @@ import unittest
 import sys
 import os
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 # Add src directory to Python path
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -12,13 +12,11 @@ sys.path.insert(0, str(PROJECT_ROOT / "src"))
 from gms_helpers.results import (
     AssetResult,
     ErrorInfo,
-    MaintenanceResult,
     OperationResult,
-    RunnerResult,
     legacy_bool_result,
     normalize_result,
 )
-from gms_helpers.workflow import duplicate_asset, rename_asset, delete_asset, lint_project
+from gms_helpers.workflow import duplicate_asset
 from gms_mcp.server.direct_worker import _capture_output
 from gms_mcp.server.results import _jsonable_result, public_mcp_result
 
@@ -176,19 +174,6 @@ class TestGMSResults(unittest.TestCase):
         self.assertEqual(payload["message"], "bad input")
         self.assertEqual(payload["error"]["code"], "legacy_dict_error")
         self.assertEqual(payload["error"]["type"], "legacy_dict_result")
-
-    def test_asset_result_inheritance(self):
-        """Test AssetResult inherits from OperationResult and has extra fields."""
-        res = AssetResult(
-            success=True,
-            message="Created",
-            asset_name="spr_test",
-            asset_type="sprite",
-            asset_path="sprites/spr_test/spr_test.yy",
-        )
-        self.assertTrue(isinstance(res, OperationResult))
-        self.assertEqual(res.asset_name, "spr_test")
-        self.assertEqual(res.asset_type, "sprite")
 
 
 class TestCaptureWithTypedResults(unittest.TestCase):

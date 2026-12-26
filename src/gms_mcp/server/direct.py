@@ -19,6 +19,7 @@ from typing import Any, Callable, TypeVar
 
 from ..telemetry import SUPPRESS_CLI_TELEMETRY_ENV_VAR
 from .child_environment import child_environment
+from .direct_reader import READER, only_reads
 from .project import _resolve_project_directory
 from .results import ToolRunResult
 
@@ -162,16 +163,93 @@ def _run_direct(
         "project_root": str(project_directory),
     }
     started = time.monotonic()
+    command = [
+        sys.executable,
+        "-P",
+        "-u",
+        "-m",
+        "gms_mcp.server.direct_worker",
+    ]
+    worker_environment = _worker_environment(module_root)
+    cancellation_requested = _DIRECT_CANCELLATION.get()
+    deadline = started + timeout_seconds if timeout_seconds and timeout_seconds > 0 else None
+
+    def next_wait() -> float | None:
+        wait_seconds = None if deadline is None else max(0.0, deadline - time.monotonic())
+        if cancellation_requested is not None:
+            wait_seconds = _CANCEL_POLL_SECONDS if wait_seconds is None else min(wait_seconds, _CANCEL_POLL_SECONDS)
+        return wait_seconds
+
+    def reason_to_stop() -> str | None:
+        if cancellation_requested is not None and cancellation_requested.is_set():
+            return "cancelled"
+        return "timeout" if deadline is not None and time.monotonic() >= deadline else None
+
+    def stopped(process: subprocess.Popen[bytes], stop_reason: str) -> ToolRunResult:
+        from .subprocess_runner import _terminate_process_tree
+
+        terminated = _terminate_process_tree(process)
+        return ToolRunResult(
+            ok=False,
+            stdout="",
+            stderr="",
+            direct_used=True,
+            exit_code=process.returncode,
+            error=(
+                "Direct worker was cancelled"
+                if stop_reason == "cancelled"
+                else f"Direct worker timed out after {timeout_seconds} seconds"
+            ),
+            pid=process.pid,
+            elapsed_seconds=time.monotonic() - started,
+            timed_out=stop_reason == "timeout",
+            command=command,
+            cwd=str(project_directory),
+            execution_mode="direct:isolated",
+            result={"terminated": terminated, "cancelled": stop_reason == "cancelled"},
+        )
+
+    def finished(process: subprocess.Popen[bytes], payload: dict[str, Any], worker_stderr: str) -> ToolRunResult:
+        raw_result = payload.get("result")
+        result_value = (
+            _normalize_direct_result(raw_result, operation=getattr(handler, "__name__", "direct_helper"))
+            if normalize_result
+            else raw_result
+        )
+        ok = bool(payload.get("ok"))
+        error_text = payload.get("error")
+        if not ok and not error_text:
+            error_text = _result_failure_message(result_value)
+        return ToolRunResult(
+            ok=ok,
+            stdout=str(payload.get("stdout") or ""),
+            stderr=str(payload.get("stderr") or "") + worker_stderr,
+            direct_used=True,
+            exit_code=payload.get("exit_code") if payload.get("exit_code") is not None else process.returncode,
+            error=str(error_text) if error_text else None,
+            pid=process.pid,
+            elapsed_seconds=time.monotonic() - started,
+            command=command,
+            cwd=str(project_directory),
+            execution_mode="direct:isolated",
+            result=result_value,
+        )
+
+    if only_reads(module_name, qualname, args):
+        with READER.request([*command, "--serve"], worker_environment, request) as kept:
+            while kept is not None:
+                process, wait_for_answer = kept
+                answer = wait_for_answer(next_wait())
+                if answer:
+                    return finished(process, json.loads(answer), "")
+                if answer is not None:
+                    break  # It ended without answering; a read can simply be asked again.
+                stop_reason = reason_to_stop()
+                if stop_reason is not None:
+                    return stopped(process, stop_reason)
+
     with contextlib.ExitStack() as resources:
         ownership_manifest_path = None
-        command = [
-            sys.executable,
-            "-P",
-            "-u",
-            "-m",
-            "gms_mcp.server.direct_worker",
-        ]
-        worker_environment = _worker_environment(module_root)
         if getattr(handler, "__name__", "") in {"handle_runner_compile", "handle_runner_run"}:
             from .macos_runner_timeout import MACOS_OWNERSHIP_MANIFEST_ENV
 
@@ -188,51 +266,21 @@ def _run_direct(
             start_new_session=os.name != "nt",
             creationflags=(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200) if os.name == "nt" else 0),
         )
-        cancellation_requested = _DIRECT_CANCELLATION.get()
-        deadline = started + timeout_seconds if timeout_seconds and timeout_seconds > 0 else None
         request_bytes: bytes | None = json.dumps(request, ensure_ascii=False).encode("utf-8")
-        stop_reason: str | None = None
         while True:
-            wait_seconds = None if deadline is None else max(0.0, deadline - time.monotonic())
-            if cancellation_requested is not None:
-                wait_seconds = _CANCEL_POLL_SECONDS if wait_seconds is None else min(wait_seconds, _CANCEL_POLL_SECONDS)
             try:
-                response, worker_stderr = process.communicate(request_bytes, timeout=wait_seconds)
+                response, worker_stderr = process.communicate(request_bytes, timeout=next_wait())
                 break
             except subprocess.TimeoutExpired:
                 # communicate() may be retried, but input is only sent on the first call.
                 request_bytes = None
-                if cancellation_requested is not None and cancellation_requested.is_set():
-                    stop_reason = "cancelled"
-                elif deadline is not None and (cancellation_requested is None or time.monotonic() >= deadline):
-                    stop_reason = "timeout"
-                else:
-                    continue
-            from .subprocess_runner import _terminate_process_tree
-            from .macos_runner_timeout import cleanup_macos_ownership_manifest
+                stop_reason = reason_to_stop()
+            if stop_reason is not None:
+                from .macos_runner_timeout import cleanup_macos_ownership_manifest
 
-            terminated = _terminate_process_tree(process)
-            cleanup_macos_ownership_manifest(ownership_manifest_path)
-            elapsed = time.monotonic() - started
-            return ToolRunResult(
-                ok=False,
-                stdout="",
-                stderr="",
-                direct_used=True,
-                exit_code=process.returncode,
-                error=(
-                    "Direct worker was cancelled"
-                    if stop_reason == "cancelled"
-                    else f"Direct worker timed out after {timeout_seconds} seconds"
-                ),
-                pid=process.pid,
-                elapsed_seconds=elapsed,
-                timed_out=stop_reason == "timeout",
-                command=command,
-                cwd=str(project_directory),
-                execution_mode="direct:isolated",
-                result={"terminated": terminated, "cancelled": stop_reason == "cancelled"},
-            )
+                result = stopped(process, stop_reason)
+                cleanup_macos_ownership_manifest(ownership_manifest_path)
+                return result
 
         elapsed = time.monotonic() - started
         if not response:
@@ -280,27 +328,4 @@ def _run_direct(
 
             cleanup_macos_ownership_manifest(ownership_manifest_path)
 
-    raw_result = payload.get("result")
-    result_value = (
-        _normalize_direct_result(raw_result, operation=getattr(handler, "__name__", "direct_helper"))
-        if normalize_result
-        else raw_result
-    )
-    ok = bool(payload.get("ok"))
-    error_text = payload.get("error")
-    if not ok and not error_text:
-        error_text = _result_failure_message(result_value)
-    return ToolRunResult(
-        ok=ok,
-        stdout=str(payload.get("stdout") or ""),
-        stderr=str(payload.get("stderr") or "") + worker_stderr.decode("utf-8", errors="replace"),
-        direct_used=True,
-        exit_code=payload.get("exit_code") if payload.get("exit_code") is not None else process.returncode,
-        error=str(error_text) if error_text else None,
-        pid=process.pid,
-        elapsed_seconds=elapsed,
-        command=command,
-        cwd=str(project_directory),
-        execution_mode="direct:isolated",
-        result=result_value,
-    )
+    return finished(process, payload, worker_stderr.decode("utf-8", errors="replace"))

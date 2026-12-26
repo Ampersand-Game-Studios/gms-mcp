@@ -219,7 +219,9 @@ def test_lines_written_just_before_exit_are_read_from_the_archived_log(tmp_path)
     current = {"path": staging_log}
 
     def exits_after_writing_a_last_line():
-        time.sleep(0.5)  # the follower has read EARLY_LINE by now
+        deadline = time.monotonic() + 5
+        while "EARLY_LINE" not in out.getvalue() and time.monotonic() < deadline:
+            time.sleep(0.01)
         with staging_log.open("a", encoding="utf-8") as stream:
             stream.write("FINAL_ERROR\n")
 

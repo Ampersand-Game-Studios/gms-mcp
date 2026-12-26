@@ -13,6 +13,7 @@ project already follows before anything is inserted; a list too short to tell is
 from __future__ import annotations
 
 from bisect import bisect_right
+from functools import lru_cache
 from pathlib import PurePosixPath
 from typing import Any, Callable, Sequence
 
@@ -22,6 +23,7 @@ _PUNCTUATION = "_-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$"
 SortKey = Callable[[str], Any]
 
 
+@lru_cache(maxsize=4096)
 def _weight(character: str) -> tuple[int, int]:
     if character in _PUNCTUATION:
         return (1, _PUNCTUATION.index(character))
@@ -32,11 +34,14 @@ def _weight(character: str) -> tuple[int, int]:
     return (0, ord(character))
 
 
-def ide_2026_key(text: str) -> tuple[list[tuple[int, int]], list[int]]:
+@lru_cache(maxsize=65536)
+def ide_2026_key(text: str) -> tuple[tuple[tuple[int, int], ...], tuple[int, ...]]:
     """Collation key matching the GameMaker 2026 IDE."""
     return (
-        [_weight(character) for character in text],
-        [0 if (character.islower() or not character.isalpha()) else 1 for character in text],
+        tuple(map(_weight, text)),
+        (0,) * len(text)
+        if text.isascii() and text.islower()
+        else tuple([0 if (character.islower() or not character.isalpha()) else 1 for character in text]),
     )
 
 
