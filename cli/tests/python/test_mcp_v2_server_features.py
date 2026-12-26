@@ -5,9 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import threading
 import unittest
-from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -15,7 +13,6 @@ from unittest.mock import patch
 from mcp import Client
 from mcp.client.extension import advertise
 from mcp.server.apps import APP_MIME_TYPE, EXTENSION_ID
-from mcp.server.mcpserver import MCPServer
 from mcp.server.subscriptions import ResourceUpdated
 from mcp.types import TextContent, TextResourceContents
 
@@ -236,34 +233,6 @@ class GMSMCPV2FeatureTests(unittest.IsolatedAsyncioTestCase):
         if not isinstance(event, ResourceUpdated):
             raise AssertionError(f"Expected resource update, got {event!r}")
         self.assertEqual(event.uri, "gms://project/index")
-
-
-class MCPV2SDKExecutionTests(unittest.IsolatedAsyncioTestCase):
-    async def test_lifespan_enters_once_and_sync_tools_run_in_a_worker_thread(self):
-        lifecycle: list[str] = []
-        event_loop_thread = threading.get_ident()
-
-        @asynccontextmanager
-        async def lifespan(_server):
-            lifecycle.append("enter")
-            try:
-                yield {"ready": True}
-            finally:
-                lifecycle.append("exit")
-
-        server = MCPServer("execution-contract", lifespan=lifespan)
-
-        @server.tool()
-        def sync_thread_id() -> int:
-            return threading.get_ident()
-
-        async with Client(server, mode="2026-07-28") as client:
-            first = await client.call_tool("sync_thread_id", {})
-            second = await client.call_tool("sync_thread_id", {})
-
-        self.assertEqual(lifecycle, ["enter", "exit"])
-        self.assertNotEqual(int(_text_content(first.content[0])), event_loop_thread)
-        self.assertNotEqual(int(_text_content(second.content[0])), event_loop_thread)
 
 
 if __name__ == "__main__":

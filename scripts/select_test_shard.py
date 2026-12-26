@@ -4,10 +4,14 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 from typing import Sequence
 
 EXCLUDED_FILES = frozenset({"test_final_verification.py"})
+# Seconds per slow file, measured on a Windows CI runner. Only balance depends on it, so it can go stale safely.
+SECONDS_FILE = Path(__file__).with_name("test_shard_seconds.json")
+DEFAULT_SECONDS = 1
 
 
 def select_shard(tests_dir: Path, shard_index: int, shard_total: int) -> list[Path]:
@@ -17,9 +21,10 @@ def select_shard(tests_dir: Path, shard_index: int, shard_total: int) -> list[Pa
     if not 1 <= shard_index <= shard_total:
         raise ValueError(f"shard_index must be between 1 and {shard_total}")
 
+    seconds: dict[str, int] = json.loads(SECONDS_FILE.read_text(encoding="utf-8"))
     candidates = sorted(
         (path for path in tests_dir.glob("test_*.py") if path.is_file() and path.name not in EXCLUDED_FILES),
-        key=lambda path: (-path.stat().st_size, path.name),
+        key=lambda path: (-seconds.get(path.name, DEFAULT_SECONDS), path.name),
     )
 
     bucket_weights = [0] * shard_total
@@ -27,7 +32,7 @@ def select_shard(tests_dir: Path, shard_index: int, shard_total: int) -> list[Pa
     for path in candidates:
         lightest = min(range(shard_total), key=lambda idx: (bucket_weights[idx], idx))
         buckets[lightest].append(path)
-        bucket_weights[lightest] += max(path.stat().st_size, 1)
+        bucket_weights[lightest] += seconds.get(path.name, DEFAULT_SECONDS)
 
     return sorted(buckets[shard_index - 1], key=lambda path: path.name)
 

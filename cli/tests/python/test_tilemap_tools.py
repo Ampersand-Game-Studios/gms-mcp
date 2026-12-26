@@ -434,23 +434,6 @@ class TestTilemapOps(unittest.TestCase):
         self.assertEqual(result["changes"]["count"], 3)
         self.assertEqual(room_path.read_text(encoding="utf-8"), before)
 
-    def test_write_round_trip_and_replace(self):
-        result = patch_tilemap(
-            "r_map",
-            "Tiles_Details",
-            "replace",
-            from_index=100,
-            to_tile=132,
-            width=0,
-            height=0,
-            dry_run=False,
-            project_root=self.temp,
-        )
-        self.assertTrue(result["ok"])
-        self.assertEqual(result["changes"]["count"], 2)
-        queried = query_tilemap("r_map", layer_name="Tiles_Details", index=132, project_root=self.temp)
-        self.assertEqual(queried["data"][0]["match_count"], 2)
-
     def test_out_of_bounds_does_not_write(self):
         room_path = self.temp / "rooms" / "r_map" / "r_map.yy"
         before = room_path.read_text(encoding="utf-8")

@@ -138,6 +138,7 @@ def register(mcp: Any, ContextType: Any, *, read_only: bool = False) -> None:
         runtime_version: str | None = None,
         attempts: int | None = None,
         background: bool = False,
+        build_timeout_seconds: int = 0,
         project_root: str = ".",
         ctx: Context | None = None,
     ) -> Dict[str, Any]:
@@ -184,6 +185,7 @@ def register(mcp: Any, ContextType: Any, *, read_only: bool = False) -> None:
                     runtime=runtime,
                     runtime_version=runtime_version,
                     attempts=attempts,
+                    build_timeout_seconds=build_timeout_seconds or None,
                 )
                 shutil.rmtree(work_dir, ignore_errors=True)
                 return public
@@ -206,6 +208,7 @@ def register(mcp: Any, ContextType: Any, *, read_only: bool = False) -> None:
         test_file: str = "",
         label: str = "test",
         timeout_seconds: int = 0,
+        build_timeout_seconds: int = 0,
         isolate_paths: List[str] | None = None,
         yyp_entries: List[str] | None = None,
         base_only: bool = False,
@@ -232,9 +235,12 @@ def register(mcp: Any, ContextType: Any, *, read_only: bool = False) -> None:
         and any FAIL fails the run; test_shot(name) saves a screenshot; test_end() ends the run:
         ALWAYS call it, also on a frame-count timeout inside the test.
 
-        status: TEST_PASSED, TEST_FAILED, BUILD_FAILED, or TEST_TIMEOUT when test_end() is not
-        reached within timeout_seconds (default test.timeout_seconds in .gms-mcp.json; waiting for
-        this project's game lease does not count). A runtime error in the log always fails the run.
+        status: TEST_PASSED, TEST_FAILED, BUILD_TIMEOUT, BUILD_FAILED, or TEST_TIMEOUT when
+        test_end() is not reached within timeout_seconds (default test.timeout_seconds in
+        .gms-mcp.json; waiting for this project's game lease does not count). Pass
+        build_timeout_seconds (default build.timeout_seconds / 1800s) to raise the Igor compile
+        timeout on large projects; exceeding it returns BUILD_TIMEOUT instead of a packaging error.
+        A runtime error in the log always fails the run.
         Test lines come back in order without "[TEST]"; a line repeated back to back ends " [×N]".
         `screenshot_files` is a path pattern and each `screenshots` entry fills its *;
         "f{0001..0240}" is every number from f0001 to f0240.
@@ -263,6 +269,7 @@ def register(mcp: Any, ContextType: Any, *, read_only: bool = False) -> None:
                 test_file=test_file or None,
                 label=label,
                 timeout_seconds=timeout_seconds or None,
+                build_timeout_seconds=build_timeout_seconds or None,
                 isolate_paths=isolate_paths,
                 yyp_entries=yyp_entries,
                 base_only=base_only,

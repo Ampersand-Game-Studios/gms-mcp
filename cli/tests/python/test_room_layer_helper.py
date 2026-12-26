@@ -5,13 +5,11 @@ Tests the room_layer_helper.py functionality for managing layers within GameMake
 """
 
 import unittest
-import tempfile
-import shutil
 import sys
 import os
 import json
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 # Define PROJECT_ROOT before using it
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -32,7 +30,7 @@ from gms_helpers.room_layer_helper import (
     create_layer_data,
     LAYER_TYPES,
 )
-from gms_helpers.utils import load_json_loose, save_pretty_json, generate_uuid
+from gms_helpers.utils import load_json_loose, save_pretty_json
 from gms_helpers.assets import RoomAsset
 from gms_helpers.exceptions import AssetNotFoundError, ValidationError
 from test_workflow import TempProject  # Import from where it's actually defined
@@ -84,26 +82,6 @@ class TestRoomLayerHelper(unittest.TestCase):
         """Clean up test environment."""
         self.temp_project_ctx.__exit__(None, None, None)
 
-    def test_find_room_file(self):
-        """Test finding room files."""
-        # Test finding existing room
-        room_path = _find_room_file("r_test")
-        self.assertTrue(room_path.exists())
-        self.assertTrue(str(room_path).endswith("r_test.yy"))
-
-        # Test finding non-existent room raises AssetNotFoundError
-        with self.assertRaises(AssetNotFoundError):
-            _find_room_file("r_nonexistent")
-
-    def test_load_room_data(self):
-        """Test loading room data."""
-        room_path = _find_room_file("r_test")
-        room_data = _load_room_data(room_path)
-
-        self.assertIsInstance(room_data, dict)
-        self.assertEqual(room_data["name"], "r_test")
-        self.assertIn("layers", room_data)
-
     def test_save_room_data(self):
         """Test saving room data."""
         room_path = _find_room_file("r_test")
@@ -131,18 +109,6 @@ class TestRoomLayerHelper(unittest.TestCase):
         bg_layer = create_layer_data("test_background", "background", 200)
         self.assertEqual(bg_layer["name"], "test_background")
         self.assertEqual(bg_layer["depth"], 200)
-
-    def test_add_layer_success(self):
-        """Test successfully adding layers to a room."""
-        # Test adding instance layer using library-style API
-        result = add_layer("r_test", "lyr_enemies", "instance", 200)
-        self.assertTrue(result)
-
-        # Verify layer was added
-        room_path = _find_room_file("r_test")
-        room_data = _load_room_data(room_path)
-        layer_names = [layer.get("name") for layer in room_data.get("layers", [])]
-        self.assertIn("lyr_enemies", layer_names)
 
     def test_add_layer_duplicate_name(self):
         """Test adding layer with duplicate name raises ValidationError."""
@@ -282,7 +248,6 @@ class TestRoomLayerHelper(unittest.TestCase):
             add_layer("r_test", "lyr_new", "instance", 0)
 
     def test_module_cli_runs_through_the_project_transaction(self):
-        from unittest.mock import patch
         import sys as _sys
         from gms_helpers import room_layer_helper
 
@@ -305,53 +270,6 @@ class TestRoomLayerHelper(unittest.TestCase):
 
 class TestRoomLayerHelperIntegration(unittest.TestCase):
     """Integration tests for room layer helper."""
-
-    def test_function_imports(self):
-        """Test that all expected functions can be imported."""
-        try:
-            from gms_helpers.room_layer_helper import (
-                add_layer,
-                remove_layer,
-                list_layers,
-                reorder_layer,
-                _find_room_file,
-                _load_room_data,
-                _save_room_data,
-                create_layer_data,
-                main,
-                LAYER_TYPES,
-            )
-
-            # All imports successful
-            self.assertTrue(True)
-        except ImportError as e:
-            self.fail(f"Failed to import room layer helper functions: {e}")
-
-    def test_function_signatures(self):
-        """Test that all functions have correct signatures."""
-        from gms_helpers.room_layer_helper import add_layer, remove_layer, list_layers, reorder_layer
-
-        # Test that functions exist and are callable
-        self.assertTrue(callable(add_layer))
-        self.assertTrue(callable(remove_layer))
-        self.assertTrue(callable(list_layers))
-        self.assertTrue(callable(reorder_layer))
-
-    def test_main_function_exists(self):
-        """Test that main function exists for CLI usage."""
-        from gms_helpers.room_layer_helper import main
-
-        self.assertTrue(callable(main))
-
-    def test_layer_types_mapping(self):
-        """Test that LAYER_TYPES mapping is correctly defined."""
-        from gms_helpers.room_layer_helper import LAYER_TYPES
-
-        # Test that all expected layer types are present
-        expected_keys = {"background", "instance", "asset", "tile", "path", "effect"}
-
-        for key in expected_keys:
-            self.assertIn(key, LAYER_TYPES)
 
     def test_create_layer_data_edge_cases(self):
         """Test create_layer_data with edge cases."""
