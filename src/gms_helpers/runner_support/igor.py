@@ -14,7 +14,7 @@ from typing import List, Optional
 from ..exceptions import LicenseNotFoundError, RuntimeNotFoundError
 from ..runner_process import stop_igor_process
 from .security import private_directory
-from .targets import _to_igor_platform, ensure_igor_supported_runtime_type, normalize_platform_target
+from .targets import _to_igor_platform, ensure_igor_supported_runtime_type, normalize_platform_target, project_runtime
 
 # A count of zero ("0 errors", "Errors: 0") mentions errors without reporting one.
 _NO_ERRORS_LINE = re.compile(r"\b0\s+errors?\b|\berrors?\s*:\s*0\b", re.IGNORECASE)
@@ -425,7 +425,7 @@ class RunnerIgorMixin:
         """Build Igor command line."""
         return self._build_platform_action_command(action, platform_target, runtime_type)
 
-    def compile_project(self, platform_target: Optional[str] = None, runtime_type: str = "VM") -> bool:
+    def compile_project(self, platform_target: Optional[str] = None, runtime_type: Optional[str] = None) -> bool:
         """Compile the project, retrying only a confirmed pre-compile Igor infrastructure abort."""
         attempt_limit = self._infrastructure_attempt_limit()
         self.infrastructure_attempt_count = 0
@@ -449,12 +449,14 @@ class RunnerIgorMixin:
             )
         return False
 
-    def _compile_project_once(self, platform_target: Optional[str] = None, runtime_type: str = "VM") -> bool:
+    def _compile_project_once(self, platform_target: Optional[str] = None, runtime_type: Optional[str] = None) -> bool:
         """Run one compile attempt."""
         platform_target = normalize_platform_target(platform_target)
 
         try:
-            runtime_type = ensure_igor_supported_runtime_type(runtime_type)
+            if runtime_type is None:
+                self.find_project_file()
+            runtime_type = project_runtime(self.project_root, platform_target, runtime_type)
             print(f"[BUILD] Compiling project for {platform_target} ({runtime_type})...")
 
             if platform_target == "macOS":

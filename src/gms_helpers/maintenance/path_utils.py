@@ -80,7 +80,7 @@ def build_filesystem_map(root_dir: str) -> Dict[str, str]:
     This allows case-insensitive lookups while preserving actual casing.
     """
     normalize = path_normalizer(root_dir)
-    files = project_files(Path(root_dir), skip=lambda name, _at_root: name in _SKIPPED_DIRECTORIES)
+    files = project_files(Path(root_dir), skip=_SKIPPED_DIRECTORIES)
     return {normalize(relative): relative.replace("/", os.sep) for relative in files}
 
 
@@ -121,7 +121,7 @@ def get_gamemaker_files(root_dir: str) -> Set[str]:
     # Directories to skip
     skip_dirs = _SKIPPED_DIRECTORIES | {"tools", "docs", "maintenance_keep.txt", "maintenance_report.json"}
 
-    for relative_path in project_files(Path(root_dir), skip=lambda name, _at_root: name in skip_dirs):
+    for relative_path in project_files(Path(root_dir), skip=skip_dirs):
         file = relative_path.rsplit("/", 1)[-1]
         if file.startswith("."):
             continue
