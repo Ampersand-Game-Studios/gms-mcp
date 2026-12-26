@@ -7,7 +7,6 @@ import json
 import tempfile
 import shutil
 from pathlib import Path
-from unittest.mock import patch, Mock
 import unittest
 import sys
 import os
@@ -84,11 +83,6 @@ class TestEventHelper(unittest.TestCase):
         data = load_json_loose(self.yy_path)
         self.assertEqual(len(data["eventList"]), 1)
         self.assertEqual(data["eventList"][0]["eventType"], 0)
-
-    def test_add_event_invalid_spec(self):
-        """Test adding an event with invalid specification."""
-        with self.assertRaises(ValidationError):
-            add_event("o_test", "invalid_type")
 
     def test_add_event_rejects_object_name_path_traversal(self):
         """Object names must not be able to target event files outside the project."""

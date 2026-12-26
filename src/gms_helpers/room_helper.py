@@ -11,11 +11,11 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Any, Optional
 
-from .utils import load_json_loose, save_json_loose, find_yyp, validate_name
+from .utils import load_json_loose, read_project_data, save_json_loose, find_yyp, validate_name
 from .exceptions import GMSError, ProjectNotFoundError, AssetNotFoundError, ValidationError
 from .results import OperationResult
 from .workflow import duplicate_asset, rename_asset, delete_asset
-from .path_safety import validate_resource_name
+from .path_safety import FileMemory, validate_resource_name
 from .room_instance_helper import _find_room_file, _iter_layers, run_room_helper_cli
 
 # ------------------------------------------------------------------
@@ -120,6 +120,20 @@ def delete_room(room_name: str, dry_run: bool = False, *, force: bool = False) -
     return result
 
 
+_UNNAMED = object()
+
+
+@FileMemory
+def _room_summary(yy_file: str) -> Optional[tuple[Any, Any, List[Any]]]:
+    """A room's width, height and layer names, or None when its file holds no data."""
+    data = load_json_loose(Path(yy_file))
+    if not data:
+        return None
+    settings = data.get("roomSettings", {})
+    layers = [layer.get("name", _UNNAMED) for layer in _iter_layers(data.get("layers", []))]
+    return settings.get("Width", "?"), settings.get("Height", "?"), layers
+
+
 def list_rooms(verbose: bool = False) -> List[Dict[str, Any]]:
     """List all rooms in the project."""
     rooms_dir = _find_rooms_directory()
@@ -131,7 +145,7 @@ def list_rooms(verbose: bool = False) -> List[Dict[str, Any]]:
     print(f"{'Room Name':<30} {'Size':<12} {'Layers'}")
     print("-" * 55)
 
-    project = load_json_loose(find_yyp(Path.cwd()))
+    project = read_project_data(find_yyp(Path.cwd()))
     if not isinstance(project, dict) or not isinstance(project.get("resources", []), list):
         raise ValidationError("Malformed project resources")
     room_refs = [
@@ -149,23 +163,20 @@ def list_rooms(verbose: bool = False) -> List[Dict[str, Any]]:
         name = ref.get("name")
         try:
             yy_file = _find_room_file(name)
-            data = load_json_loose(yy_file)
-            if not data:
+            summary = _room_summary(yy_file)
+            if summary is None:
                 print(f"{name:<30} {'ERROR':<12} {'N/A'}")
                 results.append({"name": name, "error": "Invalid JSON"})
                 continue
 
-            width = data.get("roomSettings", {}).get("Width", "?")
-            height = data.get("roomSettings", {}).get("Height", "?")
+            width, height, layers = summary
             size = f"{width}x{height}"
-
-            layers = list(_iter_layers(data.get("layers", [])))
             layer_count = len(layers)
 
             print(f"{name:<30} {size:<12} {layer_count}")
 
             if verbose:
-                layer_names = [l.get("name", "Unknown") for l in layers]
+                layer_names = ["Unknown" if name is _UNNAMED else name for name in layers]
                 if layer_names:
                     print(f"  Layers: {', '.join(layer_names)}")
 
@@ -175,7 +186,7 @@ def list_rooms(verbose: bool = False) -> List[Dict[str, Any]]:
                     "width": width,
                     "height": height,
                     "layer_count": layer_count,
-                    "layers": [l.get("name") for l in layers],
+                    "layers": [None if name is _UNNAMED else name for name in layers],
                 }
             )
 

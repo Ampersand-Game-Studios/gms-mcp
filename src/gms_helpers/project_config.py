@@ -41,6 +41,7 @@ DEFAULTS: dict[str, Any] = {
         "igor_attempts": 10,
         "max_parallel_builds": 4,
         "jobs": 4,
+        "timeout_seconds": 1800,
         "runtime_version": None,
         # How long a build tool's call waits for its result before returning the run's stage
         # for gm_build_status to follow. 0 waits until the build ends.
@@ -76,6 +77,7 @@ _ENVIRONMENT_OVERRIDES: dict[str, tuple[str, type]] = {
     "build.max_parallel_builds": ("GMS_MCP_MAX_PARALLEL_BUILDS", int),
     "build.jobs": ("GMS_MCP_IGOR_JOBS", int),
     "build.call_wait_seconds": ("GMS_MCP_BUILD_CALL_WAIT_SECONDS", int),
+    "build.timeout_seconds": ("GMS_MCP_IGOR_TIMEOUT_SECONDS", int),
     "bridge.port": ("GMS_MCP_BRIDGE_PORT", int),
 }
 

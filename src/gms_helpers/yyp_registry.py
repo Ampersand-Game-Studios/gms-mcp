@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import copy
 import fnmatch
+import time
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterable
+from typing import Any, Callable, Iterable
 
 from . import gm_json
 from .exceptions import ValidationError
@@ -280,9 +281,19 @@ def list_included_files(project_root: str | Path, prefix: str = "") -> dict[str,
 
 
 def add_included_files(
-    project_root: str | Path, paths: Iterable[str], *, copy_to_mask: int | None = None
+    project_root: str | Path,
+    paths: Iterable[str],
+    *,
+    copy_to_mask: int | None = None,
+    progress_callback: Callable[[str, int, int], None] | None = None,
 ) -> dict[str, Any]:
     """Register files under ``datafiles/``. A directory registers every file below it."""
+
+    def _emit(stage: str, done: int, total: int) -> None:
+        if progress_callback is not None:
+            progress_callback(stage, done, total)
+
+    _emit("Loading project file (.yyp)", 0, 3)
     root = Path(project_root).resolve()
     yyp_path, data = load_yyp(root)
     included = data.setdefault("IncludedFiles", [])
@@ -291,6 +302,7 @@ def add_included_files(
     added: list[str] = []
     unchanged: list[str] = []
     expanded: list[str] = []
+    _emit("Scanning included file paths", 1, 3)
     for raw in paths:
         normalized = _norm(raw)
         target = safe_project_path(root, normalized)
@@ -308,22 +320,26 @@ def add_included_files(
             raise ValidationError(
                 f"Cannot include '{raw}': the file does not exist. Write the file under datafiles/ first."
             )
-    for path in expanded:
+    total_files = max(len(expanded), 1)
+    for idx, path in enumerate(expanded, start=1):
         directory, name = _split_included(path)
         key = f"{directory}/{name}"
         if key in present:
             unchanged.append(key)
-            continue
-        entry = copy.deepcopy(template)
-        entry["%Name"] = name
-        entry["name"] = name
-        entry["filePath"] = directory
-        if copy_to_mask is not None:
-            entry["CopyToMask"] = copy_to_mask
-        insert_ordered(included, entry, INCLUDED_FILE_ORDERINGS)
-        present.add(key)
-        added.append(key)
+        else:
+            entry = copy.deepcopy(template)
+            entry["%Name"] = name
+            entry["name"] = name
+            entry["filePath"] = directory
+            if copy_to_mask is not None:
+                entry["CopyToMask"] = copy_to_mask
+            insert_ordered(included, entry, INCLUDED_FILE_ORDERINGS)
+            present.add(key)
+            added.append(key)
+        if idx == total_files or idx % 50 == 0:
+            _emit(f"Registering included files ({idx}/{total_files})", idx, total_files)
     if added:
+        _emit(f"Writing {yyp_path.name}", total_files, total_files)
         _save_yyp(yyp_path, data)
     return {"ok": True, "added": added, "already_included": unchanged, "yyp": yyp_path.name}
 
@@ -428,12 +444,30 @@ def add_audio_group(project_root: str | Path, name: str) -> dict[str, Any]:
 # ----------------------------------------------------------------------
 # Integrity check
 # ----------------------------------------------------------------------
-def check_registry(project_root: str | Path, *, allow_root_assets: Iterable[str] = ()) -> dict[str, Any]:
+def check_registry(
+    project_root: str | Path,
+    *,
+    allow_root_assets: Iterable[str] = (),
+    progress_callback: Callable[[str, int, int], None] | None = None,
+    timeout_seconds: float | None = None,
+) -> dict[str, Any]:
     """Read-only integrity report for the ``.yyp`` registries.
 
     Problems are things that break the IDE or Igor; warnings are tolerated by GameMaker
     but usually mean an edit was left half done.
     """
+    deadline = (time.monotonic() + float(timeout_seconds)) if timeout_seconds and timeout_seconds > 0 else None
+
+    def _emit(stage: str, done: int, total: int) -> None:
+        if progress_callback is not None:
+            progress_callback(stage, done, total)
+
+    def _check_deadline(stage: str, done: int = 0, total: int = 0) -> None:
+        if deadline is not None and time.monotonic() >= deadline:
+            detail = f" ({done}/{total})" if total > 0 else ""
+            raise TimeoutError(f"gm_project_check timed out after {int(timeout_seconds or 0)}s during {stage}{detail}.")
+
+    _emit("Loading project file (.yyp)", 0, 6)
     root = Path(project_root).resolve()
     yyp_path, data = load_yyp(root)
     problems: list[dict[str, str]] = []
@@ -446,6 +480,7 @@ def check_registry(project_root: str | Path, *, allow_root_assets: Iterable[str]
         warnings.append({"kind": kind, "target": target, "message": message, "fix": fix})
 
     allowed_root = list(allow_root_assets)
+    _emit("Checking folders", 1, 6)
     folders: dict[str, str] = {}
     for folder in data.get("Folders", []):
         if not isinstance(folder, dict) or not isinstance(folder.get("folderPath"), str):
@@ -468,7 +503,13 @@ def check_registry(project_root: str | Path, *, allow_root_assets: Iterable[str]
     names: dict[str, str] = {}
     paths: set[str] = set()
     registered_lower: set[str] = set()
-    for entry in data.get("resources", []):
+    resources_list = data.get("resources", [])
+    total_resources = len(resources_list)
+    _emit(f"Checking registered resources (0/{total_resources})", 2, 6)
+    for idx, entry in enumerate(resources_list, start=1):
+        if idx % 100 == 0 or idx == total_resources:
+            _check_deadline("resource validation", idx, total_resources)
+            _emit(f"Checking registered resources ({idx}/{total_resources})", 2, 6)
         ref = _resource_ref(entry)
         if ref is None or not isinstance(ref.get("name"), str):
             problem("malformed_resource", str(entry)[:80], "Resource entry is malformed.", "Remove or repair it.")
@@ -529,7 +570,9 @@ def check_registry(project_root: str | Path, *, allow_root_assets: Iterable[str]
                 "Run gm_asset_move with the same folder to rewrite the parent reference.",
             )
 
+    _emit("Scanning disk for unregistered assets", 3, 6)
     for kind in sorted(ASSET_RESOURCE_TYPES):
+        _check_deadline(f"scanning {kind}")
         directory = root / kind
         if not directory.is_dir():
             continue
@@ -548,8 +591,12 @@ def check_registry(project_root: str | Path, *, allow_root_assets: Iterable[str]
                         "Register it with gm_yyp_register, or delete the folder if it is a leftover.",
                     )
 
+    _emit("Checking included files", 4, 6)
     included_seen: set[str] = set()
-    for entry in data.get("IncludedFiles", []):
+    included_entries = data.get("IncludedFiles", [])
+    for idx, entry in enumerate(included_entries, start=1):
+        if idx % 200 == 0:
+            _check_deadline("included-file validation", idx, len(included_entries))
         key = _included_key(entry)
         if key is None:
             problem("malformed_included_file", str(entry)[:80], "Included-file entry is malformed.", "Repair it.")
@@ -567,7 +614,12 @@ def check_registry(project_root: str | Path, *, allow_root_assets: Iterable[str]
             )
     datafiles = root / "datafiles"
     if datafiles.is_dir():
+        scanned_df = 0
         for child in sorted(datafiles.rglob("*")):
+            scanned_df += 1
+            if scanned_df % 250 == 0:
+                _check_deadline("datafiles scan", scanned_df, 0)
+                _emit(f"Scanning datafiles ({scanned_df} entries checked)", 4, 6)
             if child.is_file() and not child.name.startswith("."):
                 relative = child.relative_to(root).as_posix()
                 if relative.lower() not in included_seen:
@@ -577,6 +629,9 @@ def check_registry(project_root: str | Path, *, allow_root_assets: Iterable[str]
                         "File under datafiles/ is not registered, so it is not shipped with the game.",
                         "Register it with gm_included_file_add.",
                     )
+
+    _emit("Checking registry ordering and layout", 5, 6)
+    _check_deadline("ordering and layout check")
 
     ordering: dict[str, str | None] = {}
     ambiguous_ordering: dict[str, list[str]] = {}

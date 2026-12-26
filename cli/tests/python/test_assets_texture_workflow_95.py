@@ -267,6 +267,20 @@ class TestTextureGroups95Coverage(unittest.TestCase):
             self.assertEqual(len(_iter_resource_assets(self.project_root)), 1)
 
     def test_members_scan_create_update_assign_and_rename_branches(self):
+        sprite = self.project_root / "sprites/spr_ok/spr_ok.yy"
+        sprite.parent.mkdir(parents=True, exist_ok=True)
+        sprite.write_text(
+            json.dumps(
+                {
+                    "textureGroupId": {"name": "ghost", "path": "texturegroups/ghost"},
+                    "ConfigValues": {
+                        "desktop": None,
+                        "mobile": {"textureGroupId": '{ "name":"ghost", "path":"texturegroups/ghost" }'},
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
         with patch(
             "gms_helpers.texture_group.scan._iter_resource_assets",
             return_value=[
@@ -274,20 +288,7 @@ class TestTextureGroups95Coverage(unittest.TestCase):
                 {"name": "spr_ok", "path": "sprites/spr_ok/spr_ok.yy", "type": "sprite"},
             ],
         ):
-            with patch(
-                "gms_helpers.texture_group.scan.read_asset_yy",
-                side_effect=[
-                    None,
-                    {
-                        "textureGroupId": {"name": "ghost", "path": "texturegroups/ghost"},
-                        "ConfigValues": {
-                            "desktop": None,
-                            "mobile": {"textureGroupId": '{ "name":"ghost", "path":"texturegroups/ghost" }'},
-                        },
-                    },
-                ],
-            ):
-                members = texture_group_members(self.project_root, "ghost", configs=["desktop"])
+            members = texture_group_members(self.project_root, "ghost", configs=["desktop"])
         self.assertTrue(any("not defined" in warning for warning in members["warnings"]))
         self.assertEqual(members["members"][0]["config_groups"], {"desktop": None})
 
@@ -298,20 +299,7 @@ class TestTextureGroups95Coverage(unittest.TestCase):
                 {"name": "spr_ok", "path": "sprites/spr_ok/spr_ok.yy", "type": "sprite"},
             ],
         ):
-            with patch(
-                "gms_helpers.texture_group.scan.read_asset_yy",
-                side_effect=[
-                    None,
-                    {
-                        "textureGroupId": {"name": "ghost", "path": "texturegroups/ghost"},
-                        "ConfigValues": {
-                            "desktop": None,
-                            "mobile": {"textureGroupId": '{ "name":"ghost", "path":"texturegroups/ghost" }'},
-                        },
-                    },
-                ],
-            ):
-                scan = texture_group_scan(self.project_root, configs=["desktop"], include_assets=True)
+            scan = texture_group_scan(self.project_root, configs=["desktop"], include_assets=True)
         self.assertIn("ghost", scan["missing_groups_referenced"])
         self.assertEqual(scan["assets"][0]["config_groups"], {})
 

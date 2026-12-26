@@ -8,16 +8,17 @@ support for all GameMaker asset types, and deep analysis capabilities.
 """
 
 import json
-import re
 import os
+import re
 from pathlib import Path, PureWindowsPath
-from typing import Dict, List, Any, Optional, Set, Tuple
+from functools import partial
+from typing import Dict, List, Any, Optional, Set, Tuple, cast
 from dataclasses import dataclass, field
 
-from .utils import find_yyp, load_json_loose
-from .bounded_regex import search_many
+from .utils import find_yyp, load_json_loose, read_project_data
+from .bounded_regex import search_file_lines
 from .exceptions import ProjectNotFoundError, ValidationError
-from .path_safety import project_child_path
+from .path_safety import FileMemory, _plain_descendant, project_child_path, project_files
 
 
 # =============================================================================
@@ -134,14 +135,35 @@ def _safe_project_path(project_root: Path, raw_path: str | Path) -> Optional[Pat
         return None
 
 
-def _safe_project_relative(project_root: Path, raw_path: str | Path) -> Optional[str]:
-    candidate = _safe_project_path(project_root, raw_path)
-    if candidate is None:
-        return None
-    try:
-        return candidate.relative_to(project_root.resolve()).as_posix()
-    except ValueError:
-        return None
+class ProjectPaths:
+    """``_safe_project_path`` for many paths of one operation, looking at each directory once."""
+
+    def __init__(self, project_root: Path):
+        self.root = Path(project_root).resolve()
+        self._root_text = os.fspath(self.root)
+        self._plain_directories: set[str] = set()
+
+    def resolve(self, raw_path: str | Path) -> Optional[Path]:
+        raw = str(raw_path)
+        # Anything that could be a drive, a traversal or a Windows path takes the full check.
+        if raw == raw.strip() and "\\" not in raw and ":" not in raw:
+            plain = _plain_descendant(self._root_text, raw, self._plain_directories)
+            if plain is not None:
+                return Path(plain)
+        return _safe_project_path(self.root, raw)
+
+    def relative(self, raw_path: str | Path) -> Optional[str]:
+        candidate = self.resolve(raw_path)
+        if candidate is None:
+            return None
+        text = os.fspath(candidate)
+        prefix = self._root_text.rstrip("/") + "/"
+        if os.name != "nt" and text.startswith(prefix):
+            return text[len(prefix) :]
+        try:
+            return candidate.relative_to(self.root).as_posix()
+        except ValueError:
+            return None
 
 
 def _find_yyp(project_root: Path) -> Optional[Path]:
@@ -154,12 +176,11 @@ def _find_yyp(project_root: Path) -> Optional[Path]:
 
 
 def _safe_load_yyp(project_root: Path) -> Tuple[Optional[Path], Optional[Dict[str, Any]]]:
-    """Safely load the .yyp file and return both path and data."""
+    """Safely load the .yyp file and return both path and data, which callers only read."""
     yyp_path = _find_yyp(project_root)
     if not yyp_path:
         return None, None
-    yyp_data = load_json_loose(yyp_path)
-    return yyp_path, yyp_data
+    return yyp_path, read_project_data(yyp_path)
 
 
 def _infer_asset_type(path: str) -> str:
@@ -204,6 +225,7 @@ def list_assets_by_type(
 
     assets: Dict[str, List[Dict[str, Any]]] = {}
 
+    paths = ProjectPaths(project_root)
     # Prep filters
     name_filter = name_contains.lower() if name_contains else None
     folder_filter = folder_prefix.lower() if folder_prefix else None
@@ -217,7 +239,7 @@ def list_assets_by_type(
         if not name or not path:
             continue
 
-        safe_path = _safe_project_relative(project_root, path)
+        safe_path = paths.relative(path)
         if safe_path is None:
             continue
 
@@ -261,7 +283,7 @@ def list_assets_by_type(
 
                 # Apply folder filter. GameMaker stores the containing directory in filePath.
                 full_path = f"{(file_path or 'datafiles').rstrip('/')}/{name}"
-                safe_path = _safe_project_relative(project_root, full_path)
+                safe_path = paths.relative(full_path)
                 if safe_path is None:
                     continue
                 if folder_filter and folder_filter not in full_path.lower():
@@ -549,60 +571,44 @@ def search_references(
     Returns:
         List of match dicts containing: file, line, match, context.
     """
-    results = []
-
-    # Define file patterns based on scope
-    scope_patterns = {
-        "all": ["**/*.gml", "**/*.yy", "**/*.yyp"],
-        "gml": ["**/*.gml"],
-        "yy": ["**/*.yy"],
-        "scripts": ["scripts/**/*.gml"],
-        "objects": ["objects/**/*.gml"],
-        "extensions": ["extensions/**/*"],
-        "datafiles": ["datafiles/**/*"],
-    }
-
-    file_patterns = scope_patterns.get(scope, scope_patterns["all"])
-
-    regex_flags = 0 if case_sensitive else re.IGNORECASE
-    search_pattern = pattern if is_regex else re.escape(pattern)
-
-    records = []
-    skip_dirs = {".git", "node_modules", ".cursor", ".gms_mcp", "__pycache__"}
-    for pattern_glob in file_patterns:
-        for file_path in project_root.glob(pattern_glob):
-            if any(part in skip_dirs for part in file_path.relative_to(project_root).parts):
-                continue
-            safe_path = _safe_project_path(project_root, file_path.relative_to(project_root))
-            if safe_path is None or not safe_path.is_file():
-                continue
-            try:
-                with safe_path.open(encoding="utf-8", errors="ignore") as handle:
-                    records.extend((safe_path, number, line) for number, line in enumerate(handle, 1))
-            except OSError:
-                continue
+    folder, suffixes = {
+        "gml": ("", (".gml",)),
+        "yy": ("", (".yy",)),
+        "scripts": ("scripts", (".gml",)),
+        "objects": ("objects", (".gml",)),
+        "extensions": ("extensions", ()),
+        "datafiles": ("datafiles", ()),
+    }.get(scope, ("", (".gml", ".yy", ".yyp")))
+    skipped = {".git", "node_modules", ".cursor", ".gms_mcp", "__pycache__"}
+    listed = project_files(project_root, suffixes, below=folder, skip=lambda name, _at_root: name in skipped)
+    if len(suffixes) > 1:
+        # All the code comes first, then the asset files, then the project file.
+        listed.sort(key=lambda path: suffixes.index(path[path.rindex(".") :].lower()))
+    paths = ProjectPaths(project_root)
+    searched = [path for path in map(paths.resolve, listed) if path is not None]
+    if max_results <= 0:
+        return []
     try:
-        if max_results <= 0:
-            return []
-        matches = search_many(
-            search_pattern, [line for _, _, line in records], flags=regex_flags, max_matches=max_results
+        matches = search_file_lines(
+            pattern,
+            [os.fspath(path) for path in searched],
+            literal=not is_regex,
+            flags=0 if case_sensitive else re.IGNORECASE,
+            max_matches=max_results,
         )
     except re.error as exc:
         return [{"error": f"Invalid regex: {exc}"}]
     except ValueError as exc:
         return [{"error": f"Regex search failed: {exc}"}]
-    for index, matched in matches:
-        path, number, line = records[index]
-        results.append(
-            {
-                "file": path.relative_to(project_root.resolve()).as_posix(),
-                "line": number,
-                "match": matched,
-                "context": _context_around(line.strip(), matched),
-            }
-        )
-
-    return results
+    return [
+        {
+            "file": searched[index].relative_to(paths.root).as_posix(),
+            "line": number,
+            "match": matched,
+            "context": _context_around(line.strip(), matched),
+        }
+        for index, number, matched, line in matches
+    ]
 
 
 def _context_around(line: str, matched: str, width: int = 200) -> str:
@@ -753,11 +759,12 @@ def build_asset_graph(project_root: Path, *, deep: bool = False, include_code_re
 
             # Parse .yy for structural references. Included files have no .yy, and asking for
             # one by a non-.yy path falls back to a name search that re-reads the whole .yyp.
-            if not asset["path"].endswith(".yy"):
+            if not asset["path"].endswith(".yy") or asset_type not in _TYPES_WITH_YY_REFERENCES:
                 continue
-            yy_data = read_asset_yy(project_root, asset["path"])
-            if yy_data:
-                _extract_yy_references(asset, yy_data, add_edge)
+            yy_path = get_asset_yy_path(project_root, asset["path"])
+            if yy_path:
+                for to_name, relation in _YY_REFERENCES[asset_type](yy_path):
+                    add_edge(asset["name"], to_name, relation)
 
     # Deep mode: scan GML for code references
     if use_deep:
@@ -815,6 +822,23 @@ def dense_asset_graph(graph: Dict[str, Any]) -> Dict[str, Any]:
         for relation, sources in sorted(edges.items())
     }
     return result
+
+
+_TYPES_WITH_YY_REFERENCES = frozenset({"object", "tileset", "room", "sequence", "extension"})
+
+
+def _yy_references(asset_type: str, yy_path: str) -> List[Tuple[str, str]]:
+    """The ``(name, relation)`` pairs one .yy file refers to, in file order."""
+    found: List[Tuple[str, str]] = []
+    yy_data = load_json_loose(Path(yy_path), for_writing=False)
+    if yy_data:
+        _extract_yy_references(
+            {"name": "", "type": asset_type}, yy_data, lambda _source, name, relation: found.append((name, relation))
+        )
+    return found
+
+
+_YY_REFERENCES = {kind: FileMemory(partial(_yy_references, kind)) for kind in _TYPES_WITH_YY_REFERENCES}
 
 
 def _extract_yy_references(asset: Dict, yy_data: Dict, add_edge):
@@ -900,30 +924,42 @@ def _extract_sequence_track_refs(seq_name: str, track: Dict, add_edge):
         _extract_sequence_track_refs(seq_name, child, add_edge)
 
 
+# Each pattern begins with the plain name it looks for. Ignoring case costs the regex engine its fast
+# search for that, so it is looked up in the lower-cased text before the pattern is run.
+_CODE_REFERENCE_PATTERNS = [
+    (cast("re.Match[str]", re.match(r"\w+", pattern)).group().lower(), re.compile(pattern, re.IGNORECASE))
+    for patterns in GML_REFERENCE_PATTERNS.values()
+    for pattern in patterns
+    if re.compile(pattern).groups
+]
+
+
+@FileMemory
+def _names_used_in_code(gml_path: str) -> List[str]:
+    """Names one code file passes to the functions, or assigns to the variables, that take an asset."""
+    content = Path(gml_path).read_text(encoding="utf-8", errors="ignore")
+    lowered = content.lower() if content.isascii() else None
+    names: Dict[str, None] = {}
+    for plain, pattern in _CODE_REFERENCE_PATTERNS:
+        if lowered is None or plain in lowered:
+            names.update(dict.fromkeys(match.group(1) for match in pattern.finditer(content)))
+    return list(names)
+
+
 def _scan_gml_references(project_root: Path, asset_names: Dict[str, str], add_edge):
     """Scan all GML files for code references to assets."""
-    gml_files = list(project_root.glob("**/*.gml"))
-
-    # Build combined pattern for all reference types
-    all_patterns = []
-    for patterns in GML_REFERENCE_PATTERNS.values():
-        all_patterns.extend(patterns)
+    ignored = {".git", "node_modules", ".cursor"}
+    gml_files = project_files(project_root, (".gml",), skip=lambda name, _at_root: name in ignored)
+    paths = ProjectPaths(project_root)
 
     for gml_path in gml_files:
-        # Skip ignored directories
-        if any(part in {".git", "node_modules", ".cursor"} for part in gml_path.relative_to(project_root).parts):
-            continue
-
-        safe_gml_path = _safe_project_path(project_root, gml_path.relative_to(project_root))
-        if safe_gml_path is None or not safe_gml_path.is_file():
+        safe_gml_path = paths.resolve(gml_path)
+        if safe_gml_path is None:
             continue
 
         try:
-            content = safe_gml_path.read_text(encoding="utf-8", errors="ignore")
-
             # Determine the source asset (the file doing the referencing)
-            rel_path = safe_gml_path.relative_to(project_root.resolve()).as_posix()
-            parts = rel_path.replace("\\", "/").split("/")
+            parts = gml_path.split("/")
 
             # Extract source asset name from path
             source_asset = None
@@ -935,15 +971,9 @@ def _scan_gml_references(project_root: Path, asset_names: Dict[str, str], add_ed
             if not source_asset:
                 continue
 
-            # Search for all patterns
-            for pattern in all_patterns:
-                try:
-                    for match in re.finditer(pattern, content, re.IGNORECASE):
-                        ref_name = match.group(1) if match.lastindex else None
-                        if ref_name and ref_name in asset_names:
-                            add_edge(source_asset, ref_name, "code_reference")
-                except Exception:
-                    continue
+            for ref_name in _names_used_in_code(safe_gml_path):
+                if ref_name in asset_names:
+                    add_edge(source_asset, ref_name, "code_reference")
 
         except Exception:
             continue

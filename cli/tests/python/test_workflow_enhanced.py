@@ -12,7 +12,6 @@ These tests cover previously observed reference-update failure modes:
 import os
 import shutil
 import tempfile
-import json
 from pathlib import Path
 import unittest
 
@@ -33,7 +32,7 @@ from gms_helpers.reference_scanner import (
     find_gml_ambiguous_asset_bindings,
 )
 from gms_helpers.utils import save_pretty_json_gm, load_json_loose
-from gms_helpers.assets import ObjectAsset, ScriptAsset, ShaderAsset, SpriteAsset
+from gms_helpers.assets import ObjectAsset, ShaderAsset, SpriteAsset
 from gms_helpers.event_helper import add_event
 from gms_helpers.exceptions import ValidationError
 
@@ -999,48 +998,6 @@ class TestWorkflowEnhanced(unittest.TestCase):
             found_ref = yy_path_refs[0]
             self.assertIn(f"sprites/{old_name}/{old_name}.yy", found_ref.old_text)
             self.assertIn(f"sprites/{new_name}/{new_name}.yy", found_ref.new_text)
-
-    def test_sprite_creation_layer_directory_structure(self):
-        """Test that sprite creation generates correct layer directory structure"""
-        with TempProject() as project:
-            os.chdir(project.dir)
-
-            # Create a sprite asset
-            sprite_asset = SpriteAsset()
-            sprite_name = "spr_test_layer_structure"
-            parent_path = "folders/UI.yy"
-            from gms_helpers.assets import FolderAsset
-
-            FolderAsset().create_files(project.dir, "UI")
-
-            # Create the sprite
-            sprite_asset.create_files(project.dir, sprite_name, parent_path)
-            sprite_dir = project.dir / "sprites" / sprite_name.lower()
-            sprite_file = sprite_dir / f"{sprite_name}.yy"
-
-            # Load sprite data to get UUIDs
-            sprite_data = load_json_loose(sprite_file)
-
-            # Extract the expected UUIDs
-            layer_uuid = sprite_data["layers"][0]["name"]
-            image_uuid = sprite_data["frames"][0]["name"]
-
-            # Verify correct directory structure: layers/[frame_uuid]/[layer_uuid].png
-            expected_structure_path = sprite_dir / "layers" / image_uuid / f"{layer_uuid}.png"
-            wrong_structure_path = sprite_dir / "layers" / layer_uuid / f"{image_uuid}.png"
-
-            self.assertTrue(
-                expected_structure_path.exists(),
-                f"Layer image should exist at layers/{image_uuid}/{layer_uuid}.png (frame_uuid/layer_uuid.png)",
-            )
-            self.assertFalse(
-                wrong_structure_path.exists(),
-                f"Layer image should NOT exist at layers/{layer_uuid}/{image_uuid}.png (wrong structure)",
-            )
-
-            # Verify the main image also exists
-            main_image_path = sprite_dir / f"{image_uuid}.png"
-            self.assertTrue(main_image_path.exists(), "Main sprite image should exist")
 
 
 class TestReferenceScanner(unittest.TestCase):

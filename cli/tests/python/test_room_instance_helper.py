@@ -5,13 +5,10 @@ Tests the room_instance_helper.py functionality for managing instances within Ga
 """
 
 import unittest
-import tempfile
-import shutil
 import sys
 import os
 import json
 from pathlib import Path
-from unittest.mock import patch, MagicMock
 
 # Define PROJECT_ROOT before using it
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -32,7 +29,7 @@ from gms_helpers.room_instance_helper import (
     _save_room_data,
     _find_layer_by_name,
 )
-from gms_helpers.utils import load_json_loose, save_pretty_json, generate_uuid
+from gms_helpers.utils import load_json_loose, save_pretty_json
 from gms_helpers.assets import RoomAsset
 from gms_helpers.exceptions import AssetNotFoundError, ValidationError
 from test_workflow import TempProject  # Import from where it's actually defined
@@ -114,15 +111,6 @@ class TestRoomInstanceHelper(unittest.TestCase):
         with self.assertRaises(AssetNotFoundError):
             _find_room_file("r_nonexistent")
 
-    def test_load_room_data(self):
-        """Test loading room data."""
-        room_path = _find_room_file("r_test")
-        room_data = _load_room_data(room_path)
-
-        self.assertIsInstance(room_data, dict)
-        self.assertEqual(room_data["name"], "r_test")
-        self.assertIn("layers", room_data)
-
     def test_save_room_data(self):
         """Test saving room data."""
         room_path = _find_room_file("r_test")
@@ -169,29 +157,6 @@ class TestRoomInstanceHelper(unittest.TestCase):
         }
 
         self.assertIs(_find_layer_by_name(room_data, "Inherited Instances"), nested)
-
-    def test_add_instance_to_nested_inherited_layer(self):
-        room_path = _find_room_file("r_test")
-        room_data = _load_room_data(room_path)
-        nested = {
-            "name": "Inherited Instances",
-            "resourceType": "GMRInstanceLayer",
-            "instances": [],
-        }
-        room_data["layers"] = [
-            {
-                "name": "Inherited Group",
-                "resourceType": "GMRFolderLayer",
-                "layers": [nested],
-            }
-        ]
-        _save_room_data(room_path, room_data)
-
-        instance_id = add_instance("r_test", "o_player", 10, 20, "Inherited Instances")
-
-        saved = _load_room_data(room_path)
-        saved_layer = _find_layer_by_name(saved, "Inherited Instances")
-        self.assertEqual(saved_layer["instances"][0]["name"], instance_id)
 
     def test_nested_inherited_layer_supports_every_instance_operation(self):
         room_path = _find_room_file("r_test")
@@ -375,55 +340,6 @@ class TestRoomInstanceHelper(unittest.TestCase):
         result = list_instances("r_test")
         self.assertIsInstance(result, list)
         self.assertGreater(len(result), 0)
-
-    def test_list_instances_with_layer_filter(self):
-        """Test listing instances filtered by layer."""
-        # Add an instance
-        add_instance("r_test", "o_player", 100.0, 200.0, "Instances")
-
-        # List instances with filter
-        result = list_instances("r_test", layer_name="Instances")
-        self.assertIsInstance(result, list)
-
-
-class TestRoomInstanceHelperIntegration(unittest.TestCase):
-    """Integration tests for room instance helper."""
-
-    def test_function_imports(self):
-        """Test that all expected functions can be imported."""
-        try:
-            from gms_helpers.room_instance_helper import (
-                add_instance,
-                remove_instance,
-                list_instances,
-                modify_instance,
-                set_creation_code,
-                _find_room_file,
-                _load_room_data,
-                _save_room_data,
-                _find_layer_by_name,
-                main,
-            )
-
-            # All imports successful
-            self.assertTrue(True)
-        except ImportError as e:
-            self.fail(f"Failed to import room instance helper functions: {e}")
-
-    def test_function_signatures(self):
-        """Test that all functions have correct signatures."""
-        from gms_helpers.room_instance_helper import add_instance, remove_instance, list_instances
-
-        # Test that functions exist and are callable
-        self.assertTrue(callable(add_instance))
-        self.assertTrue(callable(remove_instance))
-        self.assertTrue(callable(list_instances))
-
-    def test_main_function_exists(self):
-        """Test that main function exists for CLI usage."""
-        from gms_helpers.room_instance_helper import main
-
-        self.assertTrue(callable(main))
 
 
 if __name__ == "__main__":

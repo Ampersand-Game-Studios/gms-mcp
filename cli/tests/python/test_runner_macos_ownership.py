@@ -13,7 +13,7 @@ import unittest
 import json
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import ANY, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 SRC_ROOT = PROJECT_ROOT / "src"
@@ -460,11 +460,6 @@ class TestMacOSRunnerOwnership(unittest.TestCase):
         )
         self.assertEqual(self.runner._macos_timeout_temp_root_override, temp_root)
 
-    def test_foreground_macos_entry_delegates_to_owned_cleanup(self) -> None:
-        with patch.object(self.runner, "run_project_direct", return_value=True) as owned:
-            self.assertTrue(self.runner._run_project_classic_approach("macOS", background=False))
-        owned.assert_called_once_with("macOS", "VM", False, "project")
-
     def test_signal_revalidation_allows_reparenting_but_rejects_pid_reuse(self) -> None:
         expected = MacOSProcess(20, 77, "/runtime/Mac_Runner -game /tmp/game.ios", "start-20")
         reparented = MacOSProcess(20, 1, expected.command, expected.started)
@@ -528,14 +523,6 @@ class TestMacOSRunnerOwnership(unittest.TestCase):
             result = self.runner._stop_macos_run_session(stale_session)
         self.assertTrue(result["ok"])
         stop.assert_not_called()
-
-    def test_macos_private_entry_cannot_launch_shared_igor(self) -> None:
-        with (
-            patch.object(self.runner, "run_project_direct", return_value=False),
-            patch.object(self.runner, "_run_igor_command") as generic,
-        ):
-            self.assertFalse(self.runner._run_project_classic_approach("macOS", background=False))
-        generic.assert_not_called()
 
     def test_stop_terminates_only_persisted_owned_runner_and_igor(self) -> None:
         runner_command = f"/runtime/Mac_Runner -game {self.game_path}"

@@ -2,7 +2,9 @@ import os
 import platform
 from functools import lru_cache
 from pathlib import Path
-from typing import Set, Dict, List, Optional
+from typing import Callable, Set, Dict, List, Optional
+
+from ..path_safety import project_files
 
 
 def _volume_entry_is_case_sensitive(entry: Path) -> bool:
@@ -77,19 +79,9 @@ def build_filesystem_map(root_dir: str) -> Dict[str, str]:
     Build a mapping of normalized paths to actual filesystem paths.
     This allows case-insensitive lookups while preserving actual casing.
     """
-    filesystem_map = {}
-
-    for root, dirs, files in os.walk(root_dir):
-        # Skip certain directories
-        dirs[:] = [d for d in dirs if d not in _SKIPPED_DIRECTORIES]
-
-        for file in files:
-            actual_path = os.path.join(root, file)
-            relative_path = os.path.relpath(actual_path, root_dir)
-            normalized_path = normalize_path(relative_path, root_dir)
-            filesystem_map[normalized_path] = relative_path
-
-    return filesystem_map
+    normalize = path_normalizer(root_dir)
+    files = project_files(Path(root_dir), skip=lambda name, _at_root: name in _SKIPPED_DIRECTORIES)
+    return {normalize(relative): relative.replace("/", os.sep) for relative in files}
 
 
 def find_file_case_insensitive(
@@ -102,6 +94,18 @@ def find_file_case_insensitive(
     """
     normalized_target = normalize_path(target_path, project_root)
     return filesystem_map.get(normalized_target)
+
+
+def path_normalizer(project_root: str | Path | None = None) -> Callable[[str], str]:
+    """``normalize_path`` for many paths of one project, asking about its volume once."""
+    folds = normalize_path("A", project_root) == "a"
+
+    def normalize(path: str) -> str:
+        if not path or "//" in path or "\\" in path or "/." in path or path[0] == "." or path[-1] == "/":
+            return normalize_path(path, project_root)
+        return path.lower() if folds else path
+
+    return normalize
 
 
 def get_gamemaker_files(root_dir: str) -> Set[str]:
@@ -117,25 +121,12 @@ def get_gamemaker_files(root_dir: str) -> Set[str]:
     # Directories to skip
     skip_dirs = _SKIPPED_DIRECTORIES | {"tools", "docs", "maintenance_keep.txt", "maintenance_report.json"}
 
-    for root, dirs, files in os.walk(root_dir):
-        # Skip certain directories
-        dirs[:] = [d for d in dirs if d not in skip_dirs]
-
-        # Skip if we're in a tools or docs directory
-        rel_root = os.path.relpath(root, root_dir)
-        if any(skip_part in rel_root.split(os.sep) for skip_part in skip_dirs):
+    for relative_path in project_files(Path(root_dir), skip=lambda name, _at_root: name in skip_dirs):
+        file = relative_path.rsplit("/", 1)[-1]
+        if file.startswith("."):
             continue
-
-        for file in files:
-            # Skip non-GameMaker files
-            if file.startswith(".") or file.endswith(".py") or file.endswith(".md"):
-                continue
-
-            file_ext = os.path.splitext(file)[1].lower()
-            if file_ext in gm_extensions or file.endswith(".resource_order"):
-                actual_path = os.path.join(root, file)
-                relative_path = os.path.relpath(actual_path, root_dir)
-                gamemaker_files.add(relative_path.replace("\\", "/"))
+        if os.path.splitext(file)[1].lower() in gm_extensions or file.endswith(".resource_order"):
+            gamemaker_files.add(relative_path)
 
     return gamemaker_files
 
@@ -143,17 +134,17 @@ def get_gamemaker_files(root_dir: str) -> Set[str]:
 def project_relative_parts(path: str | os.PathLike, project_root: str | os.PathLike | None = None) -> tuple[str, ...]:
     """Split a project path (relative or absolute inside ``project_root``) into POSIX parts."""
     text = str(path).replace("\\", "/")
+    if os.name != "nt" and not text.startswith("/"):
+        return tuple(part for part in text.split("/") if part and part != ".")
     candidate = Path(text)
     if candidate.is_absolute() and project_root is not None:
-        root = Path(project_root)
-        for base, target in ((root, candidate), (root.resolve(), candidate.resolve())):
+        try:
+            candidate = candidate.relative_to(project_root)
+        except ValueError:
             try:
-                candidate = target.relative_to(base)
-                break
+                candidate = candidate.resolve().relative_to(Path(project_root).resolve())
             except ValueError:
-                continue
-        else:
-            return ()
+                return ()
     return tuple(part for part in candidate.as_posix().split("/") if part and part != ".")
 
 

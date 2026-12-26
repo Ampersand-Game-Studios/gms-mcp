@@ -3,9 +3,11 @@
 import hashlib
 import json
 import os
+import re
 import sqlite3
+import stat
 from pathlib import Path, PureWindowsPath
-from typing import Dict, Iterable, List, Optional, Set
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from .symbols import Symbol, SymbolKind, SymbolLocation, SymbolReference
 from .scanner import GMLScanner
@@ -25,13 +27,20 @@ CREATE TABLE definitions (
     parameters TEXT,
     parent_enum TEXT
 );
-CREATE TABLE refs (symbol TEXT NOT NULL, file TEXT NOT NULL, line INTEGER NOT NULL, col INTEGER NOT NULL);
-CREATE INDEX definitions_by_name ON definitions (name);
-CREATE INDEX definitions_by_file ON definitions (file);
-CREATE INDEX refs_by_symbol ON refs (symbol);
-CREATE INDEX refs_by_file ON refs (file);
+-- One row per name and file. places holds each use as line:column, in file order, comma separated.
+CREATE TABLE refs (symbol TEXT NOT NULL, file TEXT NOT NULL, uses INTEGER NOT NULL, places TEXT NOT NULL);
+CREATE TABLE totals (file TEXT PRIMARY KEY, uses INTEGER NOT NULL);
 """
-_TABLES = {"files", "definitions", "refs"}
+_INDEXES = {
+    "definitions_by_name": "definitions (name)",
+    "definitions_by_file": "definitions (file)",
+    "refs_by_symbol": "refs (symbol)",
+    "refs_by_file": "refs (file)",
+}
+_SCHEMA += "".join(f"CREATE INDEX {name} ON {columns};\n" for name, columns in _INDEXES.items())
+_TABLES = {"files", "definitions", "refs", "totals"}
+# A path of ordinary names below the project, which is what nearly every stored path is.
+_PLAIN_RELATIVE_PATH = re.compile(r"\w[\w .-]*(?:/\w[\w .-]*)*")
 
 
 class GMLIndex:
@@ -50,13 +59,15 @@ class GMLIndex:
     """
 
     CACHE_FILE = ".gml_index_cache.json"
-    CACHE_VERSION = 5
+    CACHE_VERSION = 6
 
     def __init__(self, project_root: Path):
         self.project_root = project_root.resolve(strict=True)
         self.scanner = GMLScanner()
         self._connection: Optional[sqlite3.Connection] = None
         self._is_built = False
+        # One object per file, shared by all of its symbols.
+        self._file_paths: Dict[str, Path] = {}
 
     @property
     def cache_path(self) -> Path:
@@ -68,6 +79,8 @@ class GMLIndex:
 
     @staticmethod
     def _valid_relative_path(raw_path: str) -> bool:
+        if _PLAIN_RELATIVE_PATH.fullmatch(raw_path):
+            return True
         path = Path(raw_path)
         windows_path = PureWindowsPath(raw_path)
         return (
@@ -109,11 +122,11 @@ class GMLIndex:
             tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if not _TABLES <= tables:
                 return False
-            stored_paths = [row[0] for row in connection.execute("SELECT path FROM files")]
+            stored_paths = {row[0] for row in connection.execute("SELECT path FROM files")}
             for table in ("definitions", "refs"):
                 # Step through the file index one distinct value at a time; reading every row
                 # to find a few thousand distinct files would cost more than the lookup itself.
-                stored_paths += [
+                stored_paths |= {
                     row[0]
                     for row in connection.execute(
                         f"WITH RECURSIVE distinct_files(file) AS ("
@@ -122,7 +135,7 @@ class GMLIndex:
                         f"FROM distinct_files WHERE distinct_files.file IS NOT NULL) "
                         f"SELECT file FROM distinct_files WHERE file IS NOT NULL"
                     )
-                ]
+                }
             return all(isinstance(path, str) and self._valid_relative_path(path) for path in stored_paths)
         except (sqlite3.Error, TypeError, ValueError):
             return False
@@ -176,7 +189,7 @@ class GMLIndex:
         assert self._connection is not None
         return {
             "symbols": self._connection.execute("SELECT COUNT(*) FROM definitions").fetchone()[0],
-            "references": self._connection.execute("SELECT COUNT(*) FROM refs").fetchone()[0],
+            "references": self._connection.execute("SELECT COALESCE(SUM(uses), 0) FROM totals").fetchone()[0],
         }
 
     # ------------------------------------------------------------------
@@ -211,22 +224,13 @@ class GMLIndex:
         cache_path = self.cache_path
 
         stored = None if force else self._open_stored(cache_path, writable=not read_only)
-        current_files = {f.relative_to(self.project_root).as_posix() for f in self._find_gml_files()}
+        current = self._find_gml_files()
 
         if stored is not None:
             cached = {path: (mtime_ns, size) for path, mtime_ns, size in stored.execute("SELECT * FROM files")}
-            added_files = current_files - set(cached)
-            removed_files = set(cached) - current_files
-            changed_files: Set[str] = set()
-            for rel_path in sorted(current_files & set(cached)):
-                try:
-                    stat = (self.project_root / rel_path).stat()
-                except Exception:
-                    # If we can't stat a file now, treat as changed so we drop stale entries.
-                    changed_files.add(rel_path)
-                    continue
-                if (stat.st_mtime_ns, stat.st_size) != cached[rel_path]:
-                    changed_files.add(rel_path)
+            added_files = current.keys() - cached.keys()
+            removed_files = cached.keys() - current.keys()
+            changed_files = {path for path in current.keys() & cached.keys() if current[path] != cached[path]}
 
             if not added_files and not removed_files and not changed_files:
                 self._adopt(stored)
@@ -257,7 +261,7 @@ class GMLIndex:
 
         working = None if read_only else self._create_stored(cache_path)
         self._adopt(working if working is not None else self._new_memory_database())
-        files_scanned = self._scan_files(sorted(current_files))
+        files_scanned = self._scan_files(sorted(current))
         assert self._connection is not None
         self._connection.commit()
         self._is_built = True
@@ -268,32 +272,43 @@ class GMLIndex:
         assert self._connection is not None
         for rel_path in rel_paths:
             normalized = Path(rel_path).as_posix()
-            for table, column in (("definitions", "file"), ("refs", "file"), ("files", "path")):
+            for table, column in (("definitions", "file"), ("refs", "file"), ("totals", "file"), ("files", "path")):
                 self._connection.execute(f"DELETE FROM {table} WHERE {column} IN (?, ?)", (rel_path, normalized))
 
     def _scan_files(self, rel_paths: Iterable[str]) -> int:
-        assert self._connection is not None
+        connection = self._connection
+        assert connection is not None
+        # From here to the commit no other session can write, so an empty database stays this scan's
+        # alone, and building its indexes once at the end costs far less than one row at a time.
+        if not connection.in_transaction:
+            connection.execute("BEGIN IMMEDIATE")
+        empty = connection.execute("SELECT NOT EXISTS (SELECT 1 FROM files)").fetchone()[0]
+        if empty:
+            for index_name in _INDEXES:
+                connection.execute(f"DROP INDEX {index_name}")
         files_scanned = 0
         for rel_path in rel_paths:
             file_path = self.project_root / rel_path
             try:
-                stat = file_path.stat()
+                info = file_path.stat()
                 content = file_path.read_text(encoding="utf-8", errors="replace")
-                symbols, refs = self.scanner.scan_content(content, Path(rel_path))
+                masked = self.scanner.scan_definitions(content, Path(rel_path))
+                places = self.scanner.reference_places(masked)
             except Exception:
                 # Skip files that can't be read
                 continue
-            # Another session may have stored this file since this one looked: it can open a database
-            # this session has only just created, or see the same new file. Replacing the file's rows
-            # in the transaction that adds them keeps one copy whichever session commits last.
-            self._connection.execute("DELETE FROM definitions WHERE file = ?", (rel_path,))
-            self._connection.execute("DELETE FROM refs WHERE file = ?", (rel_path,))
-            self._connection.execute(
-                "INSERT OR REPLACE INTO files VALUES (?, ?, ?)", (rel_path, stat.st_mtime_ns, stat.st_size)
+            if not empty:
+                # Another session may have stored this file since this one looked: it can open a
+                # database this session has only just created, or see the same new file. Replacing the
+                # file's rows in the transaction that adds them keeps one copy whichever commits last.
+                connection.execute("DELETE FROM definitions WHERE file = ?", (rel_path,))
+                connection.execute("DELETE FROM refs WHERE file = ?", (rel_path,))
+            connection.execute(
+                "INSERT OR REPLACE INTO files VALUES (?, ?, ?)", (rel_path, info.st_mtime_ns, info.st_size)
             )
-            self._connection.executemany(
+            connection.executemany(
                 "INSERT INTO definitions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
+                [
                     (
                         symbol.name,
                         symbol.kind.value,
@@ -306,14 +321,23 @@ class GMLIndex:
                         json.dumps(symbol.parameters) if symbol.parameters else None,
                         symbol.parent_enum,
                     )
-                    for symbol in symbols
-                ),
+                    for symbol in self.scanner.symbols
+                ],
             )
-            self._connection.executemany(
+            connection.executemany(
                 "INSERT INTO refs VALUES (?, ?, ?, ?)",
-                ((ref.symbol_name, rel_path, ref.location.line, ref.location.column) for ref in refs),
+                [
+                    (word, rel_path, len(uses), ",".join([f"{line}:{column}" for line, column in uses]))
+                    for word, uses in places.items()
+                ],
+            )
+            connection.execute(
+                "INSERT OR REPLACE INTO totals VALUES (?, ?)", (rel_path, sum(map(len, places.values())))
             )
             files_scanned += 1
+        if empty:
+            for index_name, columns in _INDEXES.items():
+                connection.execute(f"CREATE INDEX {index_name} ON {columns}")
         return files_scanned
 
     # ------------------------------------------------------------------
@@ -326,13 +350,15 @@ class GMLIndex:
         assert self._connection is not None
         return self._connection
 
-    @staticmethod
-    def _symbol_from_row(row: tuple) -> Symbol:
+    def _symbol_from_row(self, row: tuple) -> Symbol:
         name, kind, file, line, col, end_line, end_col, doc, parameters, parent_enum = row
+        file_path = self._file_paths.get(file)
+        if file_path is None:
+            file_path = self._file_paths[file] = Path(file)
         return Symbol(
             name=name,
             kind=SymbolKind(kind),
-            location=SymbolLocation(file_path=Path(file), line=line, column=col, end_line=end_line, end_column=end_col),
+            location=SymbolLocation(file_path=file_path, line=line, column=col, end_line=end_line, end_column=end_col),
             doc_comment=doc,
             parameters=json.loads(parameters) if parameters else [],
             parent_enum=parent_enum,
@@ -361,29 +387,29 @@ class GMLIndex:
         """
         rows = (
             self._ready()
-            .execute("SELECT file, line, col FROM refs WHERE symbol = ? ORDER BY file, line, col", (symbol_name,))
+            .execute("SELECT file, places FROM refs WHERE symbol = ? ORDER BY file", (symbol_name,))
             .fetchall()
         )
         # The line of code beside each reference is read when asked for. Storing it for every
         # reference in the project made the index several times larger than the code it describes.
-        lines_by_file: Dict[str, List[str]] = {}
         references = []
-        for file, line, col in rows:
-            if file not in lines_by_file:
-                try:
-                    text: str = (self.project_root / file).read_text(encoding="utf-8", errors="replace")
-                except OSError:
-                    text = ""
-                lines_by_file[file] = text.split("\n")
-            lines = lines_by_file[file]
-            context = lines[line - 1].strip() if 0 < line <= len(lines) else None
-            references.append(
-                SymbolReference(
-                    symbol_name=symbol_name,
-                    location=SymbolLocation(file_path=Path(file), line=line, column=col),
-                    context=context or None,
+        for file, places in rows:
+            try:
+                text = (self.project_root / file).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                text = ""
+            lines = text.split("\n")
+            file_path = Path(file)
+            for place in places.split(","):
+                line, _, column = place.partition(":")
+                context = lines[int(line) - 1].strip() if 0 < int(line) <= len(lines) else None
+                references.append(
+                    SymbolReference(
+                        symbol_name=symbol_name,
+                        location=SymbolLocation(file_path=file_path, line=int(line), column=int(column)),
+                        context=context or None,
+                    )
                 )
-            )
         return references
 
     def list_symbols(
@@ -408,11 +434,13 @@ class GMLIndex:
         else:
             rows = connection.execute("SELECT * FROM definitions")
 
+        name_filter = (name_filter or "").lower()
+        file_filter = (file_filter or "").lower()
         results = []
         for row in rows:
-            if name_filter and name_filter.lower() not in row[0].lower():
+            if name_filter and name_filter not in row[0].lower():
                 continue
-            if file_filter and file_filter.lower() not in str(Path(row[2])).lower():
+            if file_filter and file_filter not in str(Path(row[2])).lower():
                 continue
             results.append(self._symbol_from_row(row))
 
@@ -443,8 +471,7 @@ class GMLIndex:
 
         results = [
             self._symbol_from_row(row)
-            for row in connection.execute("SELECT * FROM definitions")
-            if Path(row[2]).as_posix() == normalized
+            for row in connection.execute("SELECT * FROM definitions WHERE file = ?", (normalized,))
         ]
 
         # Sort by line number
@@ -452,41 +479,50 @@ class GMLIndex:
 
         return results
 
-    def _find_gml_files(self) -> List[Path]:
-        """Find all GML files in the project."""
-        gml_files = []
+    def _find_gml_files(self) -> Dict[str, Tuple[int, int]]:
+        """Every GML file in the project, by project-relative path, with its modification time and size."""
+        found: Dict[str, Tuple[int, int]] = {}
 
-        def inside_project(candidate: Path) -> bool:
+        def add(relative: str, info: os.stat_result) -> None:
+            if stat.S_ISREG(info.st_mode):
+                found[relative] = (info.st_mtime_ns, info.st_size)
+
+        def add_linked(candidate: Path) -> None:
             try:
                 candidate.resolve(strict=True).relative_to(self.project_root)
-            except (FileNotFoundError, OSError, ValueError):
-                return False
-            return candidate.is_file()
+                add(candidate.relative_to(self.project_root).as_posix(), candidate.stat())
+            except (OSError, ValueError):
+                return
 
-        # Standard GameMaker directories that contain GML
-        gml_dirs = ["scripts", "objects", "rooms", "extensions"]
-
-        for dir_name in gml_dirs:
+        # Standard GameMaker directories that contain GML, and any .gml files in the root (less common).
+        pending = []
+        for dir_name in ("scripts", "objects", "rooms", "extensions"):
             dir_path = self.project_root / dir_name
-            if not dir_path.exists():
-                continue
             if dir_path.is_symlink():
-                gml_files.extend(candidate for candidate in dir_path.rglob("*.gml") if inside_project(candidate))
+                for candidate in dir_path.rglob("*.gml"):
+                    add_linked(candidate)
+            else:
+                pending.append((os.fspath(dir_path), f"{dir_name}/", True))
+        pending.append((os.fspath(self.project_root), "", False))
+        # The walk never enters a linked directory, so only a file that is itself a link can
+        # lead outside the project. Resolving every file costs a second per few thousand.
+        while pending:
+            directory, prefix, descend = pending.pop()
+            try:
+                with os.scandir(directory) as scan:
+                    entries = list(scan)
+            except OSError:
                 continue
-            # The walk never enters a linked directory, so only a file that is itself a link can
-            # lead outside the project. Resolving every file costs a second per few thousand.
-            for directory, _directory_names, file_names in os.walk(dir_path, followlinks=False):
-                for file_name in file_names:
-                    if not file_name.endswith(".gml"):
+            for entry in entries:
+                if entry.name.endswith(".gml"):
+                    if entry.is_symlink():
+                        add_linked(self.project_root / prefix / entry.name)
                         continue
-                    candidate = Path(directory) / file_name
-                    if candidate.is_symlink():
-                        if inside_project(candidate):
-                            gml_files.append(candidate)
-                    elif candidate.is_file():
-                        gml_files.append(candidate)
-
-        # Also check for any .gml files in root (less common)
-        gml_files.extend(candidate for candidate in self.project_root.glob("*.gml") if inside_project(candidate))
-
-        return sorted(set(gml_files))
+                    try:
+                        # Windows answers entry.stat() from the listing, which can lag behind the file.
+                        add(prefix + entry.name, os.stat(entry.path) if os.name == "nt" else entry.stat())
+                    except OSError:
+                        continue
+                if descend and entry.is_dir(follow_symlinks=False):
+                    pending.append((entry.path, f"{prefix}{entry.name}/", True))
+        return found
