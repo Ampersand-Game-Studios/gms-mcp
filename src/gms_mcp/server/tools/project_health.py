@@ -186,4 +186,4 @@ def register(mcp: Any, ContextType: Any) -> None:
     @mcp.tool()
     def gm_check_updates() -> Dict[str, Any]:
         """Check for newer versions of gms-mcp on PyPI."""
-        return get_update_status(persist=False).to_dict()
+        return {"ok": True, **get_update_status(persist=False).to_dict()}
