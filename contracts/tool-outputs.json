@@ -1562,9 +1562,7 @@
         "cached_function_count": {
           "type": "integer"
         },
-        "index_age_seconds": {
-          "type": "null"
-        },
+        "index_age_seconds": {},
         "index_exists": {
           "type": "boolean"
         },
@@ -3435,9 +3433,7 @@
         "ok": {
           "const": true
         },
-        "parent_object": {
-          "type": "null"
-        },
+        "parent_object": {},
         "path": {
           "type": "string"
         },
@@ -4055,9 +4051,7 @@
         "bridge_error": {
           "type": "string"
         },
-        "bridge_port": {
-          "type": "null"
-        },
+        "bridge_port": {},
         "build_log": {
           "type": "string"
         },
@@ -4070,9 +4064,7 @@
         "connected": {
           "type": "boolean"
         },
-        "endpoint": {
-          "type": "null"
-        },
+        "endpoint": {},
         "exe_path": {
           "type": "string"
         },
@@ -4199,9 +4191,7 @@
     },
     "gm_run_status": {
       "properties": {
-        "bridge_port": {
-          "type": "null"
-        },
+        "bridge_port": {},
         "exe_path": {
           "type": "string"
         },
@@ -4264,7 +4254,10 @@
     "gm_runtime_list": {
       "properties": {
         "active_version": {
-          "type": "string"
+          "type": [
+            "null",
+            "string"
+          ]
         },
         "count": {
           "type": "integer"
@@ -4273,7 +4266,10 @@
           "const": true
         },
         "pinned_version": {
-          "type": "null"
+          "type": [
+            "null",
+            "string"
+          ]
         },
         "runtimes": {
           "items": {
@@ -4946,12 +4942,8 @@
             "assets_skipped": {
               "type": "array"
             },
-            "configs": {
-              "type": "null"
-            },
-            "from_group": {
-              "type": "null"
-            },
+            "configs": {},
+            "from_group": {},
             "group_name": {
               "type": "string"
             },
@@ -5119,9 +5111,7 @@
             "references_found": {
               "type": "array"
             },
-            "resolution_required": {
-              "type": "null"
-            },
+            "resolution_required": {},
             "revalidation": {
               "type": "object"
             }
@@ -5530,9 +5520,7 @@
         "ok": {
           "const": true
         },
-        "pending_compile_verification": {
-          "type": "null"
-        },
+        "pending_compile_verification": {},
         "transaction": {
           "properties": {
             "changes": {

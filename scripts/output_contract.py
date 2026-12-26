@@ -113,7 +113,8 @@ def _type_schema(types: set[str]) -> dict[str, Any]:
 
 def _infer(samples: list[Any], depth: int) -> dict[str, Any]:
     types = {_json_type(sample) for sample in samples}
-    schema = _type_schema(types)
+    # A field only ever seen empty says nothing about what it holds when it is not.
+    schema = {} if types == {"null"} else _type_schema(types)
     objects = [sample for sample in samples if isinstance(sample, dict)]
     if objects and depth < 2:
         keys = set().union(*objects)
