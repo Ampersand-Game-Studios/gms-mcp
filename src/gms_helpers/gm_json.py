@@ -29,6 +29,8 @@ re-rendering its own unmodified data reproduces the original bytes.
 from __future__ import annotations
 
 import json
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from json.encoder import encode_basestring as _quoted
 from typing import Any
@@ -179,6 +181,30 @@ def dumps(data: Any, layout: Layout = DEFAULT_LAYOUT) -> str:
 
 def detect_layout(text: str, data: Any | None = None) -> Layout | None:
     """Return the layout that reproduces ``text`` exactly, or None if it is not native."""
+    if data is not None:
+        return _find_layout(text, data)
+    with _PROVEN_GUARD:
+        if text in _PROVEN:
+            return _PROVEN[text]
+    layout = _find_layout(text, None)
+    remember_layout(text, layout)
+    return layout
+
+
+# The layouts of the last texts read or written: an edit of a project file starts from what the last one wrote.
+_PROVEN: OrderedDict[str, Layout | None] = OrderedDict()
+_PROVEN_GUARD = threading.Lock()
+
+
+def remember_layout(text: str, layout: Layout | None) -> None:
+    """Note the layout ``text`` was found to have, or was just written in."""
+    with _PROVEN_GUARD:
+        _PROVEN[text] = layout
+        while len(_PROVEN) > 4:
+            _PROVEN.popitem(last=False)
+
+
+def _find_layout(text: str, data: Any | None) -> Layout | None:
     if not text or text[0] != "{":
         return None
     try:

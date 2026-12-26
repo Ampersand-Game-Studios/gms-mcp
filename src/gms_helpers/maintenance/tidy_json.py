@@ -8,8 +8,8 @@ import glob
 from pathlib import Path
 from typing import List, Tuple
 
-from ..path_safety import project_files
-from ..utils import json_problem
+from ..path_safety import is_hidden, project_files
+from ..utils import json_problem, json_problems
 from .path_utils import is_options_path
 
 
@@ -44,7 +44,7 @@ def validate_project_json(project_root: str = ".") -> List[Tuple[str, bool, str]
     # Find all .yy files and the main .yyp file
     yy_files = [
         relative
-        for relative in project_files(Path(project_root), (".yy",), skip=lambda name, _at_root: name.startswith("."))
+        for relative in project_files(Path(project_root), (".yy",), skip=is_hidden)
         if not relative.rsplit("/", 1)[-1].startswith(".")
     ]
 
@@ -52,12 +52,13 @@ def validate_project_json(project_root: str = ".") -> List[Tuple[str, bool, str]
     yyp_pattern = str(Path(project_root) / "*.yyp")
     yyp_files = glob.glob(yyp_pattern)
 
+    problems = json_problems(project_root, [relative for relative in yy_files if not is_options_path(relative)])
     for relative in yy_files:
         file_path = prefix + relative.replace("/", os.sep)
         if is_options_path(relative):
             results.append((file_path, True, "Skipped (options file)"))
             continue
-        problem = json_problem(file_path)
+        problem = problems.get(relative)
         results.append(
             (file_path, True, "Valid JSON") if problem is None else (file_path, False, f"Invalid JSON: {problem}")
         )

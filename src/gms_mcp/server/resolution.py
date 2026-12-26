@@ -29,6 +29,8 @@ from mcp_types import (
 )
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from gms_helpers.path_safety import look_again
+
 from .project import ProjectAccessPolicy
 
 
@@ -351,7 +353,7 @@ def _texture_group_evidence(project_root: Any, arguments: Mapping[str, Any]) -> 
     from gms_helpers.texture_group.project import find_texture_group, load_project_yyp
 
     name = str(arguments.get("name") or "")
-    _, project_data = load_project_yyp(project_root)
+    _, project_data = load_project_yyp(project_root, for_writing=False)
     exists = find_texture_group(project_data, name) is not None
     reference_evidence = texture_group_reference_evidence(project_root, name) if exists else {"references": []}
     references = reference_evidence.get("references", [])
@@ -612,6 +614,7 @@ class ResolutionRuntime:
             stale_evidence=stale,
         )
         require_form_elicitation_capability(ctx)
+        look_again()  # The answer can take as long as the person asked does.
         return Elicit(self._message(policy, evidence, fingerprint, stale, revision, authorized_root), schema)
 
     def safe_delete_resolver(self, tool_name: str):
