@@ -5,6 +5,8 @@ All notable changes to this project will be documented in this file.
 ## [Unreleased]
 
 ### Added
+- **Every tool's result has a contract.** `contracts/tool-outputs.json` gives each of the 129 tools a schema for its successful result and all of them one for failures. The test suite fails any test whose tool result breaks it, CI checks MCP smoke results against it, and a release that returns less than the last one promised is refused like any other breaking change.
+- **Every tool result says `ok`.** `gm_check_updates`, `gm_search_references`, `gm_get_project_stats`, `gm_runtime_list`, `gm_doc_cache_stats` and `gm_doc_cache_clear` left it out; `gm_get_project_stats` now reports `ok: false` when it cannot read the project.
 - **The public surface is locked.** `contracts/public-surface.json` records every MCP tool's toolset, safety hints and accepted arguments, and every `gms` command and option. CI fails when it is stale, and fails on any breaking change since the last release (`main`) that is not listed with a reason in `contracts/accepted-breaks.json`.
 
 ## [0.1.0] - 2026-12-27

@@ -55,11 +55,11 @@ def register(mcp: Any, ContextType: Any) -> None:
         """Return GML documentation cache size, age and function counts."""
         from gms_helpers.gml_docs import get_cache_stats
 
-        return get_cache_stats()
+        return {"ok": True, **get_cache_stats()}
 
     @mcp.tool()
     def gm_doc_cache_clear(functions_only: bool = False) -> Dict[str, Any]:
         """Clear the GML documentation cache (functions_only=true keeps the index)."""
         from gms_helpers.gml_docs import clear_cache
 
-        return clear_cache(functions_only=functions_only)
+        return {"ok": True, **clear_cache(functions_only=functions_only)}

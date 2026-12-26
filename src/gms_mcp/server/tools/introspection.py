@@ -267,7 +267,7 @@ def register(mcp: Any, ContextType: Any) -> None:
         by_file: Dict[str, list] = {}
         for hit in results:
             by_file.setdefault(hit["file"], []).append(f"{hit['line']} {hit['context']}")
-        found: Dict[str, Any] = {"count": len(results), "results": by_file}
+        found: Dict[str, Any] = {"ok": True, "count": len(results), "results": by_file}
         if len(results) >= max_results > 0:
             found["limited"] = f"Stopped at max_results={max_results}; there may be more."
         return found
@@ -373,4 +373,5 @@ def register(mcp: Any, ContextType: Any) -> None:
         project_directory = _resolve_project_directory(project_root)
         from gms_helpers.introspection import get_project_stats
 
-        return get_project_stats(project_directory)
+        stats = get_project_stats(project_directory)
+        return {"ok": "error" not in stats, **stats}
