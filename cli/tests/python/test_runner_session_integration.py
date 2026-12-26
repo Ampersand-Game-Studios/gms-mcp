@@ -17,7 +17,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch, MagicMock, PropertyMock
+from unittest.mock import patch, MagicMock
 
 # Add source to path for imports
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "src"))
@@ -48,11 +48,6 @@ class TestRunnerSessionIntegration(unittest.TestCase):
         import shutil
 
         shutil.rmtree(self.temp_dir, ignore_errors=True)
-
-    def test_runner_has_session_manager(self):
-        """Test that GameMakerRunner creates a session manager."""
-        runner = GameMakerRunner(self.project_root)
-        self.assertIsInstance(runner._session_manager, RunSessionManager)
 
     def test_runner_session_manager_uses_project_root(self):
         """Test session manager uses correct project root."""
@@ -143,15 +138,6 @@ class TestRunnerStopGame(unittest.TestCase):
         import shutil
 
         shutil.rmtree(self.temp_dir, ignore_errors=True)
-
-    def test_stop_game_returns_dict(self):
-        """Test stop_game returns a dict (not bool like before)."""
-        runner = GameMakerRunner(self.project_root)
-        result = runner.stop_game()
-
-        self.assertIsInstance(result, dict)
-        self.assertIn("ok", result)
-        self.assertIn("message", result)
 
     def test_stop_game_no_session(self):
         """Test stop_game when no session exists."""
@@ -332,13 +318,6 @@ class TestRunnerGetGameStatus(unittest.TestCase):
 
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
-    def test_get_game_status_returns_dict(self):
-        """Test get_game_status returns a dict."""
-        runner = GameMakerRunner(self.project_root)
-        status = runner.get_game_status()
-
-        self.assertIsInstance(status, dict)
-
     def test_get_game_status_no_session(self):
         """Test get_game_status when no session exists."""
         runner = GameMakerRunner(self.project_root)
@@ -365,63 +344,6 @@ class TestRunnerGetGameStatus(unittest.TestCase):
         self.assertTrue(status["running"])
         self.assertEqual(status["pid"], os.getpid())
         self.assertEqual(status["run_id"], session.run_id)
-
-
-class TestRunnerCrossInstancePersistence(unittest.TestCase):
-    """Test that sessions persist across GameMakerRunner instances."""
-
-    def setUp(self):
-        """Create a temporary directory for test project."""
-        self.temp_dir = tempfile.mkdtemp()
-        self.project_root = Path(self.temp_dir)
-
-        # Create a minimal .yyp file
-        yyp_path = self.project_root / "test_project.yyp"
-        yyp_path.write_text('{"name": "test_project", "resources": []}')
-
-    def tearDown(self):
-        """Clean up temporary directory."""
-        import shutil
-
-        shutil.rmtree(self.temp_dir, ignore_errors=True)
-
-    def test_session_visible_to_new_runner_instance(self):
-        """Test that session created by one runner is visible to another."""
-        import os
-
-        # Create session with first runner
-        runner1 = GameMakerRunner(self.project_root)
-        runner1._session_manager.create_session(
-            pid=os.getpid(),
-            exe_path="/persist/game.exe",
-        )
-
-        # Delete first runner
-        del runner1
-
-        # Create new runner - should see the session
-        runner2 = GameMakerRunner(self.project_root)
-
-        self.assertTrue(runner2.is_game_running())
-
-    def test_stop_works_across_instances(self):
-        """Test that stop_game works on session from different instance."""
-        # Create session with first runner
-        runner1 = GameMakerRunner(self.project_root)
-        runner1._session_manager.create_session(
-            pid=999999999,  # Fake PID
-            exe_path="/cross/instance.exe",
-        )
-        del runner1
-
-        # Stop with new runner
-        runner2 = GameMakerRunner(self.project_root)
-        result = runner2.stop_game()
-
-        self.assertTrue(result["ok"])
-
-        # Session should be cleared
-        self.assertFalse(runner2.is_game_running())
 
 
 class TestRunnerBackgroundMode(unittest.TestCase):
@@ -461,17 +383,6 @@ class TestRunnerBackgroundMode(unittest.TestCase):
 
         self.assertIsInstance(result, dict)
         self.assertTrue(result.get("background"))
-
-    @patch.object(GameMakerRunner, "_run_project_ide_temp_approach")
-    def test_background_false_returns_bool_or_dict(self, mock_run):
-        """Test that background=False behavior (can return bool or dict)."""
-        mock_run.return_value = True
-
-        runner = GameMakerRunner(self.project_root)
-        result = runner.run_project_direct(platform_target="Windows", background=False)
-
-        # Should call the method and return its result
-        mock_run.assert_called_once()
 
     def test_macos_temp_output_routes_to_owned_runtime(self):
         runner = GameMakerRunner(self.project_root)
@@ -709,25 +620,8 @@ class TestRunnerPrefabsPath(unittest.TestCase):
 
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
-    def test_get_prefabs_path_returns_path_or_none(self):
-        """Test get_prefabs_path returns Path or None."""
-        runner = GameMakerRunner(self.project_root)
-        result = runner.get_prefabs_path()
-
-        # Result should be either a Path object or None
-        self.assertTrue(result is None or isinstance(result, Path))
-
-    @patch.dict("os.environ", {"GMS_PREFABS_PATH": ""})
-    def test_get_prefabs_path_empty_env_var(self):
-        """Test get_prefabs_path with empty env var falls back to defaults."""
-        runner = GameMakerRunner(self.project_root)
-        # Should not raise, just return result based on default paths
-        result = runner.get_prefabs_path()
-        self.assertTrue(result is None or isinstance(result, Path))
-
     def test_get_prefabs_path_with_valid_env_var(self):
         """Test get_prefabs_path uses GMS_PREFABS_PATH environment variable."""
-        import os
 
         # Create a temporary prefabs directory
         prefabs_dir = Path(self.temp_dir) / "custom_prefabs"

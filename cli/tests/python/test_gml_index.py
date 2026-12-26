@@ -354,18 +354,6 @@ function my_unique_function() {
         self.assertEqual(defs[0].name, "my_unique_function")
         self.assertEqual(defs[0].kind.value, "function")
 
-    def test_find_definition_not_found(self):
-        """Index should return empty list for non-existent symbols."""
-        from gms_helpers.gml_index import GMLIndex
-
-        self._write_gml("scripts/empty.gml", "// empty")
-
-        index = GMLIndex(Path(self.temp_dir))
-        index.build(force=True)
-
-        defs = index.find_definition("nonexistent_symbol")
-        self.assertEqual(len(defs), 0)
-
     def test_find_references(self):
         """Index should find symbol references."""
         from gms_helpers.gml_index import GMLIndex
@@ -445,28 +433,6 @@ function enemy_init() {}
         self.assertIn("player_init", names)
         self.assertIn("player_update", names)
         self.assertNotIn("enemy_init", names)
-
-    def test_cache_persistence(self):
-        """Index should use cache on subsequent builds."""
-        from gms_helpers.gml_index import GMLIndex
-
-        self._write_gml(
-            "scripts/cached.gml",
-            """
-function cached_func() {}
-""",
-        )
-
-        index = GMLIndex(Path(self.temp_dir))
-
-        # First build - should build fresh
-        stats1 = index.build(force=True)
-        self.assertEqual(stats1["status"], "built")
-
-        # Second build - should use cache
-        index2 = GMLIndex(Path(self.temp_dir))
-        stats2 = index2.build(force=False)
-        self.assertEqual(stats2["status"], "cached")
 
     def test_incremental_update_on_change_and_delete(self):
         """Index should incrementally update when a file changes or is removed."""

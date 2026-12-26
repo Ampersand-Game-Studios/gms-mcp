@@ -26,6 +26,16 @@ def ensure_transaction_audit_hook():
     _ensure_transaction_audit_hook()
 
 
+@pytest.fixture(autouse=True, scope="session")
+def private_home(tmp_path_factory):
+    """Give the tests, and every process they start, an empty home folder in place of the real one."""
+    home = str(tmp_path_factory.mktemp("home"))
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setenv("HOME", home)
+        patched.setenv("USERPROFILE", home)
+        yield
+
+
 @pytest.fixture(autouse=True)
 def no_update_check_network(monkeypatch):
     """Keep tests and the servers they spawn from contacting PyPI or GitHub."""

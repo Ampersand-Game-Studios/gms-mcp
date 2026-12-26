@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from json.encoder import encode_basestring as _quoted
 from typing import Any
 
 # Dictionaries whose keys are data (config names, channel indices) rather than a fixed
@@ -88,6 +89,8 @@ def loads(text: str) -> Any:
 
 
 def _scalar(value: Any) -> str:
+    if isinstance(value, str):
+        return _quoted(value)
     if value is None:
         return "null"
     if value is True:
@@ -104,8 +107,6 @@ def _scalar(value: Any) -> str:
         return text if any(marker in text for marker in ".eE") else f"{text}.0"
     if isinstance(value, int):
         return str(value)
-    if isinstance(value, str):
-        return json.dumps(value, ensure_ascii=False)
     raise TypeError(f"Cannot serialise {type(value).__name__} as GameMaker JSON")
 
 
@@ -129,14 +130,20 @@ def _render(value: Any, depth: int, in_array: bool, key: str, parent_key: str, l
             out.append("{" + newline)
             children_inline = in_array or key in _RECORD_DICTIONARIES
             for member, child in value.items():
-                out.append(f"{inner}{json.dumps(str(member), ensure_ascii=False)}:")
+                if type(child) is str:
+                    out.append(f"{inner}{_quoted(str(member))}:{_quoted(child)},{newline}")
+                    continue
+                out.append(f"{inner}{_quoted(str(member))}:")
                 _render(child, depth + 1, children_inline, str(member), key, layout, out)
                 out.append("," + newline)
             out.append(_INDENT * depth + "}")
         else:
             out.append("{")
             for member, child in value.items():
-                out.append(f"{json.dumps(str(member), ensure_ascii=False)}:")
+                if type(child) is str:
+                    out.append(f"{_quoted(str(member))}:{_quoted(child)},")
+                    continue
+                out.append(f"{_quoted(str(member))}:")
                 _render(child, depth + 1, in_array, str(member), key, layout, out)
                 out.append(",")
             out.append("}")

@@ -25,6 +25,7 @@ from .exceptions import GMSError, ValidationError
 from .gamemaker_machine_lock import GameMakerMachineLock, _lock_path
 from .run_status import ensure_state_directory
 from .trusted_commands import windows_system_executable
+from .path_safety import project_tree_entries
 from .utils import load_json_loose
 
 
@@ -825,6 +826,23 @@ def _is_ignored_path(path: Path) -> bool:
 _TRACKED_STATE_FILE_MARKERS = ("verification_state.json", "runtime.json")
 
 
+_IGNORED_AT_ROOT = frozenset(_IGNORED_DIR_NAMES | _IGNORED_FILE_NAMES)
+
+
+def _bookkeeping_entries(root_text: str) -> Iterable[Tuple[str, str, os.stat_result]]:
+    """The verification bookkeeping in .gms_mcp, which is part of the mutation, unlike locks and caches."""
+    try:
+        with os.scandir(os.path.join(root_text, ".gms_mcp")) as scan:
+            entries = [entry for entry in scan if any(marker in entry.name for marker in _TRACKED_STATE_FILE_MARKERS)]
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            yield f".gms_mcp/{entry.name}", entry.path, os.lstat(entry.path)
+        except OSError:
+            continue
+
+
 def _iter_project_entries(project_root: Path) -> Iterable[Tuple[str, str, os.stat_result]]:
     """Yield (project-relative posix path, full path, lstat) for everything a mutation could change.
 
@@ -837,6 +855,12 @@ def _iter_project_entries(project_root: Path) -> Iterable[Tuple[str, str, os.sta
     configured_locks = os.environ.get("GMS_MCP_LOCK_DIR", "").strip()
     lock_directory = Path(configured_locks).expanduser().resolve(strict=False) if configured_locks else None
     root_text = os.fspath(project_root)
+    if lock_directory is None:
+        known = project_tree_entries(project_root, _IGNORED_AT_ROOT)
+        if known is not None:
+            yield from known
+            yield from _bookkeeping_entries(root_text)
+            return
     pending: List[Tuple[str, str]] = [(root_text, "")]
     while pending:
         directory, prefix = pending.pop()
@@ -849,18 +873,7 @@ def _iter_project_entries(project_root: Path) -> Iterable[Tuple[str, str, os.sta
             relative = f"{prefix}{entry.name}"
             if not prefix:
                 if entry.name == ".gms_mcp":
-                    # Verification bookkeeping is part of the mutation, unlike locks/caches.
-                    try:
-                        with os.scandir(entry.path) as state_scan:
-                            state_entries = list(state_scan)
-                    except OSError:
-                        state_entries = []
-                    for state_entry in state_entries:
-                        if any(marker in state_entry.name for marker in _TRACKED_STATE_FILE_MARKERS):
-                            try:
-                                yield f".gms_mcp/{state_entry.name}", state_entry.path, os.lstat(state_entry.path)
-                            except OSError:
-                                continue
+                    yield from _bookkeeping_entries(root_text)
                     continue
                 # Only project-root infrastructure is excluded. An asset named "output"
                 # (scripts/output/output.yy) must not silently escape rollback coverage.
@@ -887,32 +900,54 @@ def _hash_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _entry_state(full_path: str | Path, stat_result: os.stat_result) -> str:
+    """One entry of a metadata manifest, as compact JSON."""
+    mode = stat_result.st_mode
+    if stat.S_ISREG(mode):
+        # Written as json.dumps writes it, without calling it for each of tens of thousands of files.
+        return f'["file",{mode},{stat_result.st_size},{stat_result.st_mtime_ns},{stat_result.st_ctime_ns}]'
+    fingerprint: tuple[Any, ...]
+    if stat.S_ISLNK(mode):
+        fingerprint = ("symlink", os.readlink(full_path), mode, stat_result.st_ctime_ns)
+    elif stat.S_ISDIR(mode):
+        # Directory timestamps change when children change.  Type and
+        # mode still detect creation, deletion, replacement, and chmod.
+        fingerprint = ("directory", mode)
+    else:
+        fingerprint = ("other", mode, stat_result.st_ctime_ns)
+    return json.dumps(fingerprint, separators=(",", ":"), ensure_ascii=True)
+
+
 def _snapshot_state(project_root: Path) -> Dict[str, str]:
     """Build a metadata manifest without copying or reading every project file."""
     state: Dict[str, str] = {}
     for relative, full_path, stat_result in _iter_project_entries(project_root):
-        mode = stat_result.st_mode
         try:
-            if stat.S_ISLNK(mode):
-                fingerprint = ("symlink", os.readlink(full_path), mode, stat_result.st_ctime_ns)
-            elif stat.S_ISDIR(mode):
-                # Directory timestamps change when children change.  Type and
-                # mode still detect creation, deletion, replacement, and chmod.
-                fingerprint = ("directory", mode)
-            elif stat.S_ISREG(mode):
-                fingerprint = (
-                    "file",
-                    mode,
-                    stat_result.st_size,
-                    stat_result.st_mtime_ns,
-                    stat_result.st_ctime_ns,
-                )
-            else:
-                fingerprint = ("other", mode, stat_result.st_ctime_ns)
-            state[relative] = json.dumps(fingerprint, separators=(",", ":"), ensure_ascii=True)
+            state[relative] = _entry_state(full_path, stat_result)
         except OSError:
             continue
     return state
+
+
+def _refreshed_state(project_root: Path, state: Dict[str, str], paths: Iterable[str]) -> Dict[str, str]:
+    """``state`` with the entries for ``paths`` and their folders looked at again."""
+    refreshed = dict(state)
+    wanted = {parent.as_posix() for path in paths for parent in (Path(path), *Path(path).parents)} - {"."}
+    for relative in wanted:
+        parts = relative.split("/")
+        if parts[0] == ".gms_mcp":
+            # Only the verification bookkeeping is part of a manifest; see _iter_project_entries.
+            if len(parts) != 2 or not any(marker in parts[1] for marker in _TRACKED_STATE_FILE_MARKERS):
+                continue
+        elif parts[0] in _IGNORED_DIR_NAMES or parts[0] in _IGNORED_FILE_NAMES:
+            continue
+        refreshed.pop(relative, None)
+        full_path = project_root / relative
+        try:
+            refreshed[relative] = _entry_state(full_path, os.lstat(full_path))
+        except OSError:
+            continue
+    return refreshed
 
 
 def _path_exists(path: Path) -> bool:
@@ -1644,7 +1679,8 @@ def _directory_identity(path: Path) -> list[int] | None:
 def _write_state_file(recovery_dir: Path, payload: Dict[str, Any]) -> None:
     temporary = recovery_dir / "state.tmp"
     with temporary.open("w", encoding="utf-8") as stream:
-        json.dump(payload, stream, sort_keys=True)
+        # Encoded in one go: json.dump writes piece by piece, which takes ten times as long.
+        stream.write(json.dumps(payload, sort_keys=True))
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(temporary, recovery_dir / "state.json")
@@ -2015,7 +2051,8 @@ class GameMakerProjectTransaction:
             raise ValidationError(f"Cannot start transaction; project root not found: {self.project_root}")
         if self._project_lock is not None:
             raise ValidationError("Transaction has already started")
-        assert_project_tree_contained(self.project_root)
+        # Enough to write the lock and journal; the full check follows once the lock is held.
+        assert_project_tree_contained(self.project_root, reading=True)
         for path in (
             self.project_root / ".gms_mcp" / "locks" / "project-mutation.lock",
             self.project_root / ".gms_mcp" / "transactions",
@@ -2351,7 +2388,10 @@ class GameMakerProjectTransaction:
                     # mutation as the asset writes preceding it.
                     self._mutation_state_captured = False
                     self.capture_mutation_state()
-                    self._after_state = _snapshot_state(self.project_root)
+                    # Only the marker can be new here; the rest was looked at a moment ago.
+                    self._after_state = _refreshed_state(
+                        self.project_root, self._after_state, self._owned_mutation_state
+                    )
             self._sync_mutated_paths()
             self._persist_status("committed")
         except BaseException:

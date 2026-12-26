@@ -21,7 +21,7 @@ def register(
     async def gm_project_index() -> str:
         """Return the full project index as JSON."""
         try:
-            project_directory = project_access_policy.authorize(".")
+            project_directory = project_access_policy.authorize(".", reading=True)
             from gms_helpers.introspection import build_project_index
 
             index = build_project_index(project_directory)
@@ -42,7 +42,7 @@ def register(
     async def gm_asset_graph_resource() -> str:
         """Return the asset dependency graph as JSON (structural refs only, use gm_get_asset_graph tool for deep mode)."""
         try:
-            project_directory = project_access_policy.authorize(".")
+            project_directory = project_access_policy.authorize(".", reading=True)
             from gms_helpers.introspection import build_asset_graph
 
             graph = build_asset_graph(project_directory, deep=False)
@@ -83,7 +83,7 @@ def register(
     )
     def gm_asset_resource(asset_type: str, asset_name: str) -> str:
         """Return one exact asset entry and its .yy metadata when applicable."""
-        project_directory = project_access_policy.authorize(".")
+        project_directory = project_access_policy.authorize(".", reading=True)
         from gms_helpers.introspection import list_assets_by_type, read_asset_yy
 
         assets = list_assets_by_type(
@@ -117,7 +117,7 @@ def register(
     )
     def gm_room_resource(room_name: str) -> str:
         """Return one exact room's .yy metadata."""
-        project_directory = project_access_policy.authorize(".")
+        project_directory = project_access_policy.authorize(".", reading=True)
         from gms_helpers.introspection import list_assets_by_type, read_asset_yy
 
         rooms = list_assets_by_type(project_directory, asset_type_filter="room").get("room", [])

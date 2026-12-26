@@ -9,24 +9,40 @@ This module implements:
 import os
 import json
 from pathlib import Path
-from typing import Any, Set, Dict, List, Tuple, Optional
-from collections import defaultdict
+from typing import Any, Set, Dict, List, Optional
 
 from ...diagnostics import Diagnostic, CODE_REFERENCE_MISSING, CODE_ORPHAN_FILE, CODE_CASE_MISMATCH
 from ...event_model import event_filename
 from ...exceptions import ValidationError
-from ...path_safety import project_file_path
+from ...introspection import ProjectPaths
+from ...path_safety import FileMemory, project_file_path, project_files
 from ...utils import load_json, find_yyp_file
 from ..path_utils import (
     build_filesystem_map,
     get_gamemaker_files,
-    normalize_path,
+    path_normalizer,
 )
 from ..static_search import (
     find_string_references_in_gml,
     cross_reference_strings_to_files,
     identify_derivable_orphans,
 )
+
+
+_COMPANION_KEYS = {
+    "resourceType", "eventList", "frames", "soundFile", "creationCodeFile", "layers", "momentList", "files",
+}  # fmt: skip
+
+
+@FileMemory
+def _companion_data(asset_file: str) -> Dict:
+    """The members of an asset's .yy that say what it is and which files belong to it."""
+    data = load_json(asset_file)
+    kept = {key: value for key, value in data.items() if key in _COMPANION_KEYS or key.startswith("$GM")}
+    frames = kept.get("frames")
+    if isinstance(frames, list):
+        kept["frames"] = [{"name": frame["name"]} for frame in frames if isinstance(frame, dict) and "name" in frame]
+    return kept
 
 
 class ReferenceCollector:
@@ -37,6 +53,18 @@ class ReferenceCollector:
         self.referenced_files: Set[str] = set()
         self.primary_assets: Dict[str, Dict] = {}
         self.parsing_queue: List[Path] = []
+        self._paths = ProjectPaths(self.project_root)
+        self._root_prefix = os.path.join(str(self.project_root), "")
+        self._listed: Set[str] = set()
+        self._layer_images: Dict[str, List[str]] = {}
+
+    def _list_project(self) -> None:
+        """List the project once. Only called when its .yyp was found, so no other folder is ever walked."""
+        for relative in project_files(self.project_root):
+            self._listed.add(self._root_prefix + relative.replace("/", os.sep))
+            sprite, layers, image = relative.partition("/layers/")
+            if layers and image.count("/") == 1 and image.endswith(".png"):
+                self._layer_images.setdefault(sprite, []).append(relative)
 
     def _add_reference(self, file_path: str):
         """Record a project-relative reference, keeping its exact spelling.
@@ -47,8 +75,18 @@ class ReferenceCollector:
         self.referenced_files.add(str(file_path).replace("\\", "/"))
 
     def _add_existing(self, path: Path) -> None:
-        if path.is_file():
-            self._add_reference(path.relative_to(self.project_root).as_posix())
+        if str(path) in self._listed or path.is_file():
+            self._add_reference(self._relative(path))
+
+    def _relative(self, path: Path) -> str:
+        text = str(path)
+        if text.startswith(self._root_prefix):
+            return text[len(self._root_prefix) :].replace("\\", "/")
+        return path.relative_to(self.project_root).as_posix()
+
+    def _exists(self, path: Path) -> bool:
+        """Whether the path exists, asking the filesystem only about what the listing does not have."""
+        return str(path) in self._listed or path.exists()
 
     def collect_all_references(self) -> Set[str]:
         """
@@ -84,6 +122,7 @@ class ReferenceCollector:
                 os.chdir(original_cwd)
 
             print(f"[REPORT] Loading primary assets from {os.path.basename(yyp_path)}")
+            self._list_project()
 
             # Add the .yyp file itself as referenced
             self._add_reference(yyp_path)
@@ -98,8 +137,10 @@ class ReferenceCollector:
 
                     # Queue .yy files for detailed parsing
                     if asset_path.endswith(".yy"):
-                        full_path = project_file_path(asset_path, project_root=self.project_root)
-                        if full_path.exists():
+                        full_path = self._paths.resolve(asset_path) or project_file_path(
+                            asset_path, project_root=self.project_root
+                        )
+                        if self._exists(full_path):
                             self.parsing_queue.append(full_path)
 
             print(f"[PACKAGE] Found {len(resources)} primary resources")
@@ -128,10 +169,12 @@ class ReferenceCollector:
             name = included.get("name") or included.get("fileName")
             folder = str(included.get("filePath") or "datafiles").replace("\\", "/").removeprefix("${project_dir}/")
             if isinstance(name, str) and name:
+                relative = f"{folder.rstrip('/')}/{name}"
+                if self._root_prefix + relative.replace("/", os.sep) in self._listed:
+                    self._add_reference(relative)
+                    continue
                 try:
-                    self._add_existing(
-                        project_file_path(f"{folder.rstrip('/')}/{name}", project_root=self.project_root)
-                    )
+                    self._add_existing(project_file_path(relative, project_root=self.project_root))
                 except ValidationError:
                     continue
 
@@ -139,8 +182,8 @@ class ReferenceCollector:
         """Process all queued .yy files to find their companion files."""
         processed = 0
 
-        while self.parsing_queue:
-            asset_path = self.parsing_queue.pop(0)
+        queued, self.parsing_queue = self.parsing_queue, []
+        for asset_path in queued:
             try:
                 self._process_single_asset(asset_path)
                 processed += 1
@@ -152,7 +195,7 @@ class ReferenceCollector:
     def _process_single_asset(self, asset_path: Path):
         """Process a single .yy file to find its companion files."""
         try:
-            asset_data = load_json(str(asset_path))
+            asset_data = _companion_data(asset_path)
             asset_type = self._determine_asset_type(asset_data, asset_path)
 
             if asset_type == "object":
@@ -255,16 +298,12 @@ class ReferenceCollector:
             # GameMaker always pairs a listed event with its .gml, so the exact path is a
             # reference even when the file is missing or only matches case-insensitively.
             if event_filename:
-                self._add_reference((asset_dir / event_filename).relative_to(self.project_root).as_posix())
+                self._add_reference(self._relative(asset_dir / event_filename))
 
     def _process_script_asset(self, asset_path: Path, asset_data: Dict):
         """Process script asset to find companion .gml file."""
-        script_name = asset_path.stem
-        script_dir = asset_path.parent
-        gml_path = script_dir / f"{script_name}.gml"
-
         # A script's .gml is required, so its exact path is always a reference.
-        self._add_reference(gml_path.relative_to(self.project_root).as_posix())
+        self._add_reference(self._relative(asset_path.with_suffix(".gml")))
 
     def _process_sprite_asset(self, asset_path: Path, asset_data: Dict):
         """Process sprite asset to find image files."""
@@ -276,13 +315,15 @@ class ReferenceCollector:
             if isinstance(frame, dict) and "name" in frame:
                 image_name = frame["name"]
                 image_path = sprite_dir / f"{image_name}.png"
-                if image_path.exists():
-                    rel_path = str(image_path.relative_to(self.project_root))
-                    self._add_reference(rel_path)
+                if self._exists(image_path):
+                    self._add_reference(self._relative(image_path))
 
         # Add layer images
+        layer_images = self._layer_images.get(self._relative(sprite_dir))
         layers_dir = sprite_dir / "layers"
-        if layers_dir.exists():
+        if layer_images:
+            self.referenced_files.update(layer_images)
+        elif layers_dir.exists():
             for layer_dir in layers_dir.iterdir():
                 if layer_dir.is_dir():
                     for image_file in layer_dir.glob("*.png"):
@@ -295,7 +336,7 @@ class ReferenceCollector:
         if sound_file:
             sound_dir = asset_path.parent
             sound_path = sound_dir / sound_file
-            if sound_path.exists():
+            if self._exists(sound_path):
                 rel_path = str(sound_path.relative_to(self.project_root))
                 self._add_reference(rel_path)
 
@@ -333,7 +374,7 @@ class ReferenceCollector:
         # Look for vertex and fragment shader files
         for shader_type in ["vsh", "fsh"]:
             shader_file = shader_dir / f"{shader_name}.{shader_type}"
-            if shader_file.exists():
+            if self._exists(shader_file):
                 rel_path = str(shader_file.relative_to(self.project_root))
                 self._add_reference(rel_path)
 
@@ -445,8 +486,9 @@ def comprehensive_analysis(project_root: str = ".") -> Dict:
             path_categories["missing"].append(reference)
 
     referenced_folded = {reference.casefold() for reference in referenced_files}
-    referenced_files_normalized = {normalize_path(p, project_root) for p in referenced_files}
-    filesystem_files_normalized = {normalize_path(p, project_root) for p in filesystem_files}
+    normalize = path_normalizer(project_root)
+    referenced_files_normalized = {normalize(p) for p in referenced_files}
+    filesystem_files_normalized = {normalize(p) for p in filesystem_files}
 
     # Static string search in .gml files
     string_refs = find_string_references_in_gml(project_root)

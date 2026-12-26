@@ -30,7 +30,7 @@ from pathlib import Path, PurePosixPath
 from typing import Dict, Any, List, Tuple, Optional
 
 # Direct imports - no complex fallbacks needed
-from .path_safety import project_child_path, validate_resource_name
+from .path_safety import project_child_path, project_files, validate_resource_name
 from .reference_scanner import NON_CODE_ASSET_TYPES, gml_asset_name_problem, is_gml_identifier
 from .utils import (
     load_json_loose,
@@ -428,7 +428,7 @@ def _duplicate_resource_order_entries(
     if isinstance(yyp_order, list):
         order_lists.append((None, yyp_data, yyp_order))
 
-    for order_path in sorted(project_root.rglob("*.resource_order")):
+    for order_path in map(project_root.joinpath, project_files(project_root, (".resource_order",))):
         order_data = load_json_loose(order_path)
         if not isinstance(order_data, dict):
             raise JSONParseError(f"Could not load resource-order metadata: {order_path}")
@@ -520,7 +520,7 @@ def _remove_resource_order_entries(
             ]
 
     changed: List[str] = []
-    for order_path in sorted(project_root.rglob("*.resource_order")):
+    for order_path in map(project_root.joinpath, project_files(project_root, (".resource_order",))):
         order_data = load_json_loose(order_path)
         if not isinstance(order_data, dict):
             raise JSONParseError(f"Could not load resource-order metadata: {order_path}")
@@ -968,7 +968,7 @@ def _detach_structural_references(
     path of each code file removed with it; a preview (``apply=False``) returns
     exactly what applying would change and delete.
     """
-    from .reference_scanner import _normalized_resource_path, is_ignored_project_path, load_project_json
+    from .reference_scanner import _normalized_resource_path, load_project_json_naming, scanned_project_files
 
     target = asset_path.replace("\\", "/")
     target_folder = (project_root / target).parent
@@ -995,11 +995,14 @@ def _detach_structural_references(
             return "collision event"
         return None
 
-    for yy_path in sorted(project_root.rglob("*.yy")):
-        relative = yy_path.relative_to(project_root)
-        if is_ignored_project_path(relative) or yy_path.parent == target_folder:
+    for relative_path in scanned_project_files(project_root, ".yy"):
+        relative = Path(relative_path)
+        yy_path = project_root / relative
+        if yy_path.parent == target_folder:
             continue
-        data = load_project_json(yy_path)
+        data = load_project_json_naming(yy_path, {target.rsplit("/", 1)[-1]})
+        if data is None:
+            continue
         changes: List[str] = []
         removed_files: List[Path] = []
         removed_instances: set[str] = set()
@@ -1198,10 +1201,9 @@ def _collect_incoming_dependencies(
     from .introspection import build_asset_graph
     from .reference_scanner import (
         count_gml_identifier,
-        count_json_resource_references,
-        is_ignored_project_path,
-        load_project_json,
+        file_refers_to_resource,
         read_gml_source,
+        scanned_project_files,
     )
 
     owners = _registered_owners(project_root)
@@ -1235,10 +1237,8 @@ def _collect_incoming_dependencies(
                 }
             )
 
-    for gml_path in sorted(project_root.rglob("*.gml")):
-        relative = gml_path.relative_to(project_root)
-        if is_ignored_project_path(relative):
-            continue
+    for relative_path in scanned_project_files(project_root, ".gml"):
+        relative = Path(relative_path)
         # Code belongs to the registered asset whose .yy shares its directory;
         # unregistered folders are not compiled by GameMaker.
         owner = owners.get(relative.parent.as_posix())
@@ -1247,8 +1247,8 @@ def _collect_incoming_dependencies(
         source_name, owner_path = owner
         if source_name == asset_name:
             continue
-        source = read_gml_source(gml_path)
-        if count_gml_identifier(source, asset_name) == 0:
+        source = read_gml_source(project_root / relative)
+        if asset_name not in source or count_gml_identifier(source, asset_name) == 0:
             continue
         key = (source_name, "code_reference")
         if key in seen:
@@ -1269,24 +1269,21 @@ def _collect_incoming_dependencies(
         target_path = str(target_nodes[0].get("path", "")).replace("\\", "/")
         sources_with_dependencies = {str(item.get("asset_name", "")) for item in incoming}
         registered_paths = {path: name for name, path in owners.values()}
-        for yy_path in sorted(project_root.rglob("*.yy")):
-            relative = yy_path.relative_to(project_root)
-            if is_ignored_project_path(relative):
-                continue
-            source_name = registered_paths.get(relative.as_posix())
-            if source_name is None or relative.as_posix() == target_path:
-                continue
-            data = load_project_json(yy_path)
-            if count_json_resource_references(data, target_path, asset_name) == 0:
+        for relative_path in scanned_project_files(project_root, ".yy"):
+            relative = Path(relative_path)
+            source_name = registered_paths.get(relative_path)
+            if source_name is None or relative_path == target_path:
                 continue
             if source_name in sources_with_dependencies:
+                continue
+            if not file_refers_to_resource(project_root / relative_path, target_path, asset_name):
                 continue
             source_type = directory_types.get(relative.parts[0], "unknown")
             incoming.append(
                 {
                     "asset_name": source_name,
                     "asset_type": source_type,
-                    "asset_path": relative.as_posix(),
+                    "asset_path": relative_path,
                     "relation": "resource_reference",
                 }
             )
@@ -1624,15 +1621,14 @@ def lint_project(project_root: Path) -> MaintenanceResult:
     for top in ["scripts", "objects", "sprites", "rooms"]:
         top_dir = project_root / top
         if top_dir.exists():
-            for yy in top_dir.rglob("*.yy"):
-                rel = yy.relative_to(project_root).as_posix()
+            for rel in project_files(project_root, (".yy",), below=top):
                 if rel not in resource_paths:
                     problems.append(f"Orphan .yy file not in .yyp: {rel}")
 
     # 4. JSON validity of each .yy
-    for yy in project_root.rglob("*.yy"):
+    for yy in map(project_root.joinpath, project_files(project_root, (".yy",))):
         try:
-            if load_json_loose(yy) is None:
+            if load_json_loose(yy, for_writing=False) is None:
                 problems.append(f"Invalid JSON: {yy}")
         except Exception as e:
             problems.append(f"Invalid JSON: {yy} - {e}")
