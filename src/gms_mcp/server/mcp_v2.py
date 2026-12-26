@@ -239,6 +239,7 @@ class MCPV2Runtime:
     @asynccontextmanager
     async def lifespan(self, _server):
         """Own the demand-driven watcher and cancel it deterministically."""
+        self.project_access_policy.list_ahead()
         async with anyio.create_task_group() as task_group:
             task_group.start_soon(self.watch_project)
             try:
@@ -304,6 +305,24 @@ class MutationSerializationMiddleware:
             if self._is_committed_mutation_result(result):
                 await self._runtime.publish_committed_mutation()
             return result
+
+
+class OneLookMiddleware:
+    """Let everything one tool call does share one pass over the project's folders.
+
+    It comes after the wait for other mutations, so the pass sees what they did. Compiles and games
+    outlast any one look, and make their own.
+    """
+
+    async def __call__(self, ctx: ServerRequestContext[Any, Any], call_next: CallNext) -> HandlerResult:
+        from gms_helpers.operation_policy import operation_scope
+        from gms_helpers.path_safety import one_look
+
+        name = ctx.params.get("name") if isinstance(ctx.params, Mapping) else getattr(ctx.params, "name", None)
+        if ctx.method != "tools/call" or operation_scope(str(name)) not in {"project", "read", "cache"}:
+            return await call_next(ctx)
+        with one_look():
+            return await call_next(ctx)
 
 
 class UnknownArgumentMiddleware:
