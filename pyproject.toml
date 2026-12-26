@@ -69,6 +69,10 @@ include-package-data = false
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.gms-mcp]
+# Lowest version the next release may take (scripts/ci_version.py). Raise it to start a new minor or major line.
+release-floor = "0.1.0"
+
 [tool.setuptools_scm]
 fallback_version = "0.1.0"
 version_scheme = "guess-next-dev"
