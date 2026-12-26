@@ -43,6 +43,7 @@ from .server.mcp_v2 import (
 from .server.progress import long_call_progress
 from .server.project import ProjectAccessError, ProjectAccessPolicy, configured_project_root
 from .server.register_all import ServerConfigurationError, enabled_toolsets, optional_toolsets, register_all
+from .server import results as _results
 from .server.results import expose_host_diagnostics_from_environment, mcp_tool_result
 from .server.tool_schema import compact_input_schema
 from .server.tools.capabilities import server_instructions
@@ -661,13 +662,18 @@ def _wrap_tool_registration(
         expose_diagnostics: bool = expose_host_diagnostics,
         total_seconds: float | None = None,
     ) -> Any:
-        return mcp_tool_result(
+        result = mcp_tool_result(
             value,
             project_root=project_access_policy.project_root,
             expose_host_diagnostics=expose_diagnostics,
             total_seconds=total_seconds,
             update_hint_provider=lambda is_error: _update_hint_for_call(tool_name, is_error),
         )
+        observer = _results.result_observer
+        if observer is not None:
+            structured = getattr(result, "structured_content", None)
+            observer(tool_name, structured.get("result") if isinstance(structured, dict) else structured)
+        return result
 
     def _instrument_callable(func, tool_name: str, tool_family: str):
         def call_event_recorder(args, kwargs):
