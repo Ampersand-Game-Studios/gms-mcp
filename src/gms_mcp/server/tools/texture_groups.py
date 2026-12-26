@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from typing import Annotated, Any, Dict, List, Optional
 
 from mcp.server.mcpserver import Resolve
@@ -72,7 +73,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         project_directory = _resolve_project_directory(project_root)
         from gms_helpers.texture_group.project import get_project_configs, get_texture_groups_list, load_project_yyp
 
-        yyp_path, yyp_data = load_project_yyp(project_directory)
+        yyp_path, yyp_data = load_project_yyp(project_directory, for_writing=False)
         configs = get_project_configs(yyp_data)
         groups = get_texture_groups_list(yyp_data)
         return {
@@ -94,7 +95,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         project_directory = _resolve_project_directory(project_root)
         from gms_helpers.texture_group.project import find_texture_group, load_project_yyp
 
-        yyp_path, yyp_data = load_project_yyp(project_directory)
+        yyp_path, yyp_data = load_project_yyp(project_directory, for_writing=False)
         hit = find_texture_group(yyp_data, name)
         if hit is None:
             return {
@@ -108,7 +109,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
             "ok": True,
             "project_directory": str(project_directory),
             "yyp": yyp_path.name,
-            "texture_group": tg,
+            "texture_group": copy.deepcopy(tg),
         }
 
     @mcp.tool()
@@ -192,7 +193,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         from gms_helpers.texture_group.mutations import texture_group_create
         from gms_helpers.texture_group.project import load_project_yyp
 
-        yyp_path, _ = load_project_yyp(project_directory)
+        yyp_path, _ = load_project_yyp(project_directory, for_writing=False)
         result = texture_group_create(project_directory, name, template=template, patch=patch, dry_run=dry_run)
         result.setdefault("project_directory", str(project_directory))
         result.setdefault("yyp", yyp_path.name)
@@ -219,7 +220,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         from gms_helpers.texture_group.mutations import texture_group_update
         from gms_helpers.texture_group.project import load_project_yyp
 
-        yyp_path, _ = load_project_yyp(project_directory)
+        yyp_path, _ = load_project_yyp(project_directory, for_writing=False)
         result = texture_group_update(
             project_directory,
             name,
@@ -252,7 +253,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         from gms_helpers.texture_group.mutations import texture_group_rename
         from gms_helpers.texture_group.project import load_project_yyp
 
-        yyp_path, _ = load_project_yyp(project_directory)
+        yyp_path, _ = load_project_yyp(project_directory, for_writing=False)
         result = texture_group_rename(
             project_directory,
             old_name,
@@ -294,7 +295,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         from gms_helpers.texture_group.mutations import texture_group_delete
         from gms_helpers.texture_group.project import load_project_yyp
 
-        yyp_path, _ = load_project_yyp(project_directory)
+        yyp_path, _ = load_project_yyp(project_directory, for_writing=False)
         result = texture_group_delete(project_directory, name, reassign_to=reassign_to, dry_run=dry_run)
         result.setdefault("project_directory", str(project_directory))
         result.setdefault("yyp", yyp_path.name)
@@ -326,7 +327,7 @@ def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) 
         from gms_helpers.texture_group.mutations import texture_group_assign
         from gms_helpers.texture_group.project import load_project_yyp
 
-        yyp_path, _ = load_project_yyp(project_directory)
+        yyp_path, _ = load_project_yyp(project_directory, for_writing=False)
         result = texture_group_assign(
             project_directory,
             group_name,

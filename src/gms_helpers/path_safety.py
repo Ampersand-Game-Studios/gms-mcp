@@ -1,13 +1,16 @@
 """Filesystem path safety helpers for project-local asset tools."""
 
+import contextlib
+import contextvars
 import os
+import re
 import stat
 import threading
 import time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path, PureWindowsPath
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from .exceptions import ValidationError
 
@@ -90,6 +93,33 @@ def _plain_descendant(root: str, relative: str, plain_directories: set[str] | No
         if plain_directories is not None and index < last and stat.S_ISDIR(mode):
             plain_directories.add(current)
     return current or None
+
+
+# A relative path that means the same on every system: no drive, backslash, or empty, "." or ".." part.
+_PLAIN_RELATIVE_PATH = re.compile(r"(?:(?!\.\.?/)[^/\\:\x00]+/)*(?!\.\.?\Z)[^/\\:\x00]+")
+
+
+class PlainPaths:
+    """Recognises, for many paths of one operation, those that need no resolving.
+
+    ``holds(relative)`` is True for a path spelt plainly whose every folder and last part is known to be
+    no link: joined to the resolved root, it is its own resolved form. False only means that the caller
+    has to look closer.
+    """
+
+    def __init__(self, resolved_root: Path):
+        self._root_text = os.fspath(resolved_root).rstrip("/")
+        self._directories: set[str] = set()
+        self._view = current_project_view(resolved_root)
+
+    def holds(self, relative: str) -> bool:
+        if _PLAIN_RELATIVE_PATH.fullmatch(relative) is None or relative != relative.strip():
+            return False
+        view = self._view
+        if view is not None and not view.links and not view.unlisted and relative[0] != ".":
+            # Without any link in the project, and with all of it listed, nothing in it leads elsewhere.
+            return True
+        return _plain_descendant(self._root_text, relative, self._directories) is not None
 
 
 def project_child_path(*parts: Any, project_root: Path | None = None, kind: str = "path") -> Path:
@@ -232,20 +262,62 @@ class FileMemory:
         return value
 
 
-@dataclass
+@dataclass(eq=False)
+class ProjectView:
+    """A project's directories in walking order, and what each holds, as one pass over them found it."""
+
+    directories: list[tuple[str, os.stat_result]]
+    subdirectories: dict[str, list[str]]
+    files: dict[str, list[str]]
+    links: dict[str, list[str]]
+    # Whether some directory could not be listed, so that a link may be there unseen.
+    unlisted: bool = False
+    # Answers worked out from the names above, for as long as the same view is current.
+    memo: dict[Any, Any] = field(default_factory=dict)
+
+
+@dataclass(eq=False)
 class _TreeScan:
-    """What the last walk saw in each directory: its identity, and the paths of what it holds."""
+    """What is known of each directory: its identity, and the paths of what it holds.
+
+    The lists are replaced when a directory holds something else, never changed.
+    """
 
     directories: dict[str, _DirectoryIdentity | None] = field(default_factory=dict)
+    infos: dict[str, os.stat_result] = field(default_factory=dict)
     subdirectories: dict[str, list[str]] = field(default_factory=dict)
     files: dict[str, list[str]] = field(default_factory=dict)
     links: dict[str, list[str]] = field(default_factory=dict)
+    unlisted: set[str] = field(default_factory=set)
+    view: ProjectView | None = None
+    # Every directory that was listed again, in order, for another process that follows this scan.
+    key: str = field(default_factory=lambda: os.urandom(8).hex())
+    relisted: list[str] = field(default_factory=list)
+    forgotten: int = 0
+    # In that other process: the scan it follows, and how far it has followed it.
+    follows: tuple[str, int] | None = None
 
     def forget(self, directory: str) -> None:
-        self.directories.pop(directory, None)
-        self.subdirectories.pop(directory, None)
-        self.files.pop(directory, None)
-        self.links.pop(directory, None)
+        for known in (self.directories, self.infos, self.subdirectories, self.files, self.links):
+            known.pop(directory, None)
+        self.unlisted.discard(directory)
+
+    def lost(self, directory: str) -> None:
+        """Forget a directory that is not there now, and have the one that held it listed again.
+
+        A folder above the project that is moved away and back hides directories for a moment
+        without changing the ones that hold them.
+        """
+        self.forget(directory)
+        parent = os.path.dirname(directory)
+        if parent in self.directories and directory in self.subdirectories.get(parent, ()):
+            self.directories[parent] = None
+
+    def note_relisted(self, directory: str) -> None:
+        self.relisted.append(directory)
+        if len(self.relisted) > 20_000:
+            self.forgotten += len(self.relisted)
+            self.relisted.clear()
 
 
 def _directory_identity(path: str) -> _DirectoryIdentity | None:
@@ -297,6 +369,7 @@ def _walk_project_tree(root: Path, start: str, seen: _TreeScan | None = None) ->
                 seen.directories[directory] = None
                 seen.subdirectories[directory] = []
                 seen.files[directory] = []
+                seen.unlisted.add(directory)
             continue
         files: list[str] = []
         subdirectories: list[str] = []
@@ -337,6 +410,7 @@ def _walk_project_tree(root: Path, start: str, seen: _TreeScan | None = None) ->
             seen.subdirectories[directory] = subdirectories
             seen.files[directory] = files
             seen.links.pop(directory, None)
+            seen.unlisted.discard(directory)
             if links:
                 seen.links[directory] = links
             return None
@@ -351,6 +425,41 @@ def find_project_tree_violation(project_root: Path) -> ProjectTreeViolation | No
     """
     root = Path(project_root)
     return _walk_project_tree(root, os.fspath(root))
+
+
+@dataclass
+class _Look:
+    """What one tool call has seen of the project trees, until the project may have changed."""
+
+    views: dict[str, ProjectView] = field(default_factory=dict)
+    # The lstat of every file, where a check of a writer asked for them.
+    file_stats: dict[str, dict[str, os.stat_result]] = field(default_factory=dict)
+    contained: dict[str, bool] = field(default_factory=dict)
+
+
+_LOOK: contextvars.ContextVar[_Look | None] = contextvars.ContextVar("gms_mcp_project_look", default=None)
+
+
+@contextlib.contextmanager
+def one_look() -> Iterator[None]:
+    """Let everything inside share one pass over the project instead of each making its own.
+
+    The answers are those of the moment of that pass. ``look_again`` ends its use: once a lock is
+    held, and whenever the project may have been changed since. A transaction calls it for every
+    write it sees.
+    """
+    token = _LOOK.set(_Look())
+    try:
+        yield
+    finally:
+        _LOOK.reset(token)
+
+
+def look_again() -> None:
+    """Have the next question about the project's files answered by a new pass."""
+    look = _LOOK.get()
+    if look is not None and (look.views or look.contained):
+        look.views, look.file_stats, look.contained = {}, {}, {}
 
 
 _TREE_SCANS: OrderedDict[str, _TreeScan] = OrderedDict()
@@ -368,46 +477,170 @@ def _tree_scan(root_text: str) -> _TreeScan:
     return seen
 
 
-def _current_directories(
-    root: Path, seen: _TreeScan, start: str, enter: Callable[[str, bool], bool] | None = None
-) -> list[tuple[str, os.stat_result]] | ProjectTreeViolation:
-    """Every directory from ``start`` down, with ``seen`` brought up to date, listing only what changed.
+def _current_view(root: Path, seen: _TreeScan) -> ProjectView | ProjectTreeViolation:
+    """The whole project, listing again only the directories that changed.
 
     A name can only appear in a directory, or start to mean something else, by changing that
     directory's identity (its change time cannot be set back). So a directory seen before with
     the same identity still holds the same entries, and only the others are listed again.
-    ``enter(path, at_root)`` says which directories to go into.
     """
-    current: list[tuple[str, os.stat_result]] = []
     root_text = os.fspath(root)
-    pending = [start]
+    look = _LOOK.get()
+    if look is not None and root_text in look.views:
+        return look.views[root_text]
+    if seen.view is None or not seen.view.directories:
+        changed = [root_text]
+    else:
+        changed = []
+        known, infos, lstat = seen.directories, seen.infos, os.lstat
+        for directory, _info in seen.view.directories:
+            try:
+                info = lstat(directory)
+            except OSError:
+                changed.append(directory)
+                continue
+            if known.get(directory) != (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns):
+                changed.append(directory)
+    view = _list_again(root, seen, changed)
+    if look is not None and isinstance(view, ProjectView) and view.directories:
+        look.views[root_text] = view
+    return view
+
+
+def _list_again(root: Path, seen: _TreeScan, changed: list[str]) -> ProjectView | ProjectTreeViolation:
+    """The project's view once these directories, and any that are new in them, have been listed."""
+    listings = (seen.subdirectories, seen.files, seen.links)
+    same = seen.view is not None
+    pending = changed[::-1]
     while pending:
         directory = pending.pop()
+        seen.note_relisted(directory)
+        before = [listing.get(directory) for listing in listings]
+        mode_before = info.st_mode if (info := seen.infos.get(directory)) is not None else None
+        was_unlisted = directory in seen.unlisted
         try:
             info = os.lstat(directory)
         except OSError:
-            seen.forget(directory)
+            seen.lost(directory)
+            same = False
             continue
-        if is_link_or_junction(info):
-            seen.forget(directory)
-            if not _resolves_inside(directory, root):
-                return _tree_violation(root_text, "escaping_link", directory)
+        if is_link_or_junction(info) or not stat.S_ISDIR(info.st_mode):
+            # Something else took the directory's place, and listing a link would list its target.
+            seen.lost(directory)
+            same = False
+            if is_link_or_junction(info) and not _resolves_inside(directory, root):
+                return _tree_violation(os.fspath(root), "escaping_link", directory)
             continue
-        if not stat.S_ISDIR(info.st_mode):
+        violation = _walk_project_tree(root, directory, seen)
+        if violation is not None:
+            return violation
+        seen.infos[directory] = info
+        for listing, held in zip(listings, before):
+            if listing.get(directory) == held:
+                if held is not None:
+                    listing[directory] = held
+            else:
+                same = False
+        same = same and mode_before == info.st_mode and was_unlisted == (directory in seen.unlisted)
+        pending.extend(path for path in seen.subdirectories[directory] if path not in seen.directories)
+    if same and seen.view is not None:
+        return seen.view
+    current: list[tuple[str, os.stat_result]] = []
+    pending = [os.fspath(root)]
+    while pending:
+        directory = pending.pop()
+        found = seen.infos.get(directory)
+        if found is not None:
+            current.append((directory, found))
+            pending.extend(seen.subdirectories[directory])
+    if len(current) != len(seen.directories):
+        for directory in seen.directories.keys() - {directory for directory, _info in current}:
             seen.forget(directory)
+    seen.view = ProjectView(current, dict(seen.subdirectories), dict(seen.files), dict(seen.links), bool(seen.unlisted))
+    return seen.view
+
+
+def _directories_below(
+    view: ProjectView, start: str, enter: Callable[[str, bool], bool] | None = None
+) -> list[tuple[str, os.stat_result]]:
+    """The directories from ``start`` down; ``enter(path, at_root)`` says which ones to go into."""
+    root_text = view.directories[0][0] if view.directories else start
+    if start == root_text and enter is None:
+        return view.directories
+    infos = view.memo.get("infos")
+    if infos is None:
+        infos = view.memo["infos"] = dict(view.directories)
+    current: list[tuple[str, os.stat_result]] = []
+    pending = [start]
+    while pending:
+        directory = pending.pop()
+        info = infos.get(directory)
+        if info is None:
             continue
-        identity = (info.st_dev, info.st_ino, info.st_mtime_ns, info.st_ctime_ns)
-        if seen.directories.get(directory) != identity:
-            violation = _walk_project_tree(root, directory, seen)
-            if violation is not None:
-                return violation
         current.append((directory, info))
-        subdirectories = seen.subdirectories[directory]
-        if enter is not None:
+        subdirectories = view.subdirectories[directory]
+        if enter is not None and subdirectories:
             at_root = directory == root_text
             subdirectories = [path for path in subdirectories if enter(path, at_root)]
         pending.extend(subdirectories)
     return current
+
+
+def _links_stay_inside(root: Path, view: ProjectView, directories: list[tuple[str, os.stat_result]]) -> bool:
+    """Whether every link in these directories still leads into the project, asked anew each time.
+
+    A link's target can move without the link's directory changing. When one leads outside, what is
+    known of the project is dropped, so that a full walk judges it.
+    """
+    if not view.links or all(
+        _resolves_inside(link, root) for directory, _info in directories for link in view.links.get(directory, ())
+    ):
+        return True
+    with _TREE_SCANS_LOCK:
+        _TREE_SCANS.pop(os.fspath(root), None)
+    look_again()
+    return False
+
+
+def listing_to_follow(project_root: Path, follows: tuple[str, int] | None) -> dict[str, Any] | None:
+    """What another process needs to know the project's directories as this call has seen them.
+
+    ``follows`` is where that process stood last. None when this call has not looked at them.
+    """
+    root_text = os.fspath(project_root)
+    look = _LOOK.get()
+    with _TREE_SCANS_LOCK:
+        seen = _TREE_SCANS.get(root_text)
+        if look is None or root_text not in look.views or seen is None:
+            return None
+        end = seen.forgotten + len(seen.relisted)
+        told: dict[str, Any] = {"scan": seen.key, "end": end, "contained": look.contained.get(root_text)}
+        if follows is not None and follows[0] == seen.key and follows[1] >= seen.forgotten:
+            told["start"] = follows[1]
+            told["relisted"] = list(dict.fromkeys(seen.relisted[follows[1] - seen.forgotten :]))
+        return told
+
+
+def follow_listing(project_root: Path, told: dict[str, Any]) -> None:
+    """Start this look from what the other process saw, listing only the directories it listed again."""
+    root = Path(project_root).resolve()
+    root_text = os.fspath(root)
+    look = _LOOK.get()
+    if look is None or not _CAN_REUSE_LISTINGS:
+        return
+    with _TREE_SCANS_LOCK:
+        seen = _tree_scan(root_text)
+        if seen.view is not None and seen.follows == (told["scan"], told.get("start")):
+            view = _list_again(root, seen, [path for path in told["relisted"] if path in seen.directories])
+        else:
+            view = _current_view(root, seen)
+        if isinstance(view, ProjectTreeViolation):
+            del _TREE_SCANS[root_text]
+            return
+        seen.follows = (told["scan"], told["end"])
+        look.views[root_text] = view
+        if told["contained"] is not None:
+            look.contained[root_text] = told["contained"]
 
 
 def _refuse_personal_folder(root: Path) -> None:
@@ -438,35 +671,39 @@ def _find_tree_violation_reusing(root: Path, *, reading: bool) -> ProjectTreeVio
     project. It exposes nothing to a reader; for a writer, every file's link count is asked again.
     """
     root_text = os.fspath(root)
+    look = _LOOK.get()
     with _TREE_SCANS_LOCK:
         seen = _tree_scan(root_text)
-        current = _current_directories(root, seen, root_text)
-        contained = not isinstance(current, ProjectTreeViolation) and all(
-            _resolves_inside(link, root) for links in seen.links.values() for link in links
-        )
-        if contained and isinstance(current, list):
-            if len(current) != len(seen.directories):
-                for directory in seen.directories.keys() - {directory for directory, _info in current}:
-                    seen.forget(directory)
-            if reading or all(
-                _has_one_name(path)
-                for directory, paths in seen.files.items()
-                if not _is_in_vcs_metadata(root_text, directory)
-                for path in paths
-            ):
-                return None
+        view = _current_view(root, seen)
+        if (
+            isinstance(view, ProjectView)
+            and all(_resolves_inside(link, root) for links in view.links.values() for link in links)
+            and (reading or _every_file_has_one_name(root_text, view, look))
+        ):
+            return None
         del _TREE_SCANS[root_text]
+    look_again()
     # Report what a full walk reports first, however the violation was noticed. One that has gone
     # again in the meantime is a project being changed, which the full walk has then judged.
     return find_project_tree_violation(root)
 
 
-def _has_one_name(path: str) -> bool:
-    try:
-        info = os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError):
-        return True  # Gone since its directory was listed; nothing is left there to judge.
-    return info.st_nlink <= 1 and not stat.S_ISLNK(info.st_mode)
+def _every_file_has_one_name(root_text: str, view: ProjectView, look: _Look | None) -> bool:
+    lstat, stats = os.lstat, {}
+    for directory, _info in view.directories:
+        if _is_in_vcs_metadata(root_text, directory):
+            continue
+        for path in view.files[directory]:
+            try:
+                info = lstat(path)
+            except (FileNotFoundError, NotADirectoryError):
+                continue  # Gone since its directory was listed; nothing is left there to judge.
+            if info.st_nlink > 1 or stat.S_ISLNK(info.st_mode):
+                return False
+            stats[path] = info
+    if look is not None:
+        look.file_stats[root_text] = stats
+    return True
 
 
 def project_tree_entries(
@@ -483,29 +720,56 @@ def project_tree_entries(
         seen = _TREE_SCANS.get(root_text) if _CAN_REUSE_LISTINGS else None
         if seen is None:
             return None
-        current = _current_directories(
-            project_root, seen, root_text, lambda path, at_root: not (at_root and path[prefix:] in skip_at_root)
-        )
-        if isinstance(current, ProjectTreeViolation):
+        view = _current_view(project_root, seen)
+        if isinstance(view, ProjectTreeViolation):
             del _TREE_SCANS[root_text]
             return None
-        if any(
-            not _resolves_inside(link, project_root)
-            for directory, _info in current
-            for link in seen.links.get(directory, ())
-        ):
-            del _TREE_SCANS[root_text]
-            return None
-        entries = [(directory[prefix:], directory, info) for directory, info in current[1:]]
-        for directory, _info in current:
-            for path in (*seen.files[directory], *seen.links.get(directory, ())):
-                if directory == root_text and path[prefix:] in skip_at_root:
-                    continue
+    directories = _directories_below(
+        view, root_text, lambda path, at_root: not (at_root and path[prefix:] in skip_at_root)
+    )
+    if not _links_stay_inside(project_root, view, directories):
+        return None
+    look = _LOOK.get()
+    known = look.file_stats.get(root_text, {}) if look is not None else {}
+    entries = [(directory[prefix:], directory, info) for directory, info in directories[1:]]
+    for directory, _info in directories:
+        for path in (*view.files[directory], *view.links.get(directory, ())):
+            if directory == root_text and path[prefix:] in skip_at_root:
+                continue
+            info = known.get(path)
+            if info is None:
                 try:
-                    entries.append((path[prefix:], path, os.lstat(path)))
+                    info = os.lstat(path)
                 except OSError:
                     continue
-        return entries
+            entries.append((path[prefix:], path, info))
+    return entries
+
+
+def current_project_view(project_root: Path) -> ProjectView | None:
+    """The project's directories now, or at the last look; None when they are not known here."""
+    root_text = os.fspath(project_root)
+    with _TREE_SCANS_LOCK:
+        seen = _TREE_SCANS.get(root_text) if _CAN_REUSE_LISTINGS else None
+        view = _current_view(project_root, seen) if seen is not None else None
+        if isinstance(view, ProjectTreeViolation):
+            del _TREE_SCANS[root_text]
+    return view if isinstance(view, ProjectView) else None
+
+
+def paths_that_may_differ(before: ProjectView, after: ProjectView) -> set[str]:
+    """Full paths of the directories and names that one view of the project has and the other has not."""
+    if before is after:
+        return set()
+    old, new = dict(before.directories), dict(after.directories)
+    paths = {path for path in old.keys() | new.keys() if (known := old.get(path)) is None or known is not new.get(path)}
+    for listing in ("subdirectories", "files", "links"):
+        held_before, held_after = getattr(before, listing), getattr(after, listing)
+        for directory in held_before.keys() | held_after.keys():
+            was, now = held_before.get(directory), held_after.get(directory)
+            if was is not now:
+                paths.update(set(was or ()) ^ set(now or ()))
+    return paths
 
 
 def _windows_link_count(path: str, *, patience_seconds: float = 0.5) -> int:
@@ -535,6 +799,11 @@ def assert_project_tree_contained(project_root: Path, *, reading: bool = False) 
     root = Path(project_root).resolve(strict=True)
     if not root.is_dir():
         raise ValidationError("Invalid project root: expected a directory")
+    look = _LOOK.get()
+    if look is not None and (os.fspath(root) in look.contained and (reading or not look.contained[os.fspath(root)])):
+        view = look.views.get(os.fspath(root))
+        if view is None or _links_stay_inside(root, view, view.directories):
+            return root
     _refuse_personal_folder(root)
 
     found = (
@@ -544,7 +813,13 @@ def assert_project_tree_contained(project_root: Path, *, reading: bool = False) 
     )
     if found is not None:
         raise ValidationError(found.message)
+    if look is not None:
+        look.contained[os.fspath(root)] = reading
     return root
+
+
+def is_hidden(name: str, _at_root: bool = False) -> bool:
+    return name.startswith(".")
 
 
 def _plain_subdir(root: Path, below: str) -> str | None:
@@ -568,61 +843,68 @@ def _plain_subdir(root: Path, below: str) -> str | None:
 
 
 def _listed_project_files(
-    project_root: Path, suffixes: tuple[str, ...], below: str, skip: Callable[[str, bool], bool] | None
+    project_root: Path, suffixes: tuple[str, ...], below: str, skip: Callable[[str, bool], bool] | frozenset[str] | None
 ) -> list[str] | None:
     """``project_files`` from the listings of a project already checked in this process, else None."""
     root_text = os.path.abspath(project_root)
-    resolved_root = Path(root_text)
     prefix = len(root_text.rstrip("/")) + 1
     start = os.path.join(root_text, below) if below else root_text
+    view = current_project_view(Path(root_text))
+    if view is None or start not in view.subdirectories:
+        return None
+    # A function that is made anew for every call would never be found again.
+    lasting = skip is None or isinstance(skip, frozenset) or "<" not in skip.__qualname__
+    key = ("files", suffixes, below, skip) if lasting else None
+    if key is not None and key in view.memo:
+        return list(view.memo[key])
 
     def enter(path: str, at_root: bool) -> bool:
-        return skip is None or not skip(path[path.rindex("/") + 1 :], at_root)
+        name = path[path.rindex("/") + 1 :]
+        return skip is None or not (name in skip if isinstance(skip, frozenset) else skip(name, at_root))
 
-    with _TREE_SCANS_LOCK:
-        seen = _TREE_SCANS.get(root_text) if _CAN_REUSE_LISTINGS else None
-        if seen is None or start not in seen.directories:
-            return None
-        current = _current_directories(resolved_root, seen, start, enter)
-        if isinstance(current, ProjectTreeViolation):
-            del _TREE_SCANS[root_text]
-            return None
-        found = [
-            path[prefix:]
-            for directory, _info in current
-            for path in seen.files[directory]
-            if not suffixes or path.endswith(suffixes)
-        ]
-        for directory, _info in current:
-            for path in seen.links.get(directory, ()):
-                if not _resolves_inside(path, resolved_root):
-                    del _TREE_SCANS[root_text]
-                    return None
-                if (not suffixes or path.endswith(suffixes)) and os.path.isfile(path):
-                    found.append(path[prefix:])
+    directories = _directories_below(view, start, enter if skip is not None else None)
+    if not _links_stay_inside(Path(root_text), view, directories):
+        return None
+    found = [
+        path[prefix:]
+        for directory, _info in directories
+        for path in view.files[directory]
+        if not suffixes or path.endswith(suffixes)
+    ]
+    linked = [
+        path[prefix:]
+        for directory, _info in directories
+        for path in view.links.get(directory, ())
+        if (not suffixes or path.endswith(suffixes)) and os.path.isfile(path)
+    ]
+    found += linked
     found.sort(key=lambda relative: relative.split("/"))
+    if key is not None and not view.links:
+        view.memo[key] = tuple(found)
     return found
 
 
-def listed_plain_files(project_root: Path, skip: Callable[[str, bool], bool]) -> tuple[set[str], bool] | None:
+def listed_plain_files(project_root: Path, skip: Callable[[str, bool], bool]) -> tuple[frozenset[str], bool] | None:
     """The regular files that no link leads to, and whether there are links as well.
 
     None when this process has no listing of the project to bring up to date.
     """
     root_text = os.fspath(project_root)
     prefix = len(root_text.rstrip("/")) + 1
-    with _TREE_SCANS_LOCK:
-        seen = _TREE_SCANS.get(root_text) if _CAN_REUSE_LISTINGS else None
-        if seen is None:
-            return None
-        current = _current_directories(
-            project_root, seen, root_text, lambda path, at_root: not skip(path[path.rindex("/") + 1 :], at_root)
-        )
-        if isinstance(current, ProjectTreeViolation):
-            del _TREE_SCANS[root_text]
-            return None
-        files = {path[prefix:] for directory, _info in current for path in seen.files[directory]}
-        return files, any(directory in seen.links for directory, _info in current)
+    view = current_project_view(project_root)
+    if view is None:
+        return None
+    key = ("plain", skip) if "<" not in skip.__qualname__ else None
+    if key is not None and key in view.memo:
+        return view.memo[key]
+    directories = _directories_below(
+        view, root_text, lambda path, at_root: not skip(path[path.rindex("/") + 1 :], at_root)
+    )
+    files = frozenset(path[prefix:] for directory, _info in directories for path in view.files[directory])
+    answer = files, any(directory in view.links for directory, _info in directories)
+    if key is not None:
+        view.memo[key] = answer
+    return answer
 
 
 def project_files(
@@ -630,13 +912,13 @@ def project_files(
     suffixes: tuple[str, ...] = (),
     *,
     below: str = "",
-    skip: Callable[[str, bool], bool] | None = None,
+    skip: Callable[[str, bool], bool] | frozenset[str] | None = None,
 ) -> list[str]:
     """Project-relative POSIX paths of the files under ``project_root/below`` ending in ``suffixes``.
 
     One listing per directory, in the order ``sorted(Path)`` gives, without entering linked
-    directories or returning symlinks that escape ``project_root``. ``skip(name, at_root)``
-    names the directories that are not entered at all.
+    directories or returning symlinks that escape ``project_root``. ``skip`` names the directories
+    that are not entered at all: a set of names, or ``skip(name, at_root)``.
     """
     resolved_root = Path(project_root).resolve()
     if below and _plain_subdir(resolved_root, below) is None:
@@ -667,7 +949,9 @@ def project_files(
                     if entry.is_dir(follow_symlinks=False):
                         if windows and not _resolves_inside(entry.path, resolved_root):
                             continue
-                        if skip is None or not skip(name, not prefix):
+                        if skip is None or not (
+                            name in skip if isinstance(skip, frozenset) else skip(name, not prefix)
+                        ):
                             pending.append(relative)
                     elif (not suffixes or (name.lower() if windows else name).endswith(suffixes)) and entry.is_file():
                         found.append((relative.split("/"), relative))
