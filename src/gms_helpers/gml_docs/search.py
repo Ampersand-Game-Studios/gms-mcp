@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import difflib
 import re
+from collections import Counter
 from gms_helpers.bounded_regex import search_many
 from typing import Any, Dict, List, Optional
 
@@ -61,6 +62,14 @@ def lookup(
     }
 
 
+def _may_be_similar(letters: Counter[str], length: int, name: str) -> bool:
+    """Whether the letters two names share leave room for a similarity ratio above 0.6."""
+    enough = 0.3 * (length + len(name))
+    return min(length, len(name)) > enough and (
+        sum(min(count, name.count(letter)) for letter, count in letters.items()) > enough
+    )
+
+
 def search(
     query: str,
     category: Optional[str] = None,
@@ -82,6 +91,7 @@ def search(
     index = fetch_function_index(cache, progress=progress)
 
     query_lower = query.lower().strip()
+    letters = Counter(query_lower)
     results: List[Dict[str, Any]] = []
 
     # Score and filter functions
@@ -116,7 +126,7 @@ def search(
                     score += 10
 
         # Fuzzy match on name
-        if score == 0:
+        if score == 0 and _may_be_similar(letters, len(query_lower), name):
             ratio = difflib.SequenceMatcher(None, query_lower, name).ratio()
             if ratio > 0.6:
                 score += int(ratio * 20)

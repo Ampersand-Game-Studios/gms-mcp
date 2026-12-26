@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from ..introspection import get_asset_yy_path, read_asset_yy
-from ..utils import save_pretty_json_gm
+from ..utils import load_json_loose, save_pretty_json_gm
 from .project import find_texture_group, get_project_configs, get_texture_groups_list, load_project_yyp
 from .refs import (
     _asset_supports_texture_groups,
@@ -117,7 +117,7 @@ def _in_logical_folder(asset_yy: Dict[str, Any], folder_prefix: str) -> bool:
     return parent_key == prefix_key or parent_key.startswith(prefix_key + "/")
 
 
-from .scan import _iter_resource_assets, _textured_assets
+from .scan import _iter_resource_assets, _textured_assets, assigned_to
 
 
 # -----------------------------------------------------------------------------
@@ -328,7 +328,11 @@ def texture_group_rename(
     assets_skipped: List[str] = []
 
     if update_references:
-        for asset, yy_path, yy in _textured_assets(project_root, _iter_resource_assets(project_root)):
+        for asset, yy_path, assignments in _textured_assets(project_root, _iter_resource_assets(project_root)):
+            yy = load_json_loose(yy_path) if assigned_to(assignments, old_name) else None
+            if not isinstance(yy, dict):
+                assets_skipped.append(asset["name"])
+                continue
             changed, warn = _replace_asset_group_references(
                 yy,
                 from_group=old_name,
@@ -365,11 +369,10 @@ def texture_group_rename(
 
 def texture_group_reference_evidence(project_root: Path, name: str) -> Dict[str, Any]:
     """Collect read-only texture-group reference evidence from assets and .yyp."""
-    _, yyp_data = load_project_yyp(project_root)
+    _, yyp_data = load_project_yyp(project_root, for_writing=False)
     references: List[Dict[str, Any]] = []
     affected_assets: List[Dict[str, Any]] = []
-    for asset, _path, yy in _textured_assets(project_root, _iter_resource_assets(project_root)):
-        assignments = get_asset_group_assignments(yy)
+    for asset, _path, assignments in _textured_assets(project_root, _iter_resource_assets(project_root)):
         where: List[str] = []
         if assignments["top"] == name:
             where.append("top")
@@ -406,7 +409,7 @@ def texture_group_delete_preflight(
     reassign_to: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Return read-only evidence and validated reassignment requirements."""
-    _, yyp_data = load_project_yyp(project_root)
+    _, yyp_data = load_project_yyp(project_root, for_writing=False)
     groups = yyp_data.get("TextureGroups", yyp_data.get("textureGroups"))
     if not isinstance(groups, list):
         return {
@@ -498,7 +501,7 @@ def texture_group_delete(
     name = preflight["name"]
     if dry_run:
         changed_files = [asset["path"] for asset in preflight["affected_assets"]]
-        yyp_path, _ = load_project_yyp(project_root)
+        yyp_path, _ = load_project_yyp(project_root, for_writing=False)
         changed_files.append(str(yyp_path.relative_to(project_root)))
         return {
             "ok": True,
@@ -640,7 +643,7 @@ def texture_group_assign(
     update_existing_configs: bool = True,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
-    _, yyp_data = load_project_yyp(project_root)
+    _, yyp_data = load_project_yyp(project_root, for_writing=False)
     group_hit = find_texture_group(yyp_data, group_name)
     if group_hit is None:
         return {
