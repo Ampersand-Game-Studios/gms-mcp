@@ -333,31 +333,33 @@ class TestRunWithFallbackDefaults(unittest.TestCase):
         self.assertEqual(result["result"]["message"], "done")
         self.assertEqual(result["result"]["warnings"], ["note"])
 
-    def test_default_uses_cli_when_direct_disabled(self):
+    def test_the_typed_handler_is_the_default_and_the_cli_answers_when_asked_for(self):
         direct_result = ToolRunResult(ok=True, stdout="", stderr="", direct_used=True)
         cli_result = ToolRunResult(ok=True, stdout="", stderr="", direct_used=False)
 
         async def _fake_cli(*_args, **_kwargs):
             return cli_result
 
-        with patch.dict(os.environ, {}, clear=True):
-            with patch("gms_mcp.server.dispatch._run_direct", return_value=direct_result) as mock_direct:
-                with patch("gms_mcp.server.dispatch._run_cli_async", side_effect=_fake_cli) as mock_cli:
-                    result = asyncio.run(
-                        server._run_with_fallback(
-                            direct_handler=lambda _args: True,
-                            direct_args=argparse.Namespace(),
-                            cli_args=["event", "list", "o_player"],
-                            project_root=".",
-                            prefer_cli=False,
-                            output_mode="full",
-                            quiet=True,
-                        )
+        for prefer_cli in (False, True):
+            with (
+                patch.dict(os.environ, {"GMS_MCP_ENABLE_DIRECT": "0"}, clear=True),
+                patch("gms_mcp.server.dispatch._run_direct", return_value=direct_result) as mock_direct,
+                patch("gms_mcp.server.dispatch._run_cli_async", side_effect=_fake_cli) as mock_cli,
+            ):
+                result = asyncio.run(
+                    server._run_with_fallback(
+                        direct_handler=lambda _args: True,
+                        direct_args=argparse.Namespace(),
+                        cli_args=["event", "list", "o_player"],
+                        project_root=".",
+                        prefer_cli=prefer_cli,
+                        output_mode="full",
+                        quiet=True,
                     )
-
-        self.assertFalse(result["direct_used"])
-        self.assertTrue(mock_cli.called)
-        self.assertFalse(mock_direct.called)
+                )
+            self.assertEqual(result["direct_used"], not prefer_cli)
+            self.assertEqual(mock_cli.called, prefer_cli)
+            self.assertEqual(mock_direct.called, not prefer_cli)
 
     def test_opt_in_direct_via_env(self):
         direct_result = ToolRunResult(ok=True, stdout="", stderr="", direct_used=True)
@@ -639,7 +641,7 @@ class TestRunWithFallbackDefaults(unittest.TestCase):
         self.assertTrue(mock_direct.called)
         self.assertFalse(mock_cli.called)
 
-    def test_destructive_dry_run_can_use_cli_default(self):
+    def test_destructive_dry_run_can_use_the_cli(self):
         direct_result = ToolRunResult(ok=True, stdout="", stderr="", direct_used=True)
         cli_result = ToolRunResult(ok=True, stdout="", stderr="", direct_used=False)
 
@@ -658,7 +660,7 @@ class TestRunWithFallbackDefaults(unittest.TestCase):
                                 direct_args=argparse.Namespace(dry_run=True),
                                 cli_args=["room", "ops", "delete", "r_old", "--dry-run"],
                                 project_root=".",
-                                prefer_cli=False,
+                                prefer_cli=True,
                                 output_mode="full",
                                 quiet=True,
                             )
