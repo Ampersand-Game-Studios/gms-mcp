@@ -190,6 +190,23 @@ class TestCommittedOutputs(unittest.TestCase):
         self.assertEqual([tool for tool, _ in seen], ["gm_capabilities"])
         self.assertEqual(output_contract.violations("gm_capabilities", seen[0][1], output_contract.load_outputs()), [])
 
+    def test_dashboard_failure_keeps_the_shared_failure_contract(self):
+        from gms_mcp.gamemaker_mcp_server import build_server
+        from gms_mcp.server.results import unwrap_call_tool_result
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "p.yyp").write_text('{"resources":[]}', encoding="utf-8")
+            with (
+                patch.dict(os.environ, {"GM_PROJECT_ROOT": tmp, "GMS_MCP_TOOLSETS": "core"}),
+                patch(
+                    "gms_helpers.introspection.get_project_stats", return_value={"error": "Could not load project file"}
+                ),
+            ):
+                result = asyncio.run(build_server().call_tool("gm_project_dashboard", {}))
+        value = getattr(result, "structured_content", None) or unwrap_call_tool_result(result)
+        self.assertEqual(value["error_code"], "tool_failed")
+        self.assertEqual(output_contract.violations("gm_project_dashboard", value, output_contract.load_outputs()), [])
+
 
 if __name__ == "__main__":
     unittest.main()

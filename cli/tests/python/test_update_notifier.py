@@ -9,6 +9,8 @@ import urllib.request
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from gms_mcp import update_notifier
 from gms_mcp.update_notifier import check_for_updates, mark_update_notified
 
@@ -395,6 +397,7 @@ class TestUpdateNotifier(unittest.TestCase):
         self.assertIn("gms upgrade", first)
         self.assertIsNone(second)
 
+    @pytest.mark.stubbed_tool_results
     def test_mcp_update_hint_emits_once_and_again_on_tool_error(self):
         import asyncio
         from types import SimpleNamespace

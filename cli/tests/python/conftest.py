@@ -158,10 +158,10 @@ def tool_result_observer():
 
 
 @pytest.fixture(autouse=True)
-def tool_results_keep_their_contract():
+def tool_results_keep_their_contract(request):
     _OUTPUT_VIOLATIONS.clear()
     yield
-    if _OUTPUT_VIOLATIONS:
+    if _OUTPUT_VIOLATIONS and request.node.get_closest_marker("stubbed_tool_results") is None:
         found = list(_OUTPUT_VIOLATIONS)
         _OUTPUT_VIOLATIONS.clear()
         pytest.fail("Tool results broke contracts/tool-outputs.json:\n" + "\n".join(found[:20]), pytrace=False)
