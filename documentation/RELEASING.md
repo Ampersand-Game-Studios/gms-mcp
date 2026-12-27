@@ -2,7 +2,7 @@
 
 Work on `dev`, then promote `dev` → `pre-release` → `main`. A successful push-triggered CI run on these branches can publish to PyPI automatically. Manual CI dispatch does not publish. Do not push merely to test unless publication is authorized.
 
-Versions come from `scripts/ci_version.py`: the next version is one patch above the latest final on PyPI, or `[tool.gms-mcp] release-floor` in `pyproject.toml` when that is higher (`dev` publishes `<next>.devN`, `pre-release` `<next>rcN`, `main` `<next>`). To start a new minor or major line, raise `release-floor` on `dev` and promote as usual.
+Versions come from `scripts/ci_version.py`: the next version is one patch above the latest final on PyPI, or `[tool.gms-mcp] release-floor` in `pyproject.toml` when that is higher (`dev` publishes `<next>.devN`, `pre-release` `<next>rcN`, `main` `<next>`). To start a new minor or major line, raise `release-floor` on `dev` and promote as usual. PyPI never accepts a version number that was published and deleted, so 0.1.0.post1 and 0.1.1 to at least 0.1.80, all from the project's old history, can never be used.
 
 ## Public contract
 
