@@ -4,6 +4,8 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-28
+
 ### Changed
 - **Each tool lists the fields its result always has.** A tool's `outputSchema` was a bare `object`; it now names the fields in `result` that its contract promises, with their types, or the failure fields (`ok: false`, `error_code`). Clients that check results against it (Claude Code does) can rely on them. The listing grows by about 400 bytes a tool.
 - **`gm_project_dashboard`'s structured result is under `result`**, like every other tool's. It was the payload itself on success and under `result` on failure.
