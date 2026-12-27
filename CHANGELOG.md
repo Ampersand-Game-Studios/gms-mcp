@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Each tool lists the fields its result always has.** A tool's `outputSchema` was a bare `object`; it now names the fields in `result` that its contract promises, with their types, or the failure fields (`ok: false`, `error_code`). Clients that check results against it (Claude Code does) can rely on them. The listing grows by about 400 bytes a tool.
+- **`gm_project_dashboard`'s structured result is under `result`**, like every other tool's. It was the payload itself on success and under `result` on failure.
+
+### Fixed
+- **`gm_run_command` and `gm_game_command` no longer promise `command`.** Results leave it out unless `GMS_MCP_EXPOSE_HOST_DIAGNOSTICS` is set, so 0.2.0's contract promised a field no client received (recorded in `contracts/accepted-breaks.json`).
+
 ## [0.2.0] - 2026-12-27
 
 Stability release: the public MCP and CLI surface and every tool's result now have a contract that a release may not break without saying so. This is 0.2.0 rather than 0.1.1 because PyPI keeps every 0.1.x number the project's old history published and deleted.
