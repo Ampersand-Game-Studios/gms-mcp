@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+Stability release: the public MCP and CLI surface and every tool's result now have a contract that a release may not break without saying so. This is 0.2.0 rather than 0.1.1 because PyPI keeps every 0.1.x number the project's old history published and deleted.
+
 ### Added
 - **Every tool's result has a contract.** `contracts/tool-outputs.json` gives each of the 129 tools a schema for its successful result and all of them one for failures. The test suite fails any test whose tool result breaks it, CI checks MCP smoke results against it, and a release that returns less than the last one promised is refused like any other breaking change. Each contract lists the fields that tool's code always returns.
 - **A failed `gm_project_dashboard` has an `error_code`.** It was the one tool whose failures had none.
