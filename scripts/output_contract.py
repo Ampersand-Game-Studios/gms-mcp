@@ -24,9 +24,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
+from gms_mcp.server.results import HOST_ONLY_RESULT_KEYS
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OUTPUTS_PATH = REPO_ROOT / "contracts" / "tool-outputs.json"
 OUTPUTS_REPO_PATH = "contracts/tool-outputs.json"
+ADVERTISED_PATH = REPO_ROOT / "src" / "gms_mcp" / "server" / "tool_output_schemas.py"
+ADVERTISED_REPO_PATH = "src/gms_mcp/server/tool_output_schemas.py"
 
 FAILURE_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -45,8 +49,11 @@ FAILURE_SCHEMA: dict[str, Any] = {
     },
 }
 
-# Fields the server adds to some results of any tool, so never required of one.
-CONDITIONAL_FIELDS = frozenset({"total_seconds", "update_available", "warnings", "hint", "note", "limited"})
+# Fields the server adds to some results of any tool, or (host-only ones) leaves out unless host
+# diagnostics are on, as they are in tests: never required of one.
+CONDITIONAL_FIELDS = (
+    frozenset({"total_seconds", "update_available", "warnings", "hint", "note", "limited"}) | HOST_ONLY_RESULT_KEYS
+)
 _FIELD_NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 _MAX_NAMED_FIELDS = 40
 _MIN_SAMPLES_TO_REQUIRE = 2
@@ -179,6 +186,12 @@ def violations(tool: str, value: Any, outputs: dict[str, Any]) -> list[str]:
     ]
 
 
+def listed_violations(tool: str, value: Any, listed: dict[str, dict[str, Any]]) -> list[str]:
+    """Where ``value``, sent as ``{"result": value}``, breaks the output schema ``tool`` lists."""
+    validator = _validator(json.dumps(listed[tool], sort_keys=True))
+    return [f"{tool} (listed schema): {error.message[:200]}" for error in validator.iter_errors({"result": value})]
+
+
 # --------------------------------------------------------------------------------------------
 # Comparing releases
 # --------------------------------------------------------------------------------------------
@@ -230,6 +243,69 @@ def compare_outputs(old: dict[str, Any], new: dict[str, Any]) -> list[str]:
 
 
 # --------------------------------------------------------------------------------------------
+# Advertising
+# --------------------------------------------------------------------------------------------
+
+# The keywords a field keeps in the listed schema. Leaving a keyword out of a schema only lets it
+# accept more, so a result that keeps a tool's contract always keeps what that tool lists.
+_ADVERTISED_KEYWORDS = ("type", "const", "enum")
+
+
+def _advertised_field(schema: dict[str, Any]) -> dict[str, Any]:
+    if "anyOf" in schema:
+        options: list[dict[str, Any]] = []
+        for option in map(_advertised_field, schema["anyOf"]):
+            if not option:
+                return {}
+            if option not in options:
+                options.append(option)
+        return options[0] if len(options) == 1 else {"anyOf": options}
+    return {key: schema[key] for key in _ADVERTISED_KEYWORDS if key in schema}
+
+
+def _advertised_result(schema: dict[str, Any]) -> dict[str, Any]:
+    """The fields a result always has, with their types: what a client may rely on, at a fraction of the size."""
+    required = list(schema.get("required", []))
+    properties = schema.get("properties", {})
+    out: dict[str, Any] = {key: schema[key] for key in _ADVERTISED_KEYWORDS if key in schema}
+    if required:
+        out["required"] = required
+        out["properties"] = {name: _advertised_field(properties.get(name, {})) for name in required}
+    return out
+
+
+def advertised_schema(tool: str, outputs: dict[str, Any]) -> dict[str, Any]:
+    """The output schema ``tool`` lists: its result, under ``result``, is a success or a failure.
+
+    Clients check each structured result against it (Claude Code rejects one that does not match),
+    so it is cut down from the contract, never added to.
+    """
+    result = {"anyOf": [_advertised_result(outputs["tools"][tool]), _advertised_result(outputs["failure"])]}
+    return {"type": "object", "required": ["result"], "properties": {"result": result}}
+
+
+def render_advertised(outputs: dict[str, Any]) -> str:
+    lines = ",\n".join(
+        f"{json.dumps(tool)}: {json.dumps(advertised_schema(tool, outputs), sort_keys=True, separators=(',', ':'))}"
+        for tool in sorted(outputs["tools"])
+    )
+    return f'''"""The output schema each MCP tool lists. Generated from {OUTPUTS_REPO_PATH}: do not edit.
+
+Regenerate with ``uv run --frozen python3 scripts/public_contract.py``.
+"""
+
+import json
+from typing import Any
+
+TOOL_OUTPUT_SCHEMAS: dict[str, dict[str, Any]] = json.loads(
+    r"""{{
+{lines}
+}}"""
+)
+'''
+
+
+# --------------------------------------------------------------------------------------------
 
 
 def render(outputs: dict[str, Any]) -> str:
@@ -258,12 +334,19 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     outputs = load_outputs()
-    problems = [problem for tool, value in read_results(args.validate) for problem in violations(tool, value, outputs)]
+    from gms_mcp.server.tool_output_schemas import TOOL_OUTPUT_SCHEMAS
+
+    problems = [
+        problem
+        for tool, value in read_results(args.validate)
+        for problem in violations(tool, value, outputs)
+        + (listed_violations(tool, value, TOOL_OUTPUT_SCHEMAS) if tool in TOOL_OUTPUT_SCHEMAS else [])
+    ]
     for problem in problems:
         print(f"[VIOLATION] {problem}")
     if problems:
         return 1
-    print("[OK] every result keeps its output contract.")
+    print("[OK] every result keeps its output contract and the output schema its tool lists.")
     return 0
 
 
