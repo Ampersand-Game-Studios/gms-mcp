@@ -1,0 +1,10 @@
+[
+  {
+    "break": "output gm_game_command.command: no longer always returned",
+    "reason": "Never true outside tests: `command` is a host-only field, removed from every result unless GMS_MCP_EXPOSE_HOST_DIAGNOSTICS is set, so 0.2.0 promised a field its clients never received."
+  },
+  {
+    "break": "output gm_run_command.command: no longer always returned",
+    "reason": "Never true outside tests: `command` is a host-only field, removed from every result unless GMS_MCP_EXPOSE_HOST_DIAGNOSTICS is set, so 0.2.0 promised a field its clients never received."
+  }
+]

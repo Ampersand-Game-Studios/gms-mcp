@@ -12,7 +12,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any, Dict, List, Optional
 
 
-_HOST_ONLY_RESULT_KEYS = {
+HOST_ONLY_RESULT_KEYS = {
     "candidates",
     "command",
     "cwd",
@@ -493,7 +493,7 @@ def public_mcp_result(
             sanitized: Dict[str, Any] = {}
             for raw_key, nested in item.items():
                 key = str(raw_key)
-                if key in _HOST_ONLY_RESULT_KEYS:
+                if key in HOST_ONLY_RESULT_KEYS:
                     continue
                 if key in _PROJECT_ROOT_RESULT_KEYS:
                     sanitized[key] = "."
