@@ -45,6 +45,7 @@ from .server.project import ProjectAccessError, ProjectAccessPolicy, configured_
 from .server.register_all import ServerConfigurationError, enabled_toolsets, optional_toolsets, register_all
 from .server import results as _results
 from .server.results import expose_host_diagnostics_from_environment, mcp_tool_result
+from .server.tool_output_schemas import TOOL_OUTPUT_SCHEMAS
 from .server.tool_schema import compact_input_schema
 from .server.tools.capabilities import server_instructions
 from .server.validation import invalid_arguments_result, normalize_mcp_tool_arguments, validate_mcp_tool_arguments
@@ -1024,6 +1025,13 @@ def build_server(*, http_auth_value: str | None = None, http_auth_issuer_url: st
     tool_manager = getattr(mcp, "_tool_manager", None)
     for tool in tool_manager.list_tools() if tool_manager is not None else ():
         tool.parameters = compact_input_schema(tool.parameters, tool_name=tool.name)
+        # The generic `object` schema each tool would list says nothing; this one says which fields
+        # its result always has (contracts/tool-outputs.json). A tool without a contract yet keeps
+        # the generic one, and `scripts/public_contract.py --check` fails until it has one.
+        listed = TOOL_OUTPUT_SCHEMAS.get(tool.name)
+        if listed is not None:
+            tool.fn_metadata.output_schema = listed
+            tool.__dict__.pop("output_schema", None)
 
     return mcp
 

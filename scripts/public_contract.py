@@ -365,19 +365,28 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     contract = build_contract()
-    rendered = render(contract)
+    outputs = output_contract.load_outputs()
+    generated = {
+        CONTRACT_PATH: (CONTRACT_REPO_PATH, render(contract)),
+        output_contract.ADVERTISED_PATH: (
+            output_contract.ADVERTISED_REPO_PATH,
+            output_contract.render_advertised(outputs),
+        ),
+    }
     if args.check:
-        current_text = CONTRACT_PATH.read_text(encoding="utf-8") if CONTRACT_PATH.exists() else ""
-        if current_text != rendered:
-            parser.exit(1, f"{CONTRACT_REPO_PATH} is stale: run uv run --frozen python3 scripts/public_contract.py\n")
-        problems = output_coverage_problems(contract, output_contract.load_outputs())
+        for path, (repo_path, rendered) in generated.items():
+            current_text = path.read_text(encoding="utf-8") if path.exists() else ""
+            if current_text != rendered:
+                parser.exit(1, f"{repo_path} is stale: run uv run --frozen python3 scripts/public_contract.py\n")
+        problems = output_coverage_problems(contract, outputs)
         if problems:
             parser.exit(1, "".join(f"{output_contract.OUTPUTS_REPO_PATH}: {problem}\n" for problem in problems))
-        print(f"[OK] {CONTRACT_REPO_PATH} matches the code.")
+        print(f"[OK] {CONTRACT_REPO_PATH} and {output_contract.ADVERTISED_REPO_PATH} match the code.")
         return 0
-    CONTRACT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    CONTRACT_PATH.write_text(rendered, encoding="utf-8")
-    print(f"wrote {CONTRACT_REPO_PATH}")
+    for path, (repo_path, rendered) in generated.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(rendered, encoding="utf-8")
+        print(f"wrote {repo_path}")
     return 0
 
 
