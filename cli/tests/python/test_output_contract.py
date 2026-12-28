@@ -161,6 +161,73 @@ class TestCompareOutputs(unittest.TestCase):
                 self.assertIn(expected, self._breaks(new))
 
 
+class TestAdvertised(unittest.TestCase):
+    def test_lists_only_the_fields_always_returned_with_their_types(self):
+        schema = {
+            "type": "object",
+            "required": ["ok", "items", "mode"],
+            "properties": {
+                "ok": {"const": True},
+                "items": {"type": "array", "items": {"type": "object", "required": ["name"]}},
+                "mode": {"anyOf": [{"type": "string", "enum": ["a", "b"]}, {"type": "null"}]},
+                "extra": {"type": "integer"},
+            },
+        }
+        listed = output_contract.advertised_schema("gm_x", _outputs(schema))
+        self.assertEqual(listed["required"], ["result"])
+        success, failure = listed["properties"]["result"]["anyOf"]
+        self.assertEqual(
+            success,
+            {
+                "type": "object",
+                "required": ["ok", "items", "mode"],
+                "properties": {
+                    "ok": {"const": True},
+                    "items": {"type": "array"},
+                    "mode": {"anyOf": [{"type": "string", "enum": ["a", "b"]}, {"type": "null"}]},
+                },
+            },
+        )
+        self.assertEqual(failure["required"], ["ok", "error_code"])
+        listed_tools = {"gm_x": listed}
+        self.assertEqual(
+            output_contract.listed_violations("gm_x", {"ok": True, "items": [{}], "mode": None}, listed_tools), []
+        )
+        self.assertEqual(
+            output_contract.listed_violations("gm_x", {"ok": False, "error_code": "tool_failed"}, listed_tools), []
+        )
+        self.assertTrue(output_contract.listed_violations("gm_x", {"ok": True, "items": []}, listed_tools))
+
+    def test_no_contract_requires_a_field_results_leave_out_by_default(self):
+        from gms_mcp.server.results import HOST_ONLY_RESULT_KEYS
+
+        def required(schema: dict, where: str):
+            for name in schema.get("required", []):
+                yield f"{where}.{name}", name
+            for name, field in schema.get("properties", {}).items():
+                yield from required(field, f"{where}.{name}")
+            if isinstance(schema.get("items"), dict):
+                yield from required(schema["items"], f"{where}[]")
+
+        for tool, schema in output_contract.load_outputs()["tools"].items():
+            for where, name in required(schema, tool):
+                with self.subTest(field=where):
+                    self.assertNotIn(name, HOST_ONLY_RESULT_KEYS)
+
+    def test_every_tool_lists_its_output_schema(self):
+        from gms_mcp.gamemaker_mcp_server import build_server
+        from gms_mcp.server.tool_output_schemas import TOOL_OUTPUT_SCHEMAS
+
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "p.yyp").write_text('{"resources":[]}', encoding="utf-8")
+            with patch.dict(os.environ, {"GM_PROJECT_ROOT": tmp, "GMS_MCP_TOOLSETS": "all"}):
+                tools = asyncio.run(build_server().list_tools())
+        self.assertEqual(len(tools), len(TOOL_OUTPUT_SCHEMAS))
+        for tool in tools:
+            with self.subTest(tool=tool.name):
+                self.assertEqual(tool.output_schema, TOOL_OUTPUT_SCHEMAS[tool.name])
+
+
 class TestCommittedOutputs(unittest.TestCase):
     def test_every_registered_tool_has_exactly_one_output_contract(self):
         contract = json.loads(public_contract.CONTRACT_PATH.read_text(encoding="utf-8"))
@@ -208,7 +275,7 @@ class TestCommittedOutputs(unittest.TestCase):
                 ),
             ):
                 result = asyncio.run(build_server().call_tool("gm_project_dashboard", {}))
-        value = getattr(result, "structured_content", None) or unwrap_call_tool_result(result)
+        value = unwrap_call_tool_result(result)
         self.assertEqual(value["error_code"], "tool_failed")
         self.assertEqual(output_contract.violations("gm_project_dashboard", value, output_contract.load_outputs()), [])
 
