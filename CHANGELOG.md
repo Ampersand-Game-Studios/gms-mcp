@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Dependency refresh (2026-12-28).** Updated locked `sse-starlette` (`4.0.2 → 5.0.0`, which rejects line breaks in SSE `id`/`event` and NUL in `id`) and `coverage` (`7.18.0 → 7.18.1`).
+
 ## [0.2.0] - 2026-12-27
 
 Stability release: the public MCP and CLI surface and every tool's result now have a contract that a release may not break without saying so. This is 0.2.0 rather than 0.1.1 because PyPI keeps every 0.1.x number the project's old history published and deleted.
