@@ -73,7 +73,7 @@ class GMSMCPV2FeatureTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(tool_result.ttl_ms, 300_000)
         self.assertEqual(tool_result.cache_scope, "public")
         self.assertEqual(dashboard_tool.meta["ui"]["resourceUri"], "ui://gms-mcp/project-dashboard.html")
-        self.assertEqual(_structured_content(dashboard)["project_name"], "TestGame")
+        self.assertEqual(_structured_content(dashboard)["result"]["project_name"], "TestGame")
         self.assertFalse(dashboard.is_error)
         self.assertIn("TestGame contains", _text_content(dashboard.content[0]))
         self.assertEqual(ui.contents[0].mime_type, APP_MIME_TYPE)
@@ -92,7 +92,7 @@ class GMSMCPV2FeatureTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertFalse(result.is_error)
         self.assertIn("TestGame contains", _text_content(result.content[0]))
-        self.assertEqual(_structured_content(result)["project_name"], "TestGame")
+        self.assertEqual(_structured_content(result)["result"]["project_name"], "TestGame")
 
     async def test_dashboard_cards_are_labelled_in_words(self):
         (self.project_root / "TestGame.yyp").write_text(
@@ -113,7 +113,7 @@ class GMSMCPV2FeatureTests(unittest.IsolatedAsyncioTestCase):
         async with Client(build_server(), mode="2026-07-28") as client:
             result = await client.call_tool("gm_project_dashboard", {})
 
-        cards = _structured_content(result)["cards"]
+        cards = _structured_content(result)["result"]["cards"]
         self.assertEqual(
             cards,
             [

@@ -2069,7 +2069,6 @@
         }
       },
       "required": [
-        "command",
         "ok",
         "result"
       ],
@@ -4123,7 +4122,6 @@
         }
       },
       "required": [
-        "command",
         "message",
         "ok"
       ],
