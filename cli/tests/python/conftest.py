@@ -124,7 +124,7 @@ _OUTPUT_VIOLATIONS: list[str] = []
 
 @pytest.fixture(autouse=True, scope="session")
 def tool_result_observer():
-    """Check every tool result against contracts/tool-outputs.json.
+    """Check every tool result against contracts/tool-outputs.json and the output schema its tool lists.
 
     With GMS_MCP_RECORD_TOOL_RESULTS=<dir>, also append each result to <dir>/<pid>.jsonl, the
     input for scripts/output_contract.py --draft.
@@ -132,6 +132,7 @@ def tool_result_observer():
     import json
 
     from gms_mcp.server import results
+    from gms_mcp.server.tool_output_schemas import TOOL_OUTPUT_SCHEMAS
     from scripts import output_contract
 
     outputs = output_contract.load_outputs()
@@ -147,6 +148,9 @@ def tool_result_observer():
         # Tools that tests register for themselves have no contract; their failures still must keep the shared one.
         if tool_name in outputs["tools"] or output_contract.is_failure(value):
             _OUTPUT_VIOLATIONS.extend(output_contract.violations(tool_name, value, outputs))
+        # Clients reject a successful result that breaks the schema its tool lists.
+        if tool_name in TOOL_OUTPUT_SCHEMAS:
+            _OUTPUT_VIOLATIONS.extend(output_contract.listed_violations(tool_name, value, TOOL_OUTPUT_SCHEMAS))
 
     results.result_observer = observe
     try:
