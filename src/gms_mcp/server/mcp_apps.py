@@ -6,6 +6,7 @@ from mcp.server.apps import Apps, ResourceCsp
 from mcp.types import CallToolResult, TextContent, ToolAnnotations
 
 from .project import ProjectAccessError, ProjectAccessPolicy
+from . import results as _results
 from .results import mcp_tool_result, public_mcp_result
 
 
@@ -141,7 +142,7 @@ _DASHBOARD_HTML = r"""<!doctype html>
         reveal();
       }
       function toolPayload(result) {
-        if (result && result.structuredContent) return result.structuredContent;
+        if (result && result.structuredContent) return result.structuredContent.result;
         const text = result && Array.isArray(result.content)
           ? result.content.find((item) => item && item.type === "text")?.text
           : null;
@@ -275,9 +276,13 @@ def create_project_dashboard_app(
             if payload.get("ok") is False:
                 # It is built here, not by mcp_tool_result, so it gets the failure code every other tool's has.
                 payload.setdefault("error_code", "tool_failed")
+        observer = _results.result_observer
+        if observer is not None:
+            observer("gm_project_dashboard", payload)
         return CallToolResult(
             content=[TextContent(type="text", text=summary + "\n" + json.dumps(payload, sort_keys=True))],
-            structured_content=payload,
+            # Under `result`, like every other tool's, so one shape and one listed schema fit them all.
+            structured_content={"result": payload},
             is_error=bool(isinstance(payload, dict) and payload.get("ok") is False),
         )
 

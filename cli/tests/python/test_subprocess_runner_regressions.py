@@ -133,18 +133,11 @@ class TestSubprocessRunnerRegressions(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as td:
             cwd = Path(td)
-            import shutil
-
-            sleep_bin = shutil.which("sleep")
-            grandchild_cmd = [sleep_bin, "60"] if sleep_bin else [sys.executable, "-c", "import time; time.sleep(60)"]
-            child_code = (
-                "import subprocess,sys,time; "
-                f"child=subprocess.Popen({grandchild_cmd!r}); "
-                "print(child.pid,flush=True); time.sleep(60)"
-            )
+            # A shell, not Python: under coverage a Python child can take longer than the timeout to
+            # start, and then it is stopped before it has started (or named) its own child.
             result = asyncio.run(
                 _run_subprocess_async(
-                    [sys.executable, "-u", "-c", child_code],
+                    ["/bin/sh", "-c", "sleep 60 & echo $!; wait"],
                     cwd=cwd,
                     timeout_seconds=0.35,
                     heartbeat_seconds=0.1,
