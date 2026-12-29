@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Dependency refresh (2026-12-29).** Updated locked `annotated-types` (`0.8.0 → 0.9.0`), `httpcore2` (`2.18.2 → 2.18.4`), and `httpx2` (`2.18.2 → 2.18.4`).
+
 ## [0.2.2] - 2026-12-28
 
 ### Changed
