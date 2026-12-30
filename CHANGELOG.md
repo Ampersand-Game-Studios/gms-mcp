@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
+Onboarding release: guided workspace setup, live connection verification, Cursor and Claude Code doctor checks, and a guided first edit with safe undo.
+
+### Added
+- `gms-mcp setup` guides Codex, Cursor and Claude Code users through workspace selection, read-only verification and an optional first edit with undo. `gm_project_info` accepts a setup code to check the game, client and access in the connected session.
+- `gms-mcp doctor --client` now accepts `cursor` and `claude-code` and gives repair steps for missing launchers and stale workspace settings.
+
+### Fixed
+- Tilemap reads and edits reject invalid 32-bit tile values before changing room files. Valid signed and unsigned tiles keep their flags.
+- `gm_vcs_stage` handles deleted files and their containing folders in the same request, including repeated paths.
+- Live games keep their original logs when archiving fails. Retry with `gm_game_stop` or start the next session after resolving the error.
+- Cursor workspace setup pins the working directory and keeps launcher paths with spaces intact on macOS and Linux.
+
+## [0.2.3] - 2026-12-30
+
 ### Changed
 - **Dependency refresh (2026-12-30).** Updated `anyio` (`4.16.0 → 4.17.0`, fixing `GHSA-rj4j-hmqp-rh3q` and path-like `command` shell execution in `run_process()`/`open_process()`) and added `anyio>=4.17.0,<5` to runtime dependencies.
 - **Dependency refresh (2026-12-29).** Updated locked `annotated-types` (`0.8.0 → 0.9.0`), `httpcore2` (`2.18.2 → 2.18.4`), and `httpx2` (`2.18.2 → 2.18.4`).

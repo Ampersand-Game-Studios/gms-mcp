@@ -10,7 +10,7 @@ from .update_status import get_update_status
 
 
 def _doctor_usage() -> str:
-    return "usage: gms-mcp [server|doctor|init|upgrade] ..."
+    return "usage: gms-mcp [server|setup|doctor|init|upgrade] ..."
 
 
 def _print_human(report: dict[str, Any]) -> None:
@@ -28,6 +28,9 @@ def _print_human(report: dict[str, Any]) -> None:
             print(f"upgrade-command: {metadata.get('upgrade_command')}")
         for detail in check.get("details", []):
             print(f"detail: {detail}")
+        for action in check.get("recommendation", []):
+            if action not in check.get("details", []):
+                print(f"next: {action}")
 
 
 def _print_notify() -> None:
@@ -60,7 +63,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--client",
-        choices=("codex", "claude"),
+        choices=("codex", "cursor", "claude-code", "claude"),
         help="Validate client setup for the active workspace.",
     )
     parser.add_argument(
