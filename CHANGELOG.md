@@ -4,15 +4,23 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
-## [0.2.1] - 2026-12-28
+### Changed
+- **Dependency refresh (2026-12-30).** Updated `anyio` (`4.16.0 → 4.17.0`, fixing `GHSA-rj4j-hmqp-rh3q` and path-like `command` shell execution in `run_process()`/`open_process()`) and added `anyio>=4.17.0,<5` to runtime dependencies.
+- **Dependency refresh (2026-12-29).** Updated locked `annotated-types` (`0.8.0 → 0.9.0`), `httpcore2` (`2.18.2 → 2.18.4`), and `httpx2` (`2.18.2 → 2.18.4`).
+
+## [0.2.2] - 2026-12-28
 
 ### Changed
 - **Each tool lists the fields its result always has.** A tool's `outputSchema` was a bare `object`; it now names the fields in `result` that its contract promises, with their types, or the failure fields (`ok: false`, `error_code`). Clients that check results against it (Claude Code does) can rely on them. The listing grows by about 400 bytes a tool.
 - **`gm_project_dashboard`'s structured result is under `result`**, like every other tool's. It was the payload itself on success and under `result` on failure.
-- **Dependency refresh (2026-12-28).** Updated locked `sse-starlette` (`4.0.2 → 5.0.0`, which rejects line breaks in SSE `id`/`event` and NUL in `id`) and `coverage` (`7.18.0 → 7.18.1`).
 
 ### Fixed
 - **`gm_run_command` and `gm_game_command` no longer promise `command`.** Results leave it out unless `GMS_MCP_EXPOSE_HOST_DIAGNOSTICS` is set, so 0.2.0's contract promised a field no client received (recorded in `contracts/accepted-breaks.json`).
+
+## [0.2.1] - 2026-12-28
+
+### Changed
+- **Dependency refresh (2026-12-28).** Updated locked `sse-starlette` (`4.0.2 → 5.0.0`, which rejects line breaks in SSE `id`/`event` and NUL in `id`) and `coverage` (`7.18.0 → 7.18.1`).
 
 ## [0.2.0] - 2026-12-27
 
