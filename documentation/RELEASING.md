@@ -14,6 +14,8 @@ Each tool lists a cut-down copy of its contract as its `outputSchema`: under `re
 
 ## Required release evidence
 
+Use `scripts/check_onboarding.py` with the installed wheel for routine client verification. It exercises the Codex, Cursor and Claude Code configurations over MCP, including preview, apply, reconnect, conflict handling, undo and redo. These checks need no client sign-in or API key. A signed-in Cursor session is optional and only used when explicitly requested. Report protocol results separately from native client results.
+
 Install only the committed dependencies with `uv sync --frozen --all-extras`. Run:
 
 ```sh

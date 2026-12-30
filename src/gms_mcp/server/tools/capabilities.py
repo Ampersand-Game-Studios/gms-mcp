@@ -10,6 +10,7 @@ from ..mcp_types import Context
 # an agent only the server instructions until it searches, so this is how it learns what exists.
 TOOLSET_TOOLS = {
     "assets": "gm_create_* (scripts, objects, sprites, rooms, folders and more), gm_asset_move, gm_yyp_*",
+    "changes": "gm_change_* (preview, undo)",
     "bridge": "gm_bridge_*, gm_game_* (start the game, send commands, screenshots, its log)",
     "docs": "gm_doc_* (GML manual)",
     "events": "gm_event_* (object events)",
@@ -48,7 +49,7 @@ def server_instructions(*, enabled: tuple[str, ...], optional: tuple[str, ...], 
         lines.append(
             "Not enabled in this session: "
             + "; ".join(f"{name}: {TOOLSET_TOOLS[name]}" for name in off)
-            + ". A search will not find these. To use one, add it to GMS_MCP_TOOLSETS in this server's "
+            + ". Add a toolset to GMS_MCP_TOOLSETS in this server's "
             'client config (e.g. "core,assets,rooms" or "all") and start a new session.'
         )
     return "\n".join(lines)
@@ -99,6 +100,10 @@ def tool_guide(*, enabled: tuple[str, ...], read_only: bool) -> Dict[str, str]:
     )
     if "assets" in enabled_set:
         guide["change"] += " gm_create_* make new assets (gm_create_script takes the code)."
+    if "changes" in enabled_set:
+        guide["change"] += (
+            " Find reversible edits with gm_change_tools, then gm_change_preview and gm_change_apply. Use gm_change_history for undo and redo IDs."
+        )
     return guide
 
 

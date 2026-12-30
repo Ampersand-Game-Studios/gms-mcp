@@ -388,6 +388,30 @@ gms-mcp server
 
 Use `GMS_MCP_TOOLSETS=assets,events,rooms` for selected optional domains. The default curated core profile remains active when the variable is omitted. `gm_capabilities` reports the effective profile and available domains.
 
+### Reversible edits
+
+Set `GMS_MCP_TOOLSETS=core,assets,events,rooms,changes` and restart the server. The optional `changes` tools use the session’s existing permissions. Read-only sessions cannot enable them. Call `gm_change_tools` with a search term such as `room` or an exact tool name such as `gm_room_instance_add` for its arguments. Only listed project edits can be batched. Builds, Git operations, maintenance and live commands stay separate.
+
+For a game with a room named `r_mcp_smoke`, pass this input to `gm_change_preview`.
+
+```json
+{
+  "steps": [
+    {"tool": "gm_create_object", "arguments": {"name": "o_demo"}},
+    {"tool": "gm_event_add", "arguments": {"object": "o_demo", "event": "step", "template": "var _speed = 1;"}},
+    {"tool": "gm_room_instance_add", "arguments": {"room_name": "r_mcp_smoke", "object_name": "o_demo", "x": 32, "y": 32}}
+  ]
+}
+```
+
+1. Review the created, modified and deleted paths. Text diffs share a 32,000-character budget. Large diffs may be marked `truncated`. Binary entries carry before and after hashes. Diffs can include source code visible to the connected client.
+2. Pass the returned `change_id` to `gm_change_apply` to write the exact previewed versions under one project lock. The normal validation, destructive edit and compile policies apply. A failed transaction rolls back the batch. If a file changed, inspect `conflicts` and preview again.
+3. Use `gm_change_history` to find an applied change ID for `gm_change_undo` or an undone ID for `gm_change_redo`. A conflict leaves later work untouched. Resolve that edit separately before retrying. Keep the same project path and enable the original tools when reconnecting.
+
+A preview accepts 1–32 ordered steps. Omit `project_root`, `prefer_cli` and `dry_run` inside steps. The server runs them on a temporary project copy and removes it afterwards. Image inputs must be project-relative. Keep enough space for a copy of the game.
+
+While enabled, history also records supported individual MCP edits. Previews and history each have a per-project limit of 20 records and 64 MiB of encoded data. The oldest records expire first. Oversized changes are refused. File contents live under `~/.gms-mcp/changes/` in the server user's private home directory. The Git-ignored `.gms_mcp/edit_history.json` in the game contains IDs and undo states only. Moving the project, clearing the private data or switching machines can make entries unavailable. Keep regular backups.
+
 ### MCP SDK v2 Capability Negotiation
 
 The server supports the modern MCP `2026-07-28` protocol and the legacy `2025-11-25` mode. The base tool surface remains available in both modes. Modern clients can additionally negotiate cache hints, structured tool errors, resource subscriptions, RFC6570 resource templates, MCP Apps metadata, and Resolve/input-required workflows.

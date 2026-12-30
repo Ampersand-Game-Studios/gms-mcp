@@ -117,10 +117,16 @@ Use your chosen client and supported scope instead of `cursor`/`workspace` where
 To expose selected domains instead of everything:
 
 ```bash
-gms-mcp-init --client cursor --scope workspace --action app-setup --profile standard --toolsets core,assets,events,rooms
+gms-mcp-init --client cursor --scope workspace --action app-setup --profile standard --toolsets core,assets,events,rooms,changes
 ```
 
-Optional domains: `assets`, `bridge`, `docs`, `events`, `live-reload`, `maintenance`, `map`, `resourcetool`, `rooms`, `runtime`, and `texture-groups`. Call `gm_capabilities` to see what is actually enabled. `safe` accepts only the read-only core surface; it cannot be combined with extra toolsets.
+Optional domains: `assets`, `bridge`, `changes`, `docs`, `events`, `live-reload`, `maintenance`, `map`, `resourcetool`, `rooms`, `runtime`, and `texture-groups`. Call `gm_capabilities` to see what is actually enabled. `safe` accepts only the read-only core surface; it cannot be combined with extra toolsets.
+
+### Preview and undo edits
+
+Enable `changes` with the editing tools you need, then restart the connection. Ask your assistant to preview creating an object, adding a Step event and placing it in a room. Review the file list and diffs before asking it to apply the batch. You can undo or redo the whole batch by its change ID after reconnecting.
+
+`gm_change_tools` lists the reversible edits available in this session. `gm_change_history` lists recent batches and individual supported edits. File versions stay on this machine. A conflicting edit stops the entire operation. See [reversible edits](documentation/CONFIGURATION.md#reversible-edits) for an example, storage limits and recovery.
 
 ## Try it with your assistant
 

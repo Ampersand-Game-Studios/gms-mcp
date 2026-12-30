@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
+### Added
+- Enable the optional `changes` toolset to discover reversible edits and preview up to 32 steps on a project copy. Review file diffs and binary changes before applying the batch in one transaction.
+- Local history keeps file versions for batches and supported individual edits. Undo or redo by change ID after reconnecting. If a file has changed, the operation stops and identifies the conflict.
+
 ## [0.3.0] - 2026-12-30
 
 Onboarding release: guided workspace setup, live connection verification, Cursor and Claude Code doctor checks, and a guided first edit with safe undo.
