@@ -5976,6 +5976,21 @@
             "type": "string",
             "x-mcp-header": "project-root"
           }
+        },
+        "setup_code": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
         }
       },
       "hints": {

@@ -21,6 +21,7 @@ from .tilemap_codec import (
     iter_cells,
     layer_tile_dimensions,
     layer_tile_stream,
+    raw_tile_integer,
     tile_flags,
     tile_index,
     tile_integer,
@@ -172,7 +173,7 @@ def _query_layer(
     include_empty: bool,
     budget: _QueryBudget,
 ) -> dict[str, Any]:
-    tiles_obj = layer.get("tiles") or {}
+    tiles_obj = layer.get("tiles", {})
     issues: list[dict[str, Any]] = []
     try:
         layer_w, layer_h = layer_tile_dimensions(tiles_obj)
@@ -276,7 +277,7 @@ def query_tilemap(
     total_cells = 0
     for layer in layers:
         try:
-            layer_w, layer_h = layer_tile_dimensions(layer.get("tiles") or {})
+            layer_w, layer_h = layer_tile_dimensions(layer.get("tiles", {}))
         except ValidationError:
             # Preserve per-layer decode diagnostics without expanding invalid dimensions.
             continue
@@ -312,12 +313,7 @@ def query_tilemap(
 
 
 def _coerce_tile(value: int, *, use_raw: bool) -> int:
-    value = tile_integer(value)
-    if use_raw:
-        if not -(2**31) <= value < 2**32:
-            raise ValidationError("Raw tile must fit in 32 bits")
-        return value
-    return encode_tile(value)
+    return raw_tile_integer(value) if use_raw else encode_tile(value)
 
 
 def _apply_patch(
@@ -446,7 +442,7 @@ def _patch_tilemap(
     room_path = _find_room_file(room_name, root)
     room_data = _load_room_data(room_path)
     layer = _layer_by_name(room_data, layer_name)
-    tiles_obj = layer.get("tiles") or {}
+    tiles_obj = layer.get("tiles", {})
     layer_w, layer_h = layer_tile_dimensions(tiles_obj)
     tiles, fmt = layer_tile_stream(tiles_obj)
     try:
@@ -503,7 +499,7 @@ def _patch_tilemap(
     _save_room_data(room_path, room_data)
     reloaded = _load_room_data(room_path)
     relayer = _layer_by_name(reloaded, layer_name)
-    check, _ = layer_tile_stream(relayer.get("tiles") or {})
+    check, _ = layer_tile_stream(relayer.get("tiles", {}))
     if check != new_tiles:
         raise GMSError("Reloaded tilemap did not match patched buffer")
     result["written"] = True
@@ -577,23 +573,11 @@ def patch_tilemap(
 def _validate_layer(project_root: Path, room_name: str, layer: dict[str, Any]) -> list[dict[str, Any]]:
     issues: list[dict[str, Any]] = []
     name = layer.get("name") or layer.get("%Name")
-    tiles_obj = layer.get("tiles")
-    if not isinstance(tiles_obj, dict):
-        tiles_obj = {}
-    width_value, height_value = tiles_obj.get("SerialiseWidth"), tiles_obj.get("SerialiseHeight")
+    tiles_obj = layer.get("tiles", {})
     try:
         width, height = layer_tile_dimensions(tiles_obj)
-    except ValidationError:
-        width = height = 0
-    if width <= 0 or height <= 0:
-        issues.append(
-            {
-                "code": "invalid_size",
-                "room": room_name,
-                "layer": name,
-                "message": f"Invalid SerialiseWidth/Height {width_value!r}x{height_value!r}",
-            }
-        )
+    except ValidationError as exc:
+        issues.append({"code": "invalid_size", "room": room_name, "layer": name, "message": str(exc)})
         return issues
     try:
         tiles, _fmt = layer_tile_stream(tiles_obj)

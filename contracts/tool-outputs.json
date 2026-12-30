@@ -3306,6 +3306,25 @@
           },
           "type": "object"
         },
+        "setup": {
+          "properties": {
+            "access": {
+              "type": "string"
+            },
+            "client": {
+              "type": "string"
+            },
+            "ok": {
+              "const": true
+            }
+          },
+          "required": [
+            "access",
+            "client",
+            "ok"
+          ],
+          "type": "object"
+        },
         "toolsets": {
           "properties": {
             "disabled": {
