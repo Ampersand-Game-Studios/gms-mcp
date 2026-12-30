@@ -2,6 +2,16 @@
 
 This matrix tracks parity coverage for `gms-mcp-init` canonical client workflows and separates installer support from runtime MCP capabilities.
 
+## Guided workspace setup
+
+`gms-mcp setup [codex|cursor|claude-code]` selects a game and writes the workspace configuration alongside its project file. The default is read-only. `--edit` enables core and assets. `--dry-run` makes no changes. Cursor and Codex pin their working directory to the selected folder. Regenerate local configuration when moving the checkout.
+
+A valid configuration leaves the connection pending. The client calls `gm_project_info` with the printed `setup_code`. It returns `setup.ok`, `setup.client` and `setup.access` on success. A malformed code, wrong project, wrong client or stale access returns a tool error. The server relies on the client's self-reported identity. The check grants no access. `gms-mcp doctor --client` checks local settings without running commands found in the workspace.
+
+Cursor setup recognises the unified CLI's `grok-shell-gms` identity for the generated `gms` server. The setup result reports `cursor` for both clients.
+
+CI runs `scripts/check_onboarding.py` against a freshly installed wheel. It uses the MCP SDK and each generated workspace configuration to check the tool list, verify the project, add and read a script, preview and undo its removal, compare project metadata and reconnect read-only. This exercises the protocol independently of vendor applications and their approval screens.
+
 ## Canonical Interface
 
 Use canonical flags for all clients:

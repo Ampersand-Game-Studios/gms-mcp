@@ -6,6 +6,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
+SETUP_INSTRUCTIONS = {
+    "codex": "Trust the project in Codex and start a new session.",
+    "cursor": "Enable gms in Cursor's MCP settings and reconnect.",
+    "claude-code": "Approve the project MCP server in Claude Code and restart the session.",
+}
+
+
 CLIENT_ACTIONS = ("setup", "check", "check-json", "app-setup")
 CLIENT_SCOPES = ("workspace", "global")
 

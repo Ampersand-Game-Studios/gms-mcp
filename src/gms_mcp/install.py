@@ -759,6 +759,7 @@ def main(argv: list[str] | None = None) -> int:
             gm_rel_posix = _relpath_posix_or_none(gm_project_root, workspace_root)
             payload = _make_server_config(
                 client="cursor",
+                cursor_workspace=workspace_root,
                 server_name=args.server_name,
                 command=command,
                 args=args_prefix,

@@ -162,6 +162,25 @@ def test_uvx_launcher_resolution_and_codex_setup():
 
 
 class TestInstallAutodetect(unittest.TestCase):
+    def test_guided_codex_setup_preserves_other_settings(self):
+        from gms_mcp import cli
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp).resolve()
+            (workspace / "game.yyp").write_text("{}")
+            target = workspace / ".codex/config.toml"
+            target.parent.mkdir()
+            target.write_text('[mcp_servers.other]\ncommand = "other"\n')
+            with (
+                patch("pathlib.Path.cwd", return_value=workspace),
+                patch("gms_mcp.onboarding._installed_console_script", return_value=sys.executable),
+            ):
+                self.assertEqual(cli.main(["setup", "codex"]), 0)
+            servers = _toml_parser.loads(target.read_text())["mcp_servers"]
+            self.assertEqual(servers["other"], {"command": "other"})
+            self.assertEqual(servers["gms"]["cwd"], workspace.as_posix())
+            self.assertEqual(servers["gms"]["env"]["GM_PROJECT_ROOT"], ".")
+
     def test_make_server_config_autodetect(self):
         # Set some environment variables to detect
         os.environ["GMS_MCP_GMS_PATH"] = "C:\\path\\to\\gms.exe"

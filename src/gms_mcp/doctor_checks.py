@@ -386,7 +386,20 @@ def _build_bridge_check(project_root: str) -> DoctorCheck:
 def _build_codex_client_check(*, workspace_root: Path, server_name: str) -> DoctorCheck:
     from .install_support.client_configs import _collect_codex_check_state
 
-    state = _collect_codex_check_state(workspace_root=workspace_root, server_name=server_name)
+    try:
+        state = _collect_codex_check_state(workspace_root=workspace_root, server_name=server_name)
+    except (OSError, ValueError, RuntimeError):
+        return DoctorCheck(
+            id="client_codex",
+            name="client-codex",
+            scope="client",
+            status="error",
+            severity="warning",
+            message="Cannot read Codex settings.",
+            recommendation=[
+                "Check .codex/config.toml and the user config.toml for invalid TOML or missing read permission."
+            ],
+        )
     active_scope = state.get("active", {}).get("scope")
     active_path = state.get("active", {}).get("path")
     ready = bool(state.get("ready"))
@@ -418,25 +431,22 @@ def _build_codex_client_check(*, workspace_root: Path, server_name: str) -> Doct
     )
 
 
-def _build_claude_client_checks(*, workspace_root: Path, server_name: str) -> list[DoctorCheck]:
+def _workspace_client_checks(*, client: str, workspace_root: Path, server_name: str) -> list[DoctorCheck]:
     from .install_support.flow import _collect_client_check_state
 
     checks: list[DoctorCheck] = []
+    targets = (
+        [("claude-code", "workspace"), ("claude-desktop", "global")] if client == "claude" else [(client, "workspace")]
+    )
     states = [
         _collect_client_check_state(
-            client="claude-code",
-            scope="workspace",
+            client=target,
+            scope=scope,
             workspace_root=workspace_root,
             server_name=server_name,
             config_path_override=None,
-        ),
-        _collect_client_check_state(
-            client="claude-desktop",
-            scope="global",
-            workspace_root=workspace_root,
-            server_name=server_name,
-            config_path_override=None,
-        ),
+        )
+        for target, scope in targets
     ]
     for state in states:
         ready = bool(state.readiness.ready)
@@ -470,12 +480,79 @@ def _build_claude_client_checks(*, workspace_root: Path, server_name: str) -> li
     return checks
 
 
+def workspace_problems(entry: dict[str, Any], workspace: Path) -> list[str]:
+    """Inspect the configured launcher without ever executing a project's command."""
+    import os
+
+    problems = []
+    if entry.get("enabled") is False or entry.get("disabled") is True:
+        problems.append("The server is disabled. Enable it in the client settings.")
+    command = entry.get("command")
+    if command == "/usr/bin/env" and entry.get("args"):
+        command = entry["args"][0]
+    if not isinstance(command, str) or (
+        Path(command).is_absolute() and not (Path(command).is_file() and os.access(command, os.X_OK))
+    ):
+        problems.append("The configured launcher is missing or cannot run. Reinstall gms-mcp and repeat setup.")
+    cwd = entry.get("cwd", ".")
+    if cwd == "${workspaceFolder}":
+        problems.append("Cursor CLI cannot expand this working directory. Repeat setup from the game folder.")
+    elif not isinstance(cwd, str) or (workspace / cwd).resolve() != workspace.resolve():
+        problems.append("The working directory points to another workspace. Repeat setup in this copy of the game.")
+    pin = entry.get("env", {}).get("GM_PROJECT_ROOT", ".")
+    if isinstance(pin, str):
+        pin = pin.replace("${CLAUDE_PROJECT_DIR:-.}", ".").replace("${workspaceFolder}", ".")
+        try:
+            directory = (workspace / pin).resolve()
+            if not directory.is_relative_to(workspace.resolve()) or not directory.is_dir():
+                problems.append(
+                    "GM_PROJECT_ROOT does not point inside this workspace. Repeat setup inside the game folder."
+                )
+        except (OSError, ValueError, RuntimeError):
+            problems.append("GM_PROJECT_ROOT is invalid. Repeat setup in the game folder.")
+    return problems
+
+
 def _build_client_checks(*, client: str, workspace_root: Path, server_name: str) -> list[DoctorCheck]:
+    from .client_registry import SETUP_INSTRUCTIONS
+
     if client == "codex":
-        return [_build_codex_client_check(workspace_root=workspace_root, server_name=server_name)]
-    if client == "claude":
-        return _build_claude_client_checks(workspace_root=workspace_root, server_name=server_name)
-    raise ValueError(f"Unsupported client: {client}")
+        checks = [_build_codex_client_check(workspace_root=workspace_root, server_name=server_name)]
+    elif client in ("claude", "cursor", "claude-code"):
+        checks = _workspace_client_checks(client=client, workspace_root=workspace_root, server_name=server_name)
+    else:
+        raise ValueError(f"Unsupported client: {client}")
+
+    target = "claude-code" if client == "claude" else client
+    check = checks[0]
+    if check.status == "ok" and check.metadata["active"]["scope"] == "workspace":
+        from .install_support.flow import _collect_client_check_state
+
+        state = _collect_client_check_state(
+            client=target,
+            scope="workspace",
+            workspace_root=workspace_root,
+            server_name=server_name,
+            config_path_override=None,
+        )
+        entry = state.entry or {}
+        problems = workspace_problems(entry, workspace_root) if state.readiness.ready else state.readiness.problems
+        if problems:
+            check.details.extend(problems)
+            check.status = check.severity = "warning"
+            check.message = f"Check the {target} workspace entry."
+    if check.status != "ok":
+        repair = (
+            f"gms-mcp setup {target}"
+            if server_name == "gms"
+            else (f"gms-mcp-init --client {target} --scope workspace --action app-setup --server-name {server_name}")
+        )
+        check.recommendation.append(f"From the game folder run {repair} to configure read-only access.")
+    check.recommendation.append(SETUP_INSTRUCTIONS[target])
+    check.recommendation.append(
+        "Confirm the project with gm_project_info in the client. Configuration alone cannot verify a connection."
+    )
+    return checks
 
 
 def _resolve_workspace_root(*, project_root: str | None, resolved_project: Path | None) -> Path:

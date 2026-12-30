@@ -271,6 +271,7 @@ def _setup_client(
             server_name=server_name,
             command=command,
             args=args_prefix,
+            cursor_workspace=workspace_root if scope == "workspace" else None,
             gm_project_root_rel_posix=gm_rel_posix,
             safe_profile=safe_profile,
             onboarding_profile=onboarding_profile,
