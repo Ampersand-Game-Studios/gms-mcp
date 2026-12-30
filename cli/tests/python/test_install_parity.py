@@ -479,6 +479,9 @@ class TestInstallParity(unittest.TestCase):
 
             legacy_config = json.loads((legacy_workspace / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
             canonical_config = json.loads((canonical_workspace / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
+            for config, root in ((legacy_config, legacy_workspace), (canonical_config, canonical_workspace)):
+                self.assertEqual(config["mcpServers"]["gms"].pop("cwd"), str(root.resolve()))
+                self.assertEqual(config["mcpServers"]["gms"]["env"]["GM_PROJECT_ROOT"], ".")
             canonical_env = canonical_config["mcpServers"]["gms"]["env"]
             self.assertEqual(canonical_env.pop("GMS_MCP_ENABLE_DIRECT"), "1")
             self.assertEqual(canonical_env.pop("GMS_MCP_REQUIRE_DRY_RUN"), "0")

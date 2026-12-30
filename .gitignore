@@ -32,6 +32,9 @@ gamemaker/
 mcp-configs/
 
 # Private local planning, reviews, reports, and service operations
+security-map.*
+docs/design/maps-home.html
+docs/design/map-updates.json
 docs/reviews/
 docs/plans/
 docs/codex-goals/

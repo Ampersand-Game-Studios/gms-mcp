@@ -78,7 +78,9 @@ def register(mcp: Any, ContextType: Any) -> None:
     globals()["Context"] = ContextType
 
     @mcp.tool()
-    def gm_project_info(project_root: ProjectRootHeader = ".", ctx: Context | None = None) -> Dict[str, Any]:
+    def gm_project_info(
+        project_root: ProjectRootHeader = ".", ctx: Context | None = None, setup_code: str | None = None
+    ) -> Dict[str, Any]:
         """
         Start here: say which GameMaker project and checkout this server is pinned to.
 
@@ -86,28 +88,38 @@ def register(mcp: Any, ContextType: Any) -> None:
         git branch and commit of that checkout (so a session in a worktree can confirm the tools act
         on its own copy), asset counts by type, the room the game starts in, the enabled and
         disabled toolsets, a guide to the tools by task, and any notice about how the project was
-        chosen.
+        chosen. Pass setup_code only when verifying a connection with gms-mcp setup.
         """
-        _ = ctx
         project_directory = _resolve_project_directory_no_deps(project_root)
         yyp = _find_yyp_file(project_directory)
+        from gms_helpers.operation_policy import read_only_mode_enabled
+        from ..register_all import enabled_toolsets, optional_toolsets
+
+        enabled = enabled_toolsets()
+        read_only = read_only_mode_enabled()
+        setup = None
+        if setup_code is not None:
+            from ...onboarding import check_connection
+
+            if not yyp:
+                return {"ok": False, "error_code": "missing_project", "error": "Open a folder containing a .yyp file."}
+            setup = check_connection(setup_code, project_directory / yyp, enabled=enabled, read_only=read_only, ctx=ctx)
+            if not setup["ok"]:
+                return setup
         updates = get_update_status(persist=False).to_dict()
         update_keys = ["status", "message", "current_version", "latest_version", "update_available"]
         if updates.get("update_available"):
             update_keys.append("upgrade_command")
         from gms_helpers.introspection import get_project_stats, room_order
 
-        from gms_helpers.operation_policy import read_only_mode_enabled
-
-        from ..register_all import enabled_toolsets, optional_toolsets
         from .capabilities import tool_guide
 
         stats = get_project_stats(project_directory)
         rooms = room_order(project_directory)
-        enabled = enabled_toolsets()
         notice = configured_project_root()[1]
         return {
             "ok": True,
+            **({"setup": setup} if setup else {}),
             "project": Path(yyp).stem if yyp else None,
             "yyp": yyp,
             "project_directory": str(project_directory),
@@ -123,7 +135,7 @@ def register(mcp: Any, ContextType: Any) -> None:
                 "disabled": [name for name in optional_toolsets() if name not in enabled],
             },
             "notices": [notice] if notice else [],
-            "guide": tool_guide(enabled=enabled, read_only=read_only_mode_enabled()),
+            "guide": tool_guide(enabled=enabled, read_only=read_only),
             "version": updates.get("current_version"),
             **(
                 {"updates": {key: updates[key] for key in update_keys if key in updates}}

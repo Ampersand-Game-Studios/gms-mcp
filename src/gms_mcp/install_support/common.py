@@ -747,6 +747,7 @@ def _make_server_config(
     command: str,
     args: list[str],
     gm_project_root_rel_posix: str | None,
+    cursor_workspace: Path | None = None,
     safe_profile: bool = False,
     onboarding_profile: str | None = None,
     toolsets: str | None = None,
@@ -772,6 +773,12 @@ def _make_server_config(
     )
 
     entry: dict = {"command": command, "args": args, "cwd": workspace_var, "env": env}
+    if cursor_workspace is not None:
+        # Cursor CLI passes workspaceFolder through literally and splits command on spaces.
+        entry["cwd"] = str(cursor_workspace.resolve())
+        env["GM_PROJECT_ROOT"] = gm_project_root_rel_posix or "."
+        if os.name == "posix" and " " in command and Path(command).is_absolute():
+            entry.update(command="/usr/bin/env", args=[command, *args])
     if resolve_client_spec(client).stdio_type_required:
         entry = {"type": "stdio", **entry}
     return {_servers_key(client): {server_name: entry}}

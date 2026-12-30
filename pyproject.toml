@@ -73,7 +73,7 @@ where = ["src"]
 [tool.gms-mcp]
 # Lowest version the next release may take (scripts/ci_version.py). Raise it to start a new minor or major line.
 # Never lower it into 0.1.x: the old history published and deleted 0.1.0.post1 and 0.1.1 to at least 0.1.80, and PyPI refuses those numbers.
-release-floor = "0.2.0"
+release-floor = "0.3.0"
 
 [tool.setuptools_scm]
 fallback_version = "0.1.0"

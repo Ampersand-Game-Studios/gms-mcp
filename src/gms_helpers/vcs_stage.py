@@ -147,6 +147,8 @@ def _stage_locked(
     repo_paths: list[str] = []
     for raw in raw_paths:
         text = raw.replace("\\", "/").strip()
+        if "\0" in text:
+            raise VcsError("Paths cannot contain NUL characters.")
         if ".." in text.split("/"):
             raise VcsError(f"'{raw}' leaves the repository; paths may not contain '..'.")
         cleaned = _clean_relative(text)
@@ -177,7 +179,8 @@ def _stage_locked(
         safe_git_command(repo, "show", f":{yyp_repo_path}"), capture_output=True, check=False
     )
     blob_before = _index_blob(repo, yyp_repo_path)
-    for path in repo_paths:
+    to_stage: list[str] = []
+    for path in dict.fromkeys(repo_paths):
         # git add rejects a deletion already absent from both disk and index.
         # Only skip a known staged deletion, never an unknown/misspelled path
         # or a directory with remaining tracked files needing to be staged.
@@ -190,7 +193,11 @@ def _stage_locked(
             and not any(matches(name) for name in indexed)
         ):
             continue
-        _git(repo, "add", "-A", "--", path or ".")
+        to_stage.append(path or ".")
+    if to_stage:
+        # Resolve overlapping folders and files against one index. Staging a deletion
+        # separately can remove the only match for a later path in the same request.
+        _git(repo, "add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul", input_text="\0".join(to_stage))
     if not named_private:
         # A folder that holds the project also holds the tool's lock and cache files.
         for name in sorted(set(_staged_names(repo)) - staged_before):
