@@ -37,6 +37,7 @@ async def exercise(root: Path, client: str, *, edit: bool, home: Path) -> None:
         "CODEX_HOME": str(home / ".codex"),
         "GMS_MCP_TELEMETRY": "off",
         "PYTHONPATH": "",
+        "GMS_MCP_DISABLE_UPDATE_CHECK": "1",
     }
     output = subprocess.check_output(
         [str(executable), "setup", client, *(["--edit"] if edit else [])],
@@ -90,6 +91,70 @@ async def exercise(root: Path, client: str, *, edit: bool, home: Path) -> None:
         assert (await call("gm_safe_delete", **args, dry_run=False))["deleted"]
         assert not target.parent.exists()
 
+    env.update(GMS_MCP_TOOLSETS="core,assets,events,rooms,changes", GMS_MCP_POST_MUTATION_VERIFY="off")
+    params.env = {**isolated, **env}
+    await check_changes(root, client, implementation, params)
+
+
+def game_files(root: Path) -> dict[str, bytes]:
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and ".gms_mcp" not in path.parts
+    }
+
+
+async def check_changes(root: Path, client: str, implementation: str, params: StdioServerParameters) -> None:
+    def connect():
+        return Client(
+            stdio_client(params),
+            client_info=types.Implementation(name=implementation, version="test"),
+            mode="legacy" if client == "cursor" else "auto",
+        )
+
+    async def change(session, action, *, ok=True, **arguments):
+        result = unwrap_call_tool_result(await session.call_tool("gm_change_" + action, arguments))
+        assert result["ok"] == ok, (client, action, result)
+        return result
+
+    steps = [
+        {"tool": "gm_create_object", "arguments": {"name": "o_change_demo"}},
+        {
+            "tool": "gm_event_add",
+            "arguments": {"object": "o_change_demo", "event": "step", "template": "var _speed = 1;"},
+        },
+        {
+            "tool": "gm_room_instance_add",
+            "arguments": {"object_name": "o_change_demo", "room_name": "r_mcp_smoke", "x": 32, "y": 32},
+        },
+    ]
+    original = game_files(root)
+    async with connect() as session:
+        tools = await change(session, "tools", query="gm_event_add")
+        assert "event" in tools["tools"][0]["required"]
+        preview = await change(session, "preview", steps=steps)
+        assert game_files(root) == original
+        key = preview["change_id"]
+        await change(session, "apply", change_id=key)
+        applied = game_files(root)
+        assert b"o_change_demo" in applied["rooms/r_mcp_smoke/r_mcp_smoke.yy"]
+        event = "objects/o_change_demo/Step_0.gml"
+        assert b"_speed" in applied[event]
+    async with connect() as session:
+        entries = (await change(session, "history"))["changes"]
+        assert len(entries) == 1 and entries[0]["change_id"] == key
+        (root / event).write_bytes(b"// manual work")
+        conflict = await change(session, "undo", ok=False, change_id=key)
+        assert event in conflict["conflicts"] and game_files(root) == {**applied, event: b"// manual work"}
+        (root / event).write_bytes(applied[event])
+        await change(session, "undo", change_id=key)
+        assert game_files(root) == original
+        await change(session, "redo", change_id=key)
+        assert game_files(root) == applied
+        await change(session, "undo", change_id=key)
+        assert game_files(root) == original
+    print(f"{client} reversible edits passed preview, apply, reconnect, conflict, undo and redo", flush=True)
+
 
 async def main() -> None:
     with tempfile.TemporaryDirectory() as temporary:
@@ -104,7 +169,7 @@ async def main() -> None:
             )
             yyp.write_text(json.dumps(project, indent=2) + "\n", encoding="utf-8")
             for edit in (False, True, False):
-                async with asyncio.timeout(90):
+                async with asyncio.timeout(180):
                     await exercise(root, client, edit=edit, home=home)
                 assert load_json_loose(yyp) == project, f"{client} changed project metadata"
             print(f"{client} configuration passed read, edit, preview, undo and read-only reconnect")
