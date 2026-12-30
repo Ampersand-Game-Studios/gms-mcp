@@ -268,7 +268,8 @@ def _start(
                 f"A live game ('{existing.label}') is already running for this project. Use it, or stop it "
                 "with gm_game_stop before starting another."
             )
-        stop(root)
+        # start() already reconciled any predecessor while holding the new leases.
+        _forget_session(existing)
 
     public, build, work, tools = snapshot_build.snapshot_compile(
         root,
@@ -596,9 +597,15 @@ def game_log(project_root: str | Path, lines: int = 100, pattern: str | None = N
     }
 
 
-def stop(project_root: str | Path) -> dict[str, Any]:
+def _forget_session(session: LiveSession) -> None:
+    key = _key(session.project_root)
     with _SESSIONS_GUARD:
-        session = _SESSIONS.pop(_key(project_root), None)
+        if _SESSIONS.get(key) is session:
+            del _SESSIONS[key]
+
+
+def stop(project_root: str | Path) -> dict[str, Any]:
+    session = get_session(project_root)
     if session is None:
         persisted = RunSessionManager(Path(project_root)).get_current_session()
         if persisted is not None and persisted.isolated_runtime:
@@ -607,6 +614,7 @@ def stop(project_root: str | Path) -> dict[str, Any]:
     exit_code = session.process.poll()
     snapshot_build.stop_process(session.process)
     shots = _cleanup(session)
+    _forget_session(session)
     run_log = session.run_dir / "run.log"
     return {
         "ok": True,
@@ -716,13 +724,29 @@ def _persisted_paths(project_root: str | Path, persisted: Any) -> tuple[Path, Pa
 
 
 def _cleanup(session: LiveSession) -> list[Path]:
-    """Archive owned evidence and release leases once, including natural window closure."""
+    """Keep the original files and session available until archival succeeds."""
     with session.cleanup_guard:
         if session.cleaned:
             return []
-        session.bridge.stop()
-        shots: list[Path] = []
-        try:
+        if session.alive:
+            raise LiveSessionError("The game is still running. Retry cleanup after it exits.")
+
+        # A retry must reacquire both leases in launch order before using shared paths.
+        retry = not session.lock.held
+        with contextlib.ExitStack() as leases:
+            for lease in (session.label_lock, session.lock):
+                if not lease.held:
+                    lease.acquire(timeout_seconds=5)
+                leases.callback(lease.release)
+            session.bridge.stop()
+            manager = RunSessionManager(session.project_root)
+            current = manager.get_current_session()
+            if current is not None and current.run_id != session.run_id:
+                return []
+            if retry and current is None and session.run_id is not None:
+                # Another server may already have archived this run and reused its label.
+                return []
+
             run_status.ensure_state_directory(session.run_dir)
             archived_log = _archive_run_log(
                 session.run_dir,
@@ -731,30 +755,26 @@ def _cleanup(session: LiveSession) -> list[Path]:
                 run_id=session.run_id,
                 pid=session.process.pid,
             )
-            if archived_log is not None:
-                # Keep log access available after staging is removed.
-                session.debug_log = archived_log
             shots = snapshot_build.collect_screenshots(
                 session.run_dir / "shots", session.screenshot_prefix, session.started_wall, session.save_dir
             )
-        finally:
-            try:
-                shutil.rmtree(session.staging, ignore_errors=True)
-                shutil.rmtree(session.work_dir, ignore_errors=True)
-                manager = RunSessionManager(session.project_root)
-                if session.run_id is not None:
-                    manager.clear_session(session.run_id)
-            finally:
-                session.lock.release()
-                session.label_lock.release()
-                session.cleaned = True
+            if session.run_id is not None:
+                manager.clear_session(session.run_id)
+            if archived_log is not None:
+                session.debug_log = archived_log
+            shutil.rmtree(session.staging, ignore_errors=True)
+            shutil.rmtree(session.work_dir, ignore_errors=True)
+        session.cleaned = True
         return shots
 
 
 def _watch_exit(session: LiveSession) -> None:
     while session.process.poll() is None:
         time.sleep(0.2)
-    _cleanup(session)
+    try:
+        _cleanup(session)
+    except (OSError, snapshot_build.SnapshotError) as exc:
+        print(f"[SESSION] Archive failed. Retry with gm_game_stop. {exc}", file=sys.stderr)
 
 
 def start(project_root: str | Path, **options: Any) -> dict[str, Any]:
@@ -763,8 +783,12 @@ def start(project_root: str | Path, **options: Any) -> dict[str, Any]:
     existing = get_session(project_root)
     if existing is not None and existing.alive:
         raise LiveSessionError(f"A live game ('{existing.label}') is already running for this project.")
+    if existing is not None:
+        # Finish any pending archive before competing for its label and project locks.
+        _cleanup(existing)
+        _forget_session(existing)
     persisted = RunSessionManager(Path(project_root)).get_current_session()
-    if persisted is not None and persisted.isolated_runtime and existing is None:
+    if persisted is not None and persisted.isolated_runtime:
         current = status(project_root)
         if current.get("running"):
             raise LiveSessionError("An owned game is already running for this project. Use gm_game_stop first.")

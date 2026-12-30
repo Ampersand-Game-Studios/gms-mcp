@@ -20,6 +20,14 @@ def tile_integer(value: Any, name: str = "tile") -> int:
     return value
 
 
+def raw_tile_integer(value: Any) -> int:
+    """GameMaker stores the same 32 bits as signed or unsigned integers."""
+    raw = tile_integer(value)
+    if not -(2**31) <= raw < 2**32:
+        raise ValidationError("Raw tile must fit in 32 bits")
+    return raw
+
+
 def is_empty_tile(raw: int) -> bool:
     # TileDataFormat 0 rooms may store the empty marker unsigned (2147483648) rather than signed.
     return (int(raw) & 0xFFFFFFFF) == 0x80000000
@@ -76,12 +84,12 @@ def decompress_tile_data(stream: Sequence[int], expected_len: int | None = None)
         if count < 0:
             if i >= n:
                 raise ValidationError("Compressed tile stream ended inside a repeat run")
-            out.extend([tile_integer(stream[i])] * (-count))
+            out.extend([raw_tile_integer(stream[i])] * (-count))
             i += 1
             continue
         if i + count > n:
             raise ValidationError("Compressed tile stream ended inside a literal run")
-        out.extend(tile_integer(v) for v in stream[i : i + count])
+        out.extend(raw_tile_integer(v) for v in stream[i : i + count])
         i += count
     if expected_len is not None and len(out) != expected_len:
         raise ValidationError(f"Decompressed tile count {len(out)} != expected {expected_len}")
@@ -93,9 +101,12 @@ def compress_tile_data(tiles: Sequence[int]) -> list[int]:
     out: list[int] = []
     i = 0
     n = len(tiles)
+    # A repeat can hide invalid values that compare equal to an integer, such as True.
+    for tile in tiles:
+        raw_tile_integer(tile)
     while i < n:
         if i + 1 < n and tiles[i] == tiles[i + 1]:
-            value = int(tiles[i])
+            value = tiles[i]
             run = 1
             while i + run < n and tiles[i + run] == value:
                 run += 1
@@ -110,12 +121,14 @@ def compress_tile_data(tiles: Sequence[int]) -> list[int]:
             i += 1
         length = i - start
         out.append(length)
-        out.extend(int(v) for v in tiles[start:i])
+        out.extend(tiles[start:i])
     return out
 
 
 def layer_tile_dimensions(tiles_obj: dict[str, Any]) -> tuple[int, int]:
     """Validate dimensions before any allocation or iteration, including empty layers."""
+    if not isinstance(tiles_obj, dict):
+        raise ValidationError("Tile layer tiles must be an object")
     width = tile_integer(tiles_obj.get("SerialiseWidth", 0), "SerialiseWidth")
     height = tile_integer(tiles_obj.get("SerialiseHeight", 0), "SerialiseHeight")
     if (
@@ -128,24 +141,30 @@ def layer_tile_dimensions(tiles_obj: dict[str, Any]) -> tuple[int, int]:
     return width, height
 
 
+def _tile_format(tiles_obj: dict[str, Any], fmt: int | None = None) -> int:
+    if fmt is None:
+        fmt = tiles_obj.get("TileDataFormat", 1 if "TileCompressedData" in tiles_obj else 0)
+    if isinstance(fmt, bool) or not isinstance(fmt, int) or fmt not in (0, 1):
+        raise ValidationError(f"Unsupported TileDataFormat: {fmt}")
+    return fmt
+
+
 def layer_tile_stream(tiles_obj: dict[str, Any]) -> tuple[list[int], int]:
     """Return (tiles, format) from a GMRTileLayer.tiles object."""
     width, height = layer_tile_dimensions(tiles_obj)
     expected = width * height
-    fmt = tiles_obj.get("TileDataFormat", 1 if "TileCompressedData" in tiles_obj else 0)
-    if isinstance(fmt, bool) or fmt not in (0, 1):
-        raise ValidationError(f"Unsupported TileDataFormat: {fmt}")
+    fmt = _tile_format(tiles_obj)
     if fmt == 1:
-        stream = tiles_obj.get("TileCompressedData") or []
+        stream = tiles_obj.get("TileCompressedData", [])
         if not isinstance(stream, list):
             raise ValidationError("TileCompressedData must be a list")
         return decompress_tile_data(stream, expected), 1
-    serial = tiles_obj.get("TileSerialiseData") or []
+    serial = tiles_obj.get("TileSerialiseData", [])
     if not isinstance(serial, list):
         raise ValidationError("TileSerialiseData must be a list")
     if len(serial) != expected:
         raise ValidationError(f"TileSerialiseData length {len(serial)} != {expected}")
-    return [tile_integer(v) for v in serial], 0
+    return [raw_tile_integer(v) for v in serial], 0
 
 
 def write_layer_tiles(tiles_obj: dict[str, Any], tiles: Sequence[int], fmt: int | None = None) -> dict[str, Any]:
@@ -154,22 +173,16 @@ def write_layer_tiles(tiles_obj: dict[str, Any], tiles: Sequence[int], fmt: int 
     expected = width * height
     if len(tiles) != expected:
         raise ValidationError(f"Cannot write {len(tiles)} tiles into {width}x{height} layer")
-    use_fmt = fmt
-    if use_fmt is None:
-        if "TileCompressedData" in tiles_obj or int(tiles_obj.get("TileDataFormat") or 0) == 1:
-            use_fmt = 1
-        else:
-            use_fmt = 0
-    if use_fmt == 1:
+    if _tile_format(tiles_obj, fmt) == 1:
         stream = compress_tile_data(tiles)
         if decompress_tile_data(stream, len(tiles)) != list(tiles):
             raise ValidationError("Compressed tiles failed round-trip verification")
         tiles_obj["TileCompressedData"] = stream
         tiles_obj["TileDataFormat"] = 1
         if "TileSerialiseData" in tiles_obj:
-            tiles_obj["TileSerialiseData"] = [int(v) for v in tiles]
+            tiles_obj["TileSerialiseData"] = list(tiles)
     else:
-        tiles_obj["TileSerialiseData"] = [int(v) for v in tiles]
+        tiles_obj["TileSerialiseData"] = [raw_tile_integer(v) for v in tiles]
         tiles_obj.pop("TileCompressedData", None)
         tiles_obj["TileDataFormat"] = 0
     return tiles_obj

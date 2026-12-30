@@ -55,39 +55,39 @@ The package installs three commands:
 
 ### 2. Connect your client
 
-Open a terminal in your **game's project folder**, not the GMS MCP source repository. Run the command for your client:
+Run this from the game folder and choose Codex, Cursor or Claude Code.
 
 ```bash
-# Cursor
-gms-mcp-init --client cursor --scope workspace --action app-setup
-
-# Codex
-gms-mcp-init --client codex --scope workspace --action app-setup --config-path .codex/config.toml
-
-# Claude Code
-gms-mcp-init --client claude-code --scope workspace --action app-setup
+gms-mcp setup
 ```
 
-These canonical setup commands default to the **read-only `safe` profile**. They write client configuration; they do not grant the assistant project-editing or build tools. Read and complete any client registration instructions printed by the installer, then restart the client's MCP connection.
+Setup finds the GameMaker project, asks you to choose if there are several, and configures read-only access in the folder containing the `.yyp`. Open that folder in your client. To skip the menu, use `gms-mcp setup codex`, `gms-mcp setup cursor` or `gms-mcp setup claude-code`. Add `--dry-run` to preview without writing. Only approve a server in a workspace you trust.
+
+### 3. Verify the connection
+
+Reconnect as instructed and send the printed prompt in the client. It calls `gm_project_info` with a setup code. **Wait for `setup.ok` to be true** and check the game name. The server compares the selected game file, the client name reported over MCP and the active tool profile. The code is a diagnostic label, not a password or permission grant.
+
+If the tool is missing, run `gms-mcp doctor --client cursor` (or substitute `codex` or `claude-code`). Check for an old server entry, a disabled server or a project that still needs approval. After moving the project or changing the installation, repeat setup and reconnect.
+
+### 4. Try a reversible edit
+
+Commit or back up your game first. Run `gms-mcp setup cursor --edit` with your chosen client. This enables core edits, builds and the assets toolset. Reconnect and send the **new** prompt. The client checks access, creates one uniquely named script, reads it back and previews deletion. Approve undo only for that script with no dependencies. Repeating setup without `--edit` and reconnecting restores read-only access. It does not undo changes.
+
+### Other setup options
+
+For explicit scopes, custom server names or other clients, use `gms-mcp-init`. For example:
+
+```bash
+gms-mcp-init --client cursor --scope workspace --action app-setup
+gms-mcp-init --client codex --scope workspace --action app-setup --config-path .codex/config.toml
+gms-mcp-init --client claude-code --scope workspace --action app-setup
+```
 
 **Codex:** workspace setup writes `.codex/config.toml`, the project-scoped configuration Codex loads for **trusted projects**; no separate registration is needed. Codex does not read `.codex/mcp.toml`, which earlier releases wrote: `check` reports it, and running setup again writes the supported file. Review existing configuration before merging, and only trust projects you recognize. See [OpenAI's MCP configuration guide](https://developers.openai.com/codex/mcp/).
 
 Other installer targets include `antigravity` (alias `gemini`), `vscode`, `windsurf`, `openclaw`, and `generic`. Some targets generate configuration for you to import rather than activating a native client connection automatically. The `claude-desktop` target uses `--scope global` and generates a plugin bundle. Check the [compatibility matrix](https://github.com/Ampersand-Game-Studios/gms-mcp/blob/main/documentation/COMPATIBILITY_MATRIX.md) for supported scopes and the [client guide](https://github.com/Ampersand-Game-Studios/gms-mcp/blob/main/documentation/CLIENT_SUPPORT_MATRIX.md) for capability limits.
 
-### 3. Verify the connection
-
-From the same project folder:
-
-```bash
-gms-mcp doctor --project
-gms-mcp-init --client cursor --scope workspace --action check
-```
-
-Replace `cursor` with your chosen client; for the Codex setup above, also add `--config-path .codex/config.toml`. Configuration checks do not prove that a client has connected: in a new assistant session, ask:
-
-> Use GMS MCP to call `gm_capabilities` and `gm_project_info`. Confirm the connected project and available tools, then summarize the game without changing anything.
-
-Successful tool responses from the intended project confirm the connection. Missing runtime or licence checks affect builds; they do not necessarily prevent read-only project inspection.
+For a manually configured client, run `gms-mcp doctor --project` and ask the client to call `gm_capabilities` and `gm_project_info` to check the game and available tools. Missing runtime or licence checks affect builds and need not prevent inspection.
 
 ## Enable editing and additional tools
 
