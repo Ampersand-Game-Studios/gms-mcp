@@ -207,7 +207,9 @@ class GMSMCPV2FeatureTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_committed_sync_mutation_reaches_a_modern_client_subscription(self):
         def create_texture_group(project_directory, *_args, **_kwargs):
-            (Path(project_directory) / "sync-mutation.marker").write_text("committed", encoding="utf-8")
+            from gms_helpers.utils import atomic_write_text
+
+            atomic_write_text(Path(project_directory) / "sync-mutation.marker", "committed")
             return {"ok": True, "name": "SyncSubscription"}
 
         with (
