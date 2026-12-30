@@ -2233,6 +2233,146 @@
       },
       "toolset": "core"
     },
+    "gm_change_apply": {
+      "arguments": {
+        "change_id": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": true,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "changes"
+    },
+    "gm_change_history": {
+      "arguments": {
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": false,
+        "idempotent_hint": true,
+        "read_only_hint": true
+      },
+      "toolset": "changes"
+    },
+    "gm_change_preview": {
+      "arguments": {
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "steps": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": false,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "changes"
+    },
+    "gm_change_redo": {
+      "arguments": {
+        "change_id": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": true,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "changes"
+    },
+    "gm_change_tools": {
+      "arguments": {
+        "query": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": "",
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": false,
+        "idempotent_hint": true,
+        "read_only_hint": true
+      },
+      "toolset": "changes"
+    },
+    "gm_change_undo": {
+      "arguments": {
+        "change_id": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": true,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "changes"
+    },
     "gm_check_updates": {
       "arguments": {},
       "hints": {

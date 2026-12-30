@@ -828,7 +828,7 @@ def _compile_error_lines(text: str, exit_code: int, timed_out: bool) -> List[str
 def _is_ignored_path(path: Path) -> bool:
     # Verification bookkeeping is part of the mutation, unlike locks/caches.
     if path.parent == Path(".gms_mcp") and any(
-        filename in path.name for filename in ("verification_state.json", "runtime.json")
+        filename in path.name for filename in ("verification_state.json", "runtime.json", "edit_history.json")
     ):
         return False
     # Only project-root infrastructure is excluded. An asset named "output"
@@ -838,7 +838,7 @@ def _is_ignored_path(path: Path) -> bool:
     )
 
 
-_TRACKED_STATE_FILE_MARKERS = ("verification_state.json", "runtime.json")
+_TRACKED_STATE_FILE_MARKERS = ("verification_state.json", "runtime.json", "edit_history.json")
 
 
 _IGNORED_AT_ROOT = frozenset(_IGNORED_DIR_NAMES | _IGNORED_FILE_NAMES)
@@ -2203,6 +2203,28 @@ class GameMakerProjectTransaction:
                     break
         for directory in sorted(directories, key=lambda path: len(path.parts), reverse=True):
             _fsync_directory(directory)
+
+    def edit_versions(self) -> Iterator[tuple[str, Path | None, Path]]:
+        """Yield the original and current paths of proven, journaled game edits."""
+        assert self._backup_root is not None
+        owned = _load_journal_owned_states(self._journal_path)
+        for name in sorted(_load_journal_paths(self._journal_path)):
+            if name.startswith(".gms_mcp/"):
+                continue
+            target = _safe_relative_path(self.project_root, name)
+            if target is None:
+                raise ValidationError("Invalid edit path.")
+            backup = self._backup_root / name if name in self._before_state else None
+            if backup is None and not target.exists():
+                continue  # A temporary file that has already been published or removed.
+            if backup is not None and not backup.exists():
+                raise ValidationError(f"Original file unavailable for history: {name}")
+            if backup is not None and _rollback_entry_matches(backup, target):
+                continue  # An existing directory or unchanged file needs no history entry.
+            yield name, backup, target
+            current = _path_fingerprint(target)
+            if current != owned.get(name) and not (name not in owned and current[0] == "directory" and backup is None):
+                raise ValidationError(f"Cannot confirm edit ownership for history: {name}")
 
     def capture_mutation_state(self) -> None:
         """Checkpoint transaction-owned path state before validation or rollback."""

@@ -48,6 +48,7 @@ ONBOARDING_PROFILES = ("safe", "standard", "full")
 SUPPORTED_TOOLSETS = (
     "assets",
     "bridge",
+    "changes",
     "core",
     "docs",
     "events",
