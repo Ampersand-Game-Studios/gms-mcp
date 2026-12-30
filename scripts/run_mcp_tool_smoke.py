@@ -314,6 +314,7 @@ class MCPToolSmokeRunner:
         }
 
         self.scenarios: Dict[str, Callable[[Path], Awaitable[tuple[Dict[str, Any], Any]]]] = {
+            **{f"gm_change_{verb}": self._scenario_change for verb in ("preview", "apply", "undo", "redo")},
             "gm_safe_delete": self._scenario_safe_delete,
             "gm_doc_lookup": self._scenario_doc_lookup,
             "gm_doc_search": self._scenario_doc_search,
@@ -641,6 +642,16 @@ class MCPToolSmokeRunner:
             encoding="utf-8",
         )
         return f"scripts/{name}/{name}.yy"
+
+    async def _scenario_change(self, project_root: Path) -> tuple[Dict[str, Any], Any]:
+        payload: Dict[str, Any] = {"steps": [{"tool": "gm_create_object", "arguments": {"name": "o_change_smoke"}}]}
+        for name in ("gm_change_preview", "gm_change_apply", "gm_change_undo", "gm_change_redo"):
+            args = self._with_project(name, project_root, payload)
+            if self._current_tool == name:
+                return args, await self._call_tool(name, args)
+            result = await self._ensure_ok(name, args, label="prepare reversible edit")
+            payload = {"change_id": result["change_id"]}
+        raise AssertionError(self._current_tool)
 
     async def _scenario_yyp_register(self, project_root: Path) -> tuple[Dict[str, Any], Any]:
         path = self._write_hand_made_script(project_root, "scr_hand_made")
