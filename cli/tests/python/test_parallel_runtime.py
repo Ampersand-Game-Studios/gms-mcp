@@ -350,6 +350,121 @@ def test_registration_failure_stops_owned_game_before_releasing_leases(tmp_path,
             process.wait()
 
 
+def _exited_session_fixture(tmp_path, monkeypatch):
+    from gms_helpers.run_session import RunSessionManager
+
+    root = tmp_path / "project"
+    staging, work, save = root / "staging", root / "work", root / "save"
+    for directory in (staging, work, save):
+        directory.mkdir(parents=True)
+    log = staging / "debug.txt"
+    log.write_text("unique recovery log")
+    monkeypatch.setenv("GMS_MCP_LOCK_DIR", str(tmp_path / "locks"))
+    monkeypatch.setattr(RunSessionManager, "_state_root", staticmethod(lambda: tmp_path / "sessions"))
+    manager = RunSessionManager(root)
+    persisted = manager.create_session(pid=4242, exe_path=str(staging / "game.ios"), isolated_runtime=True)
+    lease = mac_runtime.project_run_lock(root)
+    label = snapshot_build.pipeline_lock(root, "live")
+    lease.acquire()
+    label.acquire()
+    session = live_session.LiveSession(
+        project_root=root,
+        label="live",
+        process=SimpleNamespace(pid=4242, poll=lambda: 0),
+        bridge=SimpleNamespace(stop=lambda: None),
+        lock=lease,
+        label_lock=label,
+        save_dir=save,
+        staging=staging,
+        debug_log=log,
+        run_dir=snapshot_build.runs_directory(root, "live"),
+        work_dir=work,
+        run_id=persisted.run_id,
+    )
+    return session, manager
+
+
+def _disk_full(*args, **kwargs):
+    raise OSError("disk full")
+
+
+@pytest.mark.parametrize("method", ["copy_artifact", "collect_screenshots"])
+def test_archive_failure_preserves_evidence_and_can_retry(tmp_path, monkeypatch, method):
+    session, manager = _exited_session_fixture(tmp_path, monkeypatch)
+    original_log = session.debug_log
+    with monkeypatch.context() as failure, pytest.raises(OSError, match="disk full"):
+        failure.setattr(snapshot_build, method, _disk_full)
+        live_session._cleanup(session)
+    assert original_log.read_text() == "unique recovery log"
+    assert session.staging.is_dir() and session.work_dir.is_dir() and not session.cleaned
+    assert manager.get_current_session().run_id == session.run_id
+    assert not session.lock.held and not session.label_lock.held
+    release = session.label_lock.release
+
+    def release_last_lease():
+        assert session.label_lock.held and not session.lock.held
+        assert not session.cleaned
+        release()
+
+    monkeypatch.setattr(session.label_lock, "release", release_last_lease)
+    live_session._cleanup(session)
+    assert session.cleaned and not session.staging.exists() and not session.work_dir.exists()
+    assert session.debug_log.read_text() == "unique recovery log"
+    assert manager.get_current_session() is None
+
+
+def test_cleanup_keeps_leases_until_runner_exits(tmp_path, monkeypatch):
+    session, manager = _exited_session_fixture(tmp_path, monkeypatch)
+    session.process.poll = lambda: None
+    try:
+        with pytest.raises(live_session.LiveSessionError, match="still running"):
+            live_session._cleanup(session)
+        assert session.lock.held and session.label_lock.held
+        assert session.staging.exists() and manager.get_current_session() is not None
+    finally:
+        session.process.poll = lambda: 0
+        live_session._cleanup(session)
+
+
+@pytest.mark.parametrize("replacement_active", [True, False])
+def test_failed_cleanup_retry_preserves_replacement(tmp_path, monkeypatch, replacement_active, capsys):
+    session, manager = _exited_session_fixture(tmp_path, monkeypatch)
+    with monkeypatch.context() as failure:
+        failure.setattr(snapshot_build, "copy_artifact", _disk_full)
+        live_session._watch_exit(session)
+    assert "gm_game_stop" in capsys.readouterr().err
+    replacement = manager.create_session(pid=4242, exe_path="replacement", isolated_runtime=True)
+    if not replacement_active:
+        manager.clear_session(replacement.run_id)
+    archived = session.run_dir / "run.log"
+    archived.write_text("replacement log")
+    new_shot = session.save_dir / "__agent_shot_new.png"
+    new_shot.write_bytes(b"replacement")
+    live_session._cleanup(session)
+    assert archived.read_text() == "replacement log"
+    if replacement_active:
+        assert manager.get_current_session().run_id == replacement.run_id
+    else:
+        assert manager.get_current_session() is None
+    assert new_shot.read_bytes() == b"replacement"
+    assert session.debug_log.read_text() == "unique recovery log"
+    assert not session.cleaned and session.staging.is_dir() and session.work_dir.is_dir()
+
+
+def test_start_recovers_dead_session_before_acquiring_replacement_leases(tmp_path, monkeypatch):
+    session, manager = _exited_session_fixture(tmp_path, monkeypatch)
+    monkeypatch.setitem(live_session._SESSIONS, str(session.project_root.resolve()), session)
+    with monkeypatch.context() as failure, pytest.raises(OSError, match="disk full"):
+        failure.setattr(snapshot_build, "copy_artifact", _disk_full)
+        live_session.stop(session.project_root)
+    assert live_session.get_session(session.project_root) is session
+    monkeypatch.setattr(live_session, "_start", lambda *a, **kw: {"ok": True, "running": False})
+    result = live_session.start(session.project_root)
+    assert result["ok"] and session.cleaned
+    assert live_session.get_session(session.project_root) is None
+    assert manager.get_current_session() is None
+
+
 def test_cleanup_preserves_replacement_session_even_with_same_pid(tmp_path, monkeypatch):
     from gms_helpers.run_session import RunSessionManager
 
@@ -369,7 +484,7 @@ def test_cleanup_preserves_replacement_session_even_with_same_pid(tmp_path, monk
     session = live_session.LiveSession(
         project_root=root,
         label="old",
-        process=SimpleNamespace(pid=4242),
+        process=SimpleNamespace(pid=4242, poll=lambda: 0),
         bridge=SimpleNamespace(stop=lambda: None),
         lock=lease,
         label_lock=label_lease,
