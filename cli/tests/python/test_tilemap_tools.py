@@ -331,13 +331,13 @@ class TestTilemapOps(unittest.TestCase):
         data["layers"] = [{"name": "Group", "resourceType": "GMRLayer", "layers": [layer]}]
         save_json_loose(self.room_path(), data)
 
-    def call_tool(self, name, arguments, *, mode="off"):
+    def call_tool(self, name, arguments, *, mode="off", toolsets="map"):
         from gms_mcp.gamemaker_mcp_server import build_server
         from gms_mcp.server.results import unwrap_call_tool_result
 
         with patch.dict(
             os.environ,
-            {"GM_PROJECT_ROOT": str(self.temp), "GMS_MCP_TOOLSETS": "map", "GMS_MCP_POST_MUTATION_VERIFY": mode},
+            {"GM_PROJECT_ROOT": str(self.temp), "GMS_MCP_TOOLSETS": toolsets, "GMS_MCP_POST_MUTATION_VERIFY": mode},
         ):
             server = build_server()
             return unwrap_call_tool_result(asyncio.run(server.call_tool(name, arguments)))
@@ -440,6 +440,32 @@ class TestTilemapOps(unittest.TestCase):
         self.assertEqual(query_tilemap("r_map", index=132, project_root=self.temp)["data"][0]["match_count"], 2)
         self.assertTrue(self.call_tool("gm_room_tilemap_query", {"room_name": "r_map"})["ok"])
         self.assertTrue(self.call_tool("gm_room_map_validate", {})["ok"])
+
+    def test_reversible_patch_restores_original_tile_stream_and_history_on_compile_failure(self):
+        def change(action, **args):
+            return self.call_tool("gm_change_" + action, args, toolsets="map,changes")
+
+        before = self.room_path().read_bytes()
+        step = {
+            "tool": "gm_room_tilemap_patch",
+            "arguments": {"room_name": "r_map", "layer_name": "Tiles_Details", "op": "clear"},
+        }
+        preview = change("preview", steps=[step])
+        self.assertTrue(preview["ok"], preview)
+        args = {"change_id": preview["change_id"]}
+        self.assertEqual(self.room_path().read_bytes(), before)
+        with patch(
+            "gms_helpers.transactions.compile_verify_project",
+            return_value={"ok": False, "message": "fixture compile failed"},
+        ):
+            result = self.call_tool("gm_change_apply", args, mode="smart", toolsets="map,changes")
+        self.assertFalse(result["ok"])
+        self.assertEqual(self.room_path().read_bytes(), before)
+        self.assertEqual(change("history")["changes"], [])
+        self.assertTrue(change("apply", **args)["ok"])
+        self.assertNotEqual(self.room_path().read_bytes(), before)
+        self.assertTrue(change("undo", **args)["ok"])
+        self.assertEqual(self.room_path().read_bytes(), before)
 
     def test_mcp_compile_failure_rolls_back_tile_edits(self):
         before = self.room_path().read_bytes()

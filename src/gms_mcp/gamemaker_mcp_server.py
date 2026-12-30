@@ -365,6 +365,13 @@ def _run_transactional_sync(tool_name: str, arguments: dict[str, Any], call):
         return _run_transactional_sync_locked(tool_name, arguments, call)
 
 
+def _remember_edit(tx, tool_name: str, result: Any) -> None:
+    if "changes" in enabled_toolsets() and _result_from_value(result) == "ok":
+        from .server.changes import remember_edit
+
+        remember_edit(tx, tool_name)
+
+
 def _run_transactional_sync_locked(tool_name: str, arguments: dict[str, Any], call):
     from gms_helpers.exceptions import ValidationError
     from gms_helpers.transactions import GameMakerProjectTransaction
@@ -381,6 +388,7 @@ def _run_transactional_sync_locked(tool_name: str, arguments: dict[str, Any], ca
     tx.begin()
     try:
         result = call()
+        _remember_edit(tx, tool_name, result)
         tx.capture_mutation_state()
         if _result_from_value(result) == "error":
             tx.rollback()
@@ -433,6 +441,10 @@ async def _run_transactional_async_locked(tool_name: str, arguments: dict[str, A
     await tx.begin_async()
     try:
         result = await call()
+        if "changes" in enabled_toolsets():
+            from gms_helpers.transactions import _run_thread_shielded
+
+            await _run_thread_shielded(lambda: _remember_edit(tx, tool_name, result))
         await tx.capture_mutation_state_async()
         if _result_from_value(result) == "error":
             await tx.rollback_async()
@@ -465,6 +477,8 @@ _SERIALIZED_RUNTIME_OPERATIONS = frozenset({"compile", "verification-flush"})
 
 def _requires_mutation_lock(tool_name: str, arguments: Any) -> bool:
     scope = operation_scope(tool_name)
+    if canonical_operation_name(tool_name) == "change-preview":
+        return True
     if scope in {"project", "vcs", "unknown"}:
         return True
     if scope != "runtime":
@@ -518,7 +532,8 @@ _SHARED_LOCK_POLL_SECONDS = 0.05
 
 def _project_read_lock_path(tool_name: str, arguments: dict[str, Any]) -> Path | None:
     """Return the transaction lock file a project reader must share, if any exists yet."""
-    if operation_scope(tool_name) != "read" or "project_root" not in arguments:
+    reads_game = operation_scope(tool_name) == "read" or canonical_operation_name(tool_name) == "change-preview"
+    if not reads_game or "project_root" not in arguments:
         return None
     if canonical_operation_name(tool_name) in _UNLOCKED_READ_OPERATIONS:
         return None

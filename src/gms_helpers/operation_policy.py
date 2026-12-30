@@ -18,6 +18,9 @@ ASSET_TYPES = frozenset(
 PROJECT_MUTATIONS = frozenset(
     {
         *(f"create-{kind}" for kind in ASSET_TYPES),
+        "change-apply",
+        "change-undo",
+        "change-redo",
         "asset-delete",
         "safe-delete",
         "workflow-duplicate",
@@ -107,6 +110,9 @@ _ADDITIVE_OPERATIONS = frozenset(
 # These operations do not edit GameMaker resources. Keep their real side effects
 # explicit rather than pretending every operation outside PROJECT_MUTATIONS reads.
 _OPERATION_SCOPES = {
+    "change-tools": "read",
+    "change-history": "read",
+    "change-preview": "cache",
     "room-tilemap-query": "read",
     "room-map-validate": "read",
     **dict.fromkeys(

@@ -31,6 +31,7 @@ class ServerConfigurationError(ValueError):
 _OPTIONAL_TOOLSETS: dict[str, str] = {
     "assets": "asset_creation",
     "bridge": "bridge",
+    "changes": "changes",
     "docs": "docs",
     "events": "events",
     "live-reload": "live_reload",

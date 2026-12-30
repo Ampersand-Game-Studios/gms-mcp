@@ -551,6 +551,142 @@
       ],
       "type": "object"
     },
+    "gm_change_apply": {
+      "properties": {
+        "change_id": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "change_id",
+        "state",
+        "paths"
+      ],
+      "type": "object"
+    },
+    "gm_change_history": {
+      "properties": {
+        "changes": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "ok",
+        "changes"
+      ],
+      "type": "object"
+    },
+    "gm_change_preview": {
+      "properties": {
+        "change_id": {
+          "type": "string"
+        },
+        "files": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "ok",
+        "change_id",
+        "files"
+      ],
+      "type": "object"
+    },
+    "gm_change_redo": {
+      "properties": {
+        "change_id": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "change_id",
+        "state",
+        "paths"
+      ],
+      "type": "object"
+    },
+    "gm_change_tools": {
+      "properties": {
+        "ok": {
+          "const": true
+        },
+        "tools": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "ok",
+        "tools"
+      ],
+      "type": "object"
+    },
+    "gm_change_undo": {
+      "properties": {
+        "change_id": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "paths": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "state": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "change_id",
+        "state",
+        "paths"
+      ],
+      "type": "object"
+    },
     "gm_check_updates": {
       "properties": {
         "checked_at": {
