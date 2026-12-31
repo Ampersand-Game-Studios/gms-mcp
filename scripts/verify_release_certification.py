@@ -24,6 +24,7 @@ REQUIRED_CHECKS = {
     "resolve_cancel_left_existing_asset",
     "resolve_alternative_name_compiled",
     "resolve_texture_reassignment_compiled",
+    "gml_refactor_compiled_and_undone",
     "resolve_dependency_delete_cancelled",
 }
 EXPECTED_RUNTIME_PREFIXES = {

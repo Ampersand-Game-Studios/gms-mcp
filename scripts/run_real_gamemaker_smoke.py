@@ -287,6 +287,77 @@ def _runtime_version_matches(version: str, expected: str) -> bool:
     return version == expected
 
 
+async def _refactor_smoke(project_root: Path, call_tool) -> Dict[str, Any]:
+    """Compile a real multi-file refactor, then check exact undo after unrelated work."""
+    setup = [
+        {
+            "tool": "gm_create_script",
+            "arguments": {"name": "scr_demo_math", "code": "function demo_calc(_n) { return _n+1; }"},
+        },
+        {
+            "tool": "gm_create_script",
+            "arguments": {"name": "scr_demo_reward", "code": "function demo_reward() { return demo_calc(3); }"},
+        },
+        {
+            "tool": "gm_create_object",
+            "arguments": {"name": "o_demo_points", "create_code": "demo_points = demo_calc(2);"},
+        },
+        {
+            "tool": "gm_event_add",
+            "arguments": {
+                "object": "o_demo_points",
+                "event": "step",
+                "template": "demo_points = demo_calc(demo_points);",
+            },
+        },
+    ]
+    edits = [
+        {"tool": "gm_gml_rename_symbol", "arguments": {"symbol_name": "demo_calc", "new_name": "demo_award"}},
+        {
+            "tool": "gm_gml_edit_function",
+            "arguments": {
+                "action": "replace",
+                "function_name": "demo_award",
+                "code": "function demo_award(_n) { return _n+2; }",
+            },
+        },
+    ]
+    files = [
+        project_root / path
+        for path in (
+            "scripts/scr_demo_math/scr_demo_math.gml",
+            "scripts/scr_demo_reward/scr_demo_reward.gml",
+            "objects/o_demo_points/Create_0.gml",
+            "objects/o_demo_points/Step_0.gml",
+        )
+    ]
+
+    def snapshot():
+        return {p: p.read_bytes() for p in files if p.is_file()}
+
+    for stage, steps in (("setup", setup), ("refactor", edits)):
+        before = snapshot()
+        preview = await call_tool("gm_change_preview", {"steps": steps})
+        if not preview.get("ok") or before != snapshot():
+            return {"ok": False, "stage": stage + "_preview", "result": preview}
+        change = {"change_id": preview["change_id"]}
+        result = await call_tool("gm_change_apply", change)
+        if not result.get("ok") or not (result.get("transaction", {}).get("compile_verification") or {}).get("ok"):
+            return {"ok": False, "stage": stage + "_compile", "result": result}
+    if (
+        len(before) != 4
+        or any(b"demo_award(" not in p.read_bytes() or b"demo_calc" in p.read_bytes() for p in files)
+        or b"_n+2" not in files[0].read_bytes()
+    ):
+        return {"ok": False, "stage": "refactor_contents"}
+    note = project_root / "refactor-note.txt"
+    note.write_bytes(b"independent edit")
+    undone = await call_tool("gm_change_undo", change)
+    if not undone.get("ok") or snapshot() != before or note.read_bytes() != b"independent edit":
+        return {"ok": False, "stage": "refactor_undo", "result": undone}
+    return {"ok": True}
+
+
 async def _run_smoke(project_root: Path) -> Dict[str, Any]:
     mcp = build_server()
 
@@ -610,11 +681,15 @@ async def _run_smoke(project_root: Path) -> Dict[str, Any]:
             "result": rename_collision_target,
         }
 
+    refactor = await _refactor_smoke(project_root, call_tool)
+    if not refactor["ok"]:
+        return refactor
     return {
         "ok": True,
         "status": "passed",
         "project_root": str(project_root),
         "checks": {
+            "gml_refactor_compiled_and_undone": True,
             "high_risk_mutation_compiled": True,
             "batchable_mutation_deferred": True,
             "deferred_batch_flushed": True,
