@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-31
+
+### Fixed
+- `gms upgrade` now verifies the installed version after running the package manager and detects pinned `uv tool` receipts (`uv-receipt.toml`), failing with an actionable `uv tool install gms-mcp@latest` / `gms upgrade --force` message instead of reporting success when the installed version did not advance.
+
 ## [0.5.0] - 2026-12-31
 
 ### Added
