@@ -222,7 +222,7 @@ class GMLIndex:
         cache_path = self.cache_path
 
         stored = None if force else self._open_stored(cache_path, writable=not read_only)
-        current = self._find_gml_files()
+        current = self.source_files()
 
         if stored is not None:
             cached = {path: (mtime_ns, size) for path, mtime_ns, size in stored.execute("SELECT * FROM files")}
@@ -460,7 +460,7 @@ class GMLIndex:
 
         return results
 
-    def _find_gml_files(self) -> Dict[str, Tuple[int, int]]:
+    def source_files(self) -> Dict[str, Tuple[int, int]]:
         """Every GML file in the project, by project-relative path, with its modification time and size."""
         found: Dict[str, Tuple[int, int]] = {}
 

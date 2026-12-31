@@ -91,7 +91,7 @@ async def exercise(root: Path, client: str, *, edit: bool, home: Path) -> None:
         assert (await call("gm_safe_delete", **args, dry_run=False))["deleted"]
         assert not target.parent.exists()
 
-    env.update(GMS_MCP_TOOLSETS="core,assets,events,rooms,changes", GMS_MCP_POST_MUTATION_VERIFY="off")
+    env.update(GMS_MCP_TOOLSETS="core,assets,events,rooms,changes,gml", GMS_MCP_POST_MUTATION_VERIFY="off")
     params.env = {**isolated, **env}
     await check_changes(root, client, implementation, params)
 
@@ -118,10 +118,14 @@ async def check_changes(root: Path, client: str, implementation: str, params: St
         return result
 
     steps = [
+        {
+            "tool": "gm_create_script",
+            "arguments": {"name": "scr_change_math", "code": "function demo_speed() { return 1; }"},
+        },
         {"tool": "gm_create_object", "arguments": {"name": "o_change_demo"}},
         {
             "tool": "gm_event_add",
-            "arguments": {"object": "o_change_demo", "event": "step", "template": "var _speed = 1;"},
+            "arguments": {"object": "o_change_demo", "event": "step", "template": "var _speed = demo_speed();"},
         },
         {
             "tool": "gm_room_instance_add",
@@ -150,6 +154,22 @@ async def check_changes(root: Path, client: str, implementation: str, params: St
         await change(session, "undo", change_id=key)
         assert game_files(root) == original
         await change(session, "redo", change_id=key)
+        assert game_files(root) == applied
+        graph = unwrap_call_tool_result(await session.call_tool("gm_gml_call_graph", {"symbol_name": "demo_speed"}))
+        assert graph["edges"][0]["caller"] == event
+        rename = await change(
+            session,
+            "preview",
+            steps=[
+                {
+                    "tool": "gm_gml_rename_symbol",
+                    "arguments": {"symbol_name": "demo_speed", "new_name": "demo_start_speed"},
+                }
+            ],
+        )
+        await change(session, "apply", change_id=rename["change_id"])
+        assert b"demo_start_speed()" in (root / event).read_bytes()
+        await change(session, "undo", change_id=rename["change_id"])
         assert game_files(root) == applied
         await change(session, "undo", change_id=key)
         assert game_files(root) == original

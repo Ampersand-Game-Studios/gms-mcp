@@ -314,6 +314,10 @@ class MCPToolSmokeRunner:
         }
 
         self.scenarios: Dict[str, Callable[[Path], Awaitable[tuple[Dict[str, Any], Any]]]] = {
+            **{
+                f"gm_gml_{verb}": self._scenario_gml
+                for verb in ("read_function", "call_graph", "analyze", "edit_function", "rename_symbol")
+            },
             **{f"gm_change_{verb}": self._scenario_change for verb in ("preview", "apply", "undo", "redo")},
             "gm_safe_delete": self._scenario_safe_delete,
             "gm_doc_lookup": self._scenario_doc_lookup,
@@ -642,6 +646,28 @@ class MCPToolSmokeRunner:
             encoding="utf-8",
         )
         return f"scripts/{name}/{name}.yy"
+
+    async def _scenario_gml(self, project_root: Path) -> tuple[Dict[str, Any], Any]:
+        await self._create_script(project_root, "scr_gml_demo")
+        path = project_root / "scripts/scr_gml_demo/scr_gml_demo.gml"
+        path.write_text(
+            "function demo_calc(_v) { return _v+1; }\nfunction demo_caller() { return demo_calc(2); }\n",
+            encoding="utf-8",
+        )
+        payloads: Dict[str, Dict[str, Any]] = {
+            "gm_gml_read_function": {"function_name": "demo_calc"},
+            "gm_gml_call_graph": {"symbol_name": "demo_calc"},
+            "gm_gml_analyze": {},
+            "gm_gml_edit_function": {
+                "function_name": "demo_calc",
+                "action": "replace",
+                "code": "function demo_calc(_v) { return _v+2; }",
+                "dry_run": False,
+            },
+            "gm_gml_rename_symbol": {"symbol_name": "demo_calc", "new_name": "demo_sum", "dry_run": False},
+        }
+        args = self._with_project(self._current_tool, project_root, payloads[self._current_tool])
+        return args, await self._call_tool(self._current_tool, args)
 
     async def _scenario_change(self, project_root: Path) -> tuple[Dict[str, Any], Any]:
         payload: Dict[str, Any] = {"steps": [{"tool": "gm_create_object", "arguments": {"name": "o_change_smoke"}}]}

@@ -52,6 +52,7 @@ SUPPORTED_TOOLSETS = (
     "core",
     "docs",
     "events",
+    "gml",
     "live-reload",
     "maintenance",
     "map",

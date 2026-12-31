@@ -9,11 +9,12 @@ from ..mcp_types import Context
 # What each optional toolset adds, by tool-name pattern. Clients that load tools on demand show
 # an agent only the server instructions until it searches, so this is how it learns what exists.
 TOOLSET_TOOLS = {
-    "assets": "gm_create_* (scripts, objects, sprites, rooms, folders and more), gm_asset_move, gm_yyp_*",
+    "assets": "gm_create_* (assets), gm_asset_move, gm_yyp_*",
     "changes": "gm_change_* (preview, undo)",
     "bridge": "gm_bridge_*, gm_game_* (start the game, send commands, screenshots, its log)",
     "docs": "gm_doc_* (GML manual)",
     "events": "gm_event_* (object events)",
+    "gml": "gm_gml_* (functions, calls, analysis, refactoring)",
     "live-reload": "gm_live_reload_*",
     "maintenance": "gm_maintenance_* (lint, orphans, cleanup)",
     "map": "gm_room_tilemap_*, gm_room_map_validate",
@@ -93,13 +94,16 @@ def tool_guide(*, enabled: tuple[str, ...], read_only: bool) -> Dict[str, str]:
         )
     guide["change"] = (
         "Use gm_workflow_rename, gm_workflow_duplicate, gm_safe_delete and gm_sprite_* rather than editing "
-        ".yy or .yyp files; write GML in the .gml files directly. Changes are transactional and may be "
+        ".yy or .yyp files. Changes are transactional and may be "
         "followed by a verifying compile. A change's result lists what it changed (a folder it created "
         'whole as "folder/") and counts as preexisting_issues the problems the project already had, '
         "which gm_project_check lists."
     )
     if "assets" in enabled_set:
         guide["change"] += " gm_create_* make new assets (gm_create_script takes the code)."
+    if "gml" in enabled_set:
+        guide["read"] += " gm_gml_read_function, gm_gml_call_graph and gm_gml_analyze inspect GML."
+        guide["change"] += " gm_gml_edit_function and gm_gml_rename_symbol preview by default."
     if "changes" in enabled_set:
         guide["change"] += (
             " Find reversible edits with gm_change_tools, then gm_change_preview and gm_change_apply. Use gm_change_history for undo and redo IDs."
