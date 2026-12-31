@@ -35,6 +35,8 @@ from .dry_run_policy import destructive_policy_preflight
 
 # Explicit allowlist. A newly registered tool must be reviewed before it can run on a copy.
 EDIT_TOOLS = {
+    "gm_gml_edit_function": "gml",
+    "gm_gml_rename_symbol": "gml",
     "gm_asset_move": "assets",
     "gm_audio_group_create": "assets",
     "gm_config_add": "assets",
@@ -84,6 +86,8 @@ EDIT_TOOLS = {
     "gm_yyp_unregister": "assets",
 }
 DRY_RUN_TOOLS = (
+    "gm_gml_edit_function",
+    "gm_gml_rename_symbol",
     "gm_room_ops_delete",
     "gm_room_tilemap_patch",
     "gm_safe_delete",
@@ -240,18 +244,31 @@ def _version(path: Path) -> Record | None:
     return {"mode": mode, "data": base64.b64encode(path.read_bytes()).decode("ascii")}
 
 
-def _record(tools: list[str], paths: dict[str, Any]) -> Record:
+def _record(root: Path, steps: list[Record], paths: dict[str, Any]) -> Record:
     if not paths:
         raise ValueError("No project changes.")
+    guard = {}
+    names = set()
+    for step in steps:
+        args = step["arguments"]
+        if step["tool"] == "gm_gml_rename_symbol":
+            names.update([args["symbol_name"].split(".")[-1], args["new_name"]])
+        elif step["tool"] == "gm_gml_edit_function":
+            names.add(args["function_name"])
+    if names:
+        from gms_helpers.gml_index.intelligence import reference_guard
+
+        guard = {"names": sorted(names), "versions": reference_guard(root, sorted(names), set(paths))}
     return {
-        "tools": tools,
+        "tools": [step["tool"] for step in steps],
+        "gml_guard": guard,
         "paths": paths,
         "nonce": secrets.token_hex(16),
         "created": datetime.now(timezone.utc).isoformat(),
     }
 
 
-def remember_edit(tx: GameMakerProjectTransaction, tool: str) -> None:
+def remember_edit(tx: GameMakerProjectTransaction, tool: str, arguments: Record) -> None:
     """Record direct tool calls too, inside the transaction that performed the edit."""
     if tool not in EDIT_TOOLS:
         return
@@ -268,7 +285,7 @@ def remember_edit(tx: GameMakerProjectTransaction, tool: str) -> None:
             paths[name] = [old, new]
     if paths:
         root = tx.project_root
-        _append(root, _save(root, _record([tool], paths)), _index(root))
+        _append(root, _save(root, _record(root, [{"tool": tool, "arguments": arguments}], paths)), _index(root))
 
 
 def _describe(record: Record) -> list[Record]:
@@ -400,7 +417,7 @@ def preview(root: Path, steps: list[Record], enabled: tuple[str, ...]) -> Record
         look_again()
         if original != _snapshot_state(root):
             raise ValueError("Project changed during preview. Preview again.")
-        record = _record([s["tool"] for s in batch], paths)
+        record = _record(copy, batch, paths)
         return {"ok": True, "change_id": _save(root, record), "files": _describe(record)}
 
 
@@ -420,6 +437,12 @@ def restore(root: Path, key: str, action: str, enabled: tuple[str, ...]) -> Reco
     changes = []
     conflicts = []
     paths = record["paths"]
+    if guard := record.get("gml_guard"):
+        from gms_helpers.gml_index.intelligence import reference_guard
+
+        current = reference_guard(root, guard["names"], set(paths))
+        saved = guard["versions"]
+        conflicts.extend(sorted(p for p in current.keys() | saved.keys() if current.get(p) != saved.get(p)))
     for name, versions in paths.items():
         old, new = versions[::-1] if action == "undo" else versions
         target = _target(root, name)
