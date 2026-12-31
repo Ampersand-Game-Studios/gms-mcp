@@ -365,11 +365,11 @@ def _run_transactional_sync(tool_name: str, arguments: dict[str, Any], call):
         return _run_transactional_sync_locked(tool_name, arguments, call)
 
 
-def _remember_edit(tx, tool_name: str, result: Any) -> None:
+def _remember_edit(tx, tool_name: str, result: Any, arguments: dict[str, Any]) -> None:
     if "changes" in enabled_toolsets() and _result_from_value(result) == "ok":
         from .server.changes import remember_edit
 
-        remember_edit(tx, tool_name)
+        remember_edit(tx, tool_name, arguments)
 
 
 def _run_transactional_sync_locked(tool_name: str, arguments: dict[str, Any], call):
@@ -388,7 +388,7 @@ def _run_transactional_sync_locked(tool_name: str, arguments: dict[str, Any], ca
     tx.begin()
     try:
         result = call()
-        _remember_edit(tx, tool_name, result)
+        _remember_edit(tx, tool_name, result, arguments)
         tx.capture_mutation_state()
         if _result_from_value(result) == "error":
             tx.rollback()
@@ -444,7 +444,7 @@ async def _run_transactional_async_locked(tool_name: str, arguments: dict[str, A
         if "changes" in enabled_toolsets():
             from gms_helpers.transactions import _run_thread_shielded
 
-            await _run_thread_shielded(lambda: _remember_edit(tx, tool_name, result))
+            await _run_thread_shielded(lambda: _remember_edit(tx, tool_name, result, arguments))
         await tx.capture_mutation_state_async()
         if _result_from_value(result) == "error":
             await tx.rollback_async()

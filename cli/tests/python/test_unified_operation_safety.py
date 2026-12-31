@@ -529,6 +529,11 @@ def test_every_actual_mcp_preview_leaves_project_state_unchanged(
         ("gm_maintenance_clean_orphans", {"delete": False}),
         ("gm_maintenance_prune_missing", {"dry_run": True}),
         ("gm_maintenance_dedupe_resources", {"dry_run": True}),
+        (
+            "gm_gml_edit_function",
+            {"action": "replace", "function_name": "scr_keep", "code": "function scr_keep() { return 1; }"},
+        ),
+        ("gm_gml_rename_symbol", {"symbol_name": "scr_keep", "new_name": "scr_preview"}),
         ("gm_room_ops_delete", {"room_name": "r_keep", "dry_run": True}),
         ("gm_safe_delete", {"asset_type": "script", "asset_name": "scr_keep", "dry_run": True}),
         ("gm_texture_group_create", {"name": "NewPreview", "dry_run": True}),
@@ -549,6 +554,8 @@ def test_every_actual_mcp_preview_leaves_project_state_unchanged(
                     await client.call_tool(name, {**values, "project_root": str(preview_project)})
                 )
                 assert not result.get("blocked_by_policy"), (name, result)
+                if name.startswith("gm_gml_"):
+                    assert result["ok"] and result["dry_run"], result
                 assert "WRITE_FREE_VIOLATION" not in json.dumps(result), (name, result)
                 assert result.get("exit_code", 0) == 0, (name, result)
                 assert _tree_state(preview_project) == before, name
@@ -701,6 +708,8 @@ def test_safe_profile_exercises_every_reader_without_any_filesystem_write(
                 values = {
                     "gm_read_asset": {"asset_identifier": "scr_keep"},
                     "gm_search_references": {"pattern": "scr_keep"},
+                    "gm_gml_read_function": {"function_name": "scr_keep"},
+                    "gm_gml_call_graph": {"symbol_name": "scr_keep"},
                     "gm_find_definition": {"symbol_name": "scr_keep"},
                     "gm_find_references": {"symbol_name": "scr_keep"},
                     "gm_diagnostics": {"depth": "deep"},
@@ -716,6 +725,8 @@ def test_safe_profile_exercises_every_reader_without_any_filesystem_write(
                 if "prefer_cli" in spec.input_schema.get("properties", {}):
                     values["prefer_cli"] = prefer_cli
                 result = unwrap_call_tool_result(await client.call_tool(spec.name, values))
+                if spec.name.startswith("gm_gml_"):
+                    assert result["ok"], result
                 assert "WRITE_FREE_VIOLATION" not in json.dumps(result), (spec.name, result)
                 assert result.get("exit_code", 0) == 0, (spec.name, result)
             spec_names = {spec.name for spec in specs}

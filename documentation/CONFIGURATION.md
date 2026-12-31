@@ -388,6 +388,31 @@ gms-mcp server
 
 Use `GMS_MCP_TOOLSETS=assets,events,rooms` for selected optional domains. The default curated core profile remains active when the variable is omitted. `gm_capabilities` reports the effective profile and available domains.
 
+### GML tools
+
+Set `GMS_MCP_TOOLSETS=core,gml,changes` in an editing session and reconnect. The default core toolset still supports symbol lookup. Use project-relative paths with forward slashes.
+
+- `gm_gml_read_function` takes `function_name`. Add `file_path` and the 1-based declaration `line` to resolve ambiguity. The result includes exact source, parameters, line range and a SHA-256 hash.
+- `gm_gml_call_graph` accepts a function name or event path in `symbol_name`. Set `direction` to `callers`, `callees` or `both` and `depth` to 1–8. Each edge includes its source location and resolution.
+- `gm_gml_analyze` flags possibly unused functions, duplicates, unresolved calls, missing arguments, unknown enum values and delimiter problems. An optional `file_path` filters findings while retaining project context. Both queries page with `offset`, `limit` (1–500) and `next_offset`.
+- `gm_gml_edit_function` takes `action` and `function_name`. For `insert`, give an existing `file_path` to append to. For `insert` or `replace`, supply one complete named declaration as `code`. For `remove`, omit code. Supply the read hash as `expected_sha256` on replace or remove to reject stale edits.
+- `gm_gml_rename_symbol` accepts an unambiguous script function, constructor, enum, `Enum.Member`, macro or declared `globalvar`. Use a bare identifier for `new_name`. Asset names stay unchanged. Use `gm_workflow_rename` for assets.
+
+Both edits return diffs by default. For a direct write, set `dry_run=false`. For a reversible batch, send this example to `gm_change_preview` and follow the apply and undo steps below.
+
+```json
+{
+  "steps": [
+    {"tool": "gm_gml_rename_symbol", "arguments": {"symbol_name": "calc_points", "new_name": "award_points"}},
+    {"tool": "gm_gml_edit_function", "arguments": {"action": "replace", "function_name": "award_points", "code": "function award_points(_n) { return _n + 2; }"}}
+  ]
+}
+```
+
+The tools scan UTF-8 GML in scripts, objects, rooms, extensions and the project root. Extension edits are refused. Renaming leaves comments, string literals, unrelated member names and shadowing locals alone. Ambiguous targets, conflicting uses and matching names in interpolated strings can block a rename. History also checks for changed files mentioning the affected names outside the original edit.
+
+Static analysis covers direct calls. Dynamic dispatch, strings, member calls and runtime binding can hide references. The built-in list is incomplete. Check the diffs and compile the game before relying on a refactor.
+
 ### Reversible edits
 
 Set `GMS_MCP_TOOLSETS=core,assets,events,rooms,changes` and restart the server. The optional `changes` tools use the session’s existing permissions. Read-only sessions cannot enable them. Call `gm_change_tools` with a search term such as `room` or an exact tool name such as `gm_room_instance_add` for its arguments. Only listed project edits can be batched. Builds, Git operations, maintenance and live commands stay separate.
