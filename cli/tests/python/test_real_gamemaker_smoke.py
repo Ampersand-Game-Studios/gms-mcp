@@ -315,6 +315,7 @@ class TestRealGameMakerSmoke(unittest.TestCase):
                 patch.object(real_smoke.RuntimeManager, "select", return_value=runtime),
                 patch.object(real_smoke, "build_server", return_value=_FakeServer()),
                 patch.object(real_smoke, "Client", _FakeClient),
+                patch.object(real_smoke, "_refactor_smoke", return_value={"ok": True}) as refactor,
             ):
                 exit_code = real_smoke.main()
                 self.assertEqual(os.environ["GM_PROJECT_ROOT"], "previous-project")
@@ -336,6 +337,8 @@ class TestRealGameMakerSmoke(unittest.TestCase):
         self.assertNotIn("source_project", report)
         self.assertNotIn("work_project", report)
         self.assertNotIn("results", report)
+        refactor.assert_awaited_once()
+        self.assertTrue(report["checks"]["gml_refactor_compiled_and_undone"])
         self.assertTrue(report["checks"]["high_risk_mutation_compiled"])
         self.assertTrue(report["checks"]["batchable_mutation_deferred"])
         self.assertTrue(report["checks"]["deferred_batch_flushed"])

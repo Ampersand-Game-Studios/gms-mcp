@@ -34,6 +34,7 @@ _OPTIONAL_TOOLSETS: dict[str, str] = {
     "changes": "changes",
     "docs": "docs",
     "events": "events",
+    "gml": "gml",
     "live-reload": "live_reload",
     "maintenance": "maintenance",
     "map": "map",

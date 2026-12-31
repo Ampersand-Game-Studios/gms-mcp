@@ -48,6 +48,7 @@ def _report(name: str, *, host_platform: str = "macos", status: str = "passed") 
             "resolve_cancel_left_existing_asset": passed,
             "resolve_alternative_name_compiled": passed,
             "resolve_texture_reassignment_compiled": passed,
+            "gml_refactor_compiled_and_undone": passed,
             "resolve_dependency_delete_cancelled": passed,
         },
     }

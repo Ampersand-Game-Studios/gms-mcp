@@ -2537,6 +2537,166 @@
       ],
       "type": "object"
     },
+    "gm_gml_analyze": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "files_scanned": {
+          "type": "integer"
+        },
+        "issues": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "next_offset": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "ok",
+        "count",
+        "next_offset",
+        "issues",
+        "files_scanned"
+      ],
+      "type": "object"
+    },
+    "gm_gml_call_graph": {
+      "properties": {
+        "count": {
+          "type": "integer"
+        },
+        "edges": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "next_offset": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "ok",
+        "count",
+        "next_offset",
+        "edges"
+      ],
+      "type": "object"
+    },
+    "gm_gml_edit_function": {
+      "properties": {
+        "dry_run": {
+          "type": "boolean"
+        },
+        "files": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "ok",
+        "dry_run",
+        "files"
+      ],
+      "type": "object"
+    },
+    "gm_gml_read_function": {
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "column": {
+          "type": "integer"
+        },
+        "constructor": {
+          "type": "boolean"
+        },
+        "end_line": {
+          "type": "integer"
+        },
+        "file": {
+          "type": "string"
+        },
+        "line": {
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ok": {
+          "const": true
+        },
+        "parameters": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "ok",
+        "file",
+        "line",
+        "column",
+        "end_line",
+        "name",
+        "parameters",
+        "constructor",
+        "code",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "gm_gml_rename_symbol": {
+      "properties": {
+        "dry_run": {
+          "type": "boolean"
+        },
+        "files": {
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "occurrences": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        }
+      },
+      "required": [
+        "ok",
+        "dry_run",
+        "files",
+        "occurrences"
+      ],
+      "type": "object"
+    },
     "gm_included_file_add": {
       "properties": {
         "added": {

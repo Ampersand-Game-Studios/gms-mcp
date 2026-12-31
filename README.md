@@ -117,12 +117,14 @@ Use your chosen client and supported scope instead of `cursor`/`workspace` where
 To expose selected domains instead of everything:
 
 ```bash
-gms-mcp-init --client cursor --scope workspace --action app-setup --profile standard --toolsets core,assets,events,rooms,changes
+gms-mcp-init --client cursor --scope workspace --action app-setup --profile standard --toolsets core,assets,events,rooms,changes,gml
 ```
 
-Optional domains: `assets`, `bridge`, `changes`, `docs`, `events`, `live-reload`, `maintenance`, `map`, `resourcetool`, `rooms`, `runtime`, and `texture-groups`. Call `gm_capabilities` to see what is actually enabled. `safe` accepts only the read-only core surface; it cannot be combined with extra toolsets.
+Optional domains: `assets`, `bridge`, `changes`, `docs`, `events`, `gml`, `live-reload`, `maintenance`, `map`, `resourcetool`, `rooms`, `runtime`, and `texture-groups`. Call `gm_capabilities` to see what is actually enabled. `safe` accepts only the read-only core surface; it cannot be combined with extra toolsets.
 
 ### Preview and undo edits
+
+Enable `gml` to read or edit one function, trace calls across scripts and events, check for possible mistakes and rename project symbols. Edits preview by default. Enable `changes` too to review and undo a whole refactor. See [GML tools](documentation/CONFIGURATION.md#gml-tools) for an example and limits.
 
 Enable `changes` with the editing tools you need, then restart the connection. Ask your assistant to preview creating an object, adding a Step event and placing it in a room. Review the file list and diffs before asking it to apply the batch. You can undo or redo the whole batch by its change ID after reconnecting.
 
