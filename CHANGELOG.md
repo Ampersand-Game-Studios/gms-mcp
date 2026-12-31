@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Dependency refresh (2026-12-31).** Updated locked `sse-starlette` (`5.0.0 → 5.0.1`) and added an npm `ws >= 8.23.2` override in `services/telemetry` (`ws 8.23.1 → 8.23.4`, addressing `GHSA-rx28-c24h-x234` and `GHSA-w7p6-25gg-jppr` in Wrangler's dev dependency tree).
+
 ## [0.4.0] - 2026-12-31
 
 ### Added
