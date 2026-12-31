@@ -204,6 +204,8 @@ def _create_model(
 
 
 _OPERATION_MODELS: dict[str, OperationModel] = {
+    # Graph roots also accept exact event paths from the project inventory.
+    "gm_gml_call_graph": _model(writes=False, required=("symbol_name",)),
     "gm_create_script": _create_model("script"),
     "gm_create_object": _create_model(
         "object",

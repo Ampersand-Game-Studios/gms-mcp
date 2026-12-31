@@ -5081,6 +5081,282 @@
       },
       "toolset": "core"
     },
+    "gm_gml_analyze": {
+      "arguments": {
+        "file_path": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "limit": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 100,
+            "type": "integer"
+          }
+        },
+        "offset": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": false,
+        "idempotent_hint": true,
+        "read_only_hint": true
+      },
+      "toolset": "gml"
+    },
+    "gm_gml_call_graph": {
+      "arguments": {
+        "depth": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 1,
+            "type": "integer"
+          }
+        },
+        "direction": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": "both",
+            "enum": [
+              "callers",
+              "callees",
+              "both"
+            ],
+            "type": "string"
+          }
+        },
+        "limit": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 100,
+            "type": "integer"
+          }
+        },
+        "offset": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "symbol_name": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": false,
+        "idempotent_hint": true,
+        "read_only_hint": true
+      },
+      "toolset": "gml"
+    },
+    "gm_gml_edit_function": {
+      "arguments": {
+        "action": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "enum": [
+              "insert",
+              "replace",
+              "remove"
+            ],
+            "type": "string"
+          }
+        },
+        "code": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "dry_run": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "expected_sha256": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "file_path": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "function_name": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "line": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": true,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "gml"
+    },
+    "gm_gml_read_function": {
+      "arguments": {
+        "file_path": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "function_name": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "line": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": false,
+        "idempotent_hint": true,
+        "read_only_hint": true
+      },
+      "toolset": "gml"
+    },
+    "gm_gml_rename_symbol": {
+      "arguments": {
+        "dry_run": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "new_name": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "symbol_name": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": true,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "gml"
+    },
     "gm_included_file_add": {
       "arguments": {
         "copy_to_mask": {

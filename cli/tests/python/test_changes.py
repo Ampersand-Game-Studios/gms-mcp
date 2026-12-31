@@ -155,7 +155,12 @@ def test_discovery_limits_integrity_and_scope(game, monkeypatch):
     monkeypatch.setattr(changes, "MAX_RECORDS", 2)
     store = changes._store(game)
     keys = [
-        changes._save(game, changes._record(["gm_create_object"], {"test": [None, {"mode": 420, "data": ""}]}))
+        changes._save(
+            game,
+            changes._record(
+                game, [{"tool": "gm_create_object", "arguments": {}}], {"test": [None, {"mode": 420, "data": ""}]}
+            ),
+        )
         for _ in range(3)
     ]
     assert len(list(store.glob("*.json"))) == 2

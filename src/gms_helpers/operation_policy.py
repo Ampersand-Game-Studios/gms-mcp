@@ -18,6 +18,8 @@ ASSET_TYPES = frozenset(
 PROJECT_MUTATIONS = frozenset(
     {
         *(f"create-{kind}" for kind in ASSET_TYPES),
+        "gml-edit-function",
+        "gml-rename-symbol",
         "change-apply",
         "change-undo",
         "change-redo",
@@ -110,6 +112,9 @@ _ADDITIVE_OPERATIONS = frozenset(
 # These operations do not edit GameMaker resources. Keep their real side effects
 # explicit rather than pretending every operation outside PROJECT_MUTATIONS reads.
 _OPERATION_SCOPES = {
+    "gml-read-function": "read",
+    "gml-call-graph": "read",
+    "gml-analyze": "read",
     "change-tools": "read",
     "change-history": "read",
     "change-preview": "cache",
