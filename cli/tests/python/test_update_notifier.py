@@ -484,7 +484,7 @@ class TestUpdateNotifier(unittest.TestCase):
             "latest_version": "0.0.42",
         }
         with (
-            patch("gms_mcp.upgrade.get_current_version", return_value="0.0.20"),
+            patch("gms_mcp.upgrade.get_current_version", side_effect=["0.0.20", "0.0.20", "0.0.42"]),
             patch("gms_mcp.upgrade.detect_install_method", return_value=uv_plan),
             patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
             patch("gms_mcp.upgrade.which_without_cwd", return_value="/opt/homebrew/bin/uv"),
@@ -500,6 +500,8 @@ class TestUpdateNotifier(unittest.TestCase):
             ran = upgrade.run_upgrade()
             self.assertTrue(ran["ok"])
             self.assertTrue(ran["upgraded"])
+            self.assertEqual(ran["installed_version"], "0.0.42")
+            self.assertIn("0.0.20 to 0.0.42", ran["message"])
             subproc.assert_called_once_with(["/opt/homebrew/bin/uv", "tool", "upgrade", "gms-mcp"], check=False)
 
         editable_plan = InstallMethod(
@@ -522,6 +524,197 @@ class TestUpdateNotifier(unittest.TestCase):
 
         with patch("gms_mcp.upgrade.run_upgrade", return_value={"ok": True, "message": "already up to date"}):
             self.assertEqual(mcp_cli.main(["upgrade", "--check"]), 0)
+
+    def test_detect_install_method_reads_uv_tool_pin_from_receipt(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tool_dir = Path(tmpdir) / "uv" / "tools" / "gms-mcp"
+            tool_dir.mkdir(parents=True)
+            (tool_dir / "uv-receipt.toml").write_text(
+                '[tool]\nrequirements = [{ name = "gms-mcp", specifier = "==0.0.45" }]\n',
+                encoding="utf-8",
+            )
+            with (
+                patch.object(update_notifier.sys, "executable", str(tool_dir / "bin" / "python")),
+                patch.object(update_notifier.sys, "prefix", str(tool_dir)),
+                patch("gms_mcp.update_notifier.shutil.which", return_value=None),
+                patch("gms_mcp.update_notifier._is_editable_install", return_value=False),
+            ):
+                plan = update_notifier.detect_install_method()
+            self.assertEqual(plan.method, "uv-tool")
+            self.assertEqual(plan.pinned_specifier, "==0.0.45")
+            self.assertEqual(plan.tool_dir, str(tool_dir))
+
+            # Custom UV_TOOL_DIR without /uv/tools/ in the path still detects uv-receipt.toml.
+            custom_dir = Path(tmpdir) / "custom-tools" / "gms-mcp"
+            custom_dir.mkdir(parents=True)
+            (custom_dir / "uv-receipt.toml").write_text(
+                '[tool]\nrequirements = [{ name = "gms_mcp", specifier = ">=0.4.0,<0.5.0" }]\n',
+                encoding="utf-8",
+            )
+            with (
+                patch.object(update_notifier.sys, "executable", str(custom_dir / "bin" / "python")),
+                patch.object(update_notifier.sys, "prefix", str(custom_dir)),
+                patch("gms_mcp.update_notifier.shutil.which", return_value=None),
+                patch("gms_mcp.update_notifier._is_editable_install", return_value=False),
+            ):
+                custom_plan = update_notifier.detect_install_method()
+            self.assertEqual(custom_plan.method, "uv-tool")
+            self.assertEqual(custom_plan.pinned_specifier, ">=0.4.0,<0.5.0")
+
+    def test_run_upgrade_fails_on_pinned_uv_tool_and_unpins_with_force(self):
+        from gms_mcp import upgrade
+        from gms_mcp.update_notifier import InstallMethod
+
+        pinned_plan = InstallMethod(
+            method="uv-tool",
+            command="uv tool upgrade gms-mcp",
+            argv=("uv", "tool", "upgrade", "gms-mcp"),
+            pinned_specifier="==0.0.45",
+        )
+        outdated = {
+            "status": "warn",
+            "update_available": True,
+            "current_version": "0.0.45",
+            "latest_version": "0.5.0",
+        }
+        with (
+            patch("gms_mcp.upgrade.get_current_version", return_value="0.0.45"),
+            patch("gms_mcp.upgrade.detect_install_method", return_value=pinned_plan),
+            patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+            patch("gms_mcp.upgrade.which_without_cwd", return_value="/opt/homebrew/bin/uv"),
+            patch("gms_mcp.upgrade.subprocess.run") as subproc,
+        ):
+            checked = upgrade.run_upgrade(check_only=True)
+            self.assertTrue(checked["ok"])
+            self.assertIn("pinned ==0.0.45", checked["message"])
+            self.assertEqual(checked["upgrade_command"], "uv tool install gms-mcp@latest")
+
+            refused = upgrade.run_upgrade()
+            self.assertFalse(refused["ok"])
+            self.assertFalse(refused["upgraded"])
+            self.assertEqual(refused["installed_version"], "0.0.45")
+            self.assertIn("uv tool install gms-mcp@latest", refused["message"])
+            self.assertIn("gms upgrade --force", refused["message"])
+            subproc.assert_not_called()
+
+            forced_dry = upgrade.run_upgrade(dry_run=True, force=True)
+            self.assertTrue(forced_dry["ok"])
+            self.assertIn("/opt/homebrew/bin/uv tool install gms-mcp@latest", forced_dry["resolved_command"])
+            subproc.assert_not_called()
+
+        with (
+            patch("gms_mcp.upgrade.get_current_version", side_effect=["0.0.45", "0.5.0"]),
+            patch("gms_mcp.upgrade.detect_install_method", return_value=pinned_plan),
+            patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+            patch("gms_mcp.upgrade.which_without_cwd", return_value="/opt/homebrew/bin/uv"),
+            patch("gms_mcp.upgrade.subprocess.run", return_value=MagicMock(returncode=0)) as subproc,
+        ):
+            forced = upgrade.run_upgrade(force=True)
+            self.assertTrue(forced["ok"])
+            self.assertTrue(forced["upgraded"])
+            self.assertEqual(forced["installed_version"], "0.5.0")
+            subproc.assert_called_once_with(
+                ["/opt/homebrew/bin/uv", "tool", "install", "gms-mcp@latest"],
+                check=False,
+            )
+
+    def test_run_upgrade_fails_when_package_manager_exits_zero_without_advancing(self):
+        from gms_mcp import upgrade
+        from gms_mcp.update_notifier import InstallMethod
+
+        outdated = {
+            "status": "warn",
+            "update_available": True,
+            "current_version": "0.4.1",
+            "latest_version": "0.5.0",
+        }
+        ranged_uv_plan = InstallMethod(
+            method="uv-tool",
+            command="uv tool upgrade gms-mcp",
+            argv=("uv", "tool", "upgrade", "gms-mcp"),
+            pinned_specifier=">=0.4.0,<0.5.0",
+        )
+        with (
+            patch("gms_mcp.upgrade.get_current_version", return_value="0.4.1"),
+            patch("gms_mcp.upgrade.detect_install_method", return_value=ranged_uv_plan),
+            patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+            patch("gms_mcp.upgrade.which_without_cwd", return_value="/opt/homebrew/bin/uv"),
+            patch("gms_mcp.upgrade.subprocess.run", return_value=MagicMock(returncode=0)),
+        ):
+            stuck_range = upgrade.run_upgrade()
+            self.assertFalse(stuck_range["ok"])
+            self.assertFalse(stuck_range["upgraded"])
+            self.assertEqual(stuck_range["installed_version"], "0.4.1")
+            self.assertIn(">=0.4.0,<0.5.0", stuck_range["message"])
+            self.assertIn("uv tool install gms-mcp@latest", stuck_range["message"])
+
+        unpinned_uv_plan = InstallMethod(
+            method="uv-tool",
+            command="uv tool upgrade gms-mcp",
+            argv=("uv", "tool", "upgrade", "gms-mcp"),
+        )
+        with (
+            patch("gms_mcp.upgrade.get_current_version", return_value="0.4.1"),
+            patch("gms_mcp.upgrade.detect_install_method", return_value=unpinned_uv_plan),
+            patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+            patch("gms_mcp.upgrade.which_without_cwd", return_value="/opt/homebrew/bin/uv"),
+            patch("gms_mcp.upgrade.subprocess.run", return_value=MagicMock(returncode=0)),
+        ):
+            stuck_uv = upgrade.run_upgrade()
+            self.assertFalse(stuck_uv["ok"])
+            self.assertFalse(stuck_uv["upgraded"])
+            self.assertIn("remained at 0.4.1", stuck_uv["message"])
+            self.assertIn("uv tool install gms-mcp@latest", stuck_uv["message"])
+
+        pip_plan = InstallMethod(
+            method="pip",
+            command="python3 -m pip install -U gms-mcp",
+            argv=("/usr/bin/python3", "-P", "-m", "pip", "install", "--upgrade", "gms-mcp"),
+        )
+        with (
+            patch("gms_mcp.upgrade.get_current_version", return_value="0.4.1"),
+            patch("gms_mcp.upgrade.detect_install_method", return_value=pip_plan),
+            patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+            patch("gms_mcp.upgrade.subprocess.run", return_value=MagicMock(returncode=0)),
+        ):
+            stuck_pip = upgrade.run_upgrade()
+            self.assertFalse(stuck_pip["ok"])
+            self.assertFalse(stuck_pip["upgraded"])
+            self.assertIn("remained at 0.4.1", stuck_pip["message"])
+
+        up_to_date = {
+            "status": "ok",
+            "update_available": False,
+            "current_version": "0.5.0",
+            "latest_version": "0.5.0",
+        }
+        with (
+            patch("gms_mcp.upgrade.get_current_version", return_value="0.5.0"),
+            patch("gms_mcp.upgrade.detect_install_method", return_value=pip_plan),
+            patch("gms_mcp.upgrade.check_for_updates", return_value=up_to_date),
+            patch("gms_mcp.upgrade.subprocess.run", return_value=MagicMock(returncode=0)),
+        ):
+            forced_noop = upgrade.run_upgrade(force=True)
+            self.assertTrue(forced_noop["ok"])
+            self.assertFalse(forced_noop["upgraded"])
+            self.assertIn("remained at 0.5.0", forced_noop["message"])
+
+    def test_read_installed_version_from_tool_dir(self):
+        from gms_mcp import upgrade
+        from gms_mcp.update_notifier import InstallMethod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tool_dir = Path(tmpdir) / "uv" / "tools" / "gms-mcp"
+            meta = tool_dir / "lib" / "python3.12" / "site-packages" / "gms_mcp-0.5.0.dist-info" / "METADATA"
+            meta.parent.mkdir(parents=True)
+            meta.write_text("Metadata-Version: 2.4\nName: gms-mcp\nVersion: 0.5.0\n", encoding="utf-8")
+            plan = InstallMethod(
+                method="uv-tool",
+                command="uv tool upgrade gms-mcp",
+                argv=("uv", "tool", "upgrade", "gms-mcp"),
+                tool_dir=str(tool_dir),
+            )
+            self.assertEqual(upgrade._get_installed_version_after_upgrade(plan), "0.5.0")
 
     def test_gms_cli_prints_stderr_notice_and_supports_upgrade_command(self):
         import io
