@@ -1,23 +1,91 @@
 from __future__ import annotations
 
 import argparse
+import importlib
 import json
 import shlex
 import subprocess
 import sys
+from pathlib import Path
 from typing import Any
 
 from .install_support.common import which_without_cwd
 from .update_notifier import (
+    PACKAGE_NAME,
     InstallMethod,
+    _is_newer,
     check_for_updates,
     detect_install_method,
     get_current_version,
 )
 
+UV_TOOL_UNPIN_COMMAND = f"uv tool install {PACKAGE_NAME}@latest"
+UV_TOOL_UNPIN_ARGV = ("uv", "tool", "install", f"{PACKAGE_NAME}@latest")
+
 
 def _format_argv(argv: list[str]) -> str:
     return " ".join(shlex.quote(part) for part in argv)
+
+
+def _is_exact_pin(specifier: str | None) -> bool:
+    if not specifier:
+        return False
+    return any(clause.strip().startswith("==") for clause in specifier.split(","))
+
+
+def _has_restrictive_pin(specifier: str | None) -> bool:
+    if not specifier:
+        return False
+    for clause in specifier.split(","):
+        stripped = clause.strip()
+        if stripped.startswith(("==", "<=", "<", "~=", "!=")):
+            return True
+    return False
+
+
+def _read_installed_version_from_tool_dir(tool_dir: str | None) -> str | None:
+    if not tool_dir:
+        return None
+    root = Path(tool_dir)
+    if not root.is_dir():
+        return None
+    patterns = (
+        "lib/python*/site-packages/gms_mcp-*.dist-info/METADATA",
+        "Lib/site-packages/gms_mcp-*.dist-info/METADATA",
+    )
+    for pattern in patterns:
+        for metadata_path in sorted(root.glob(pattern)):
+            try:
+                for line in metadata_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                    if not line.strip():
+                        break
+                    if line.lower().startswith("version:"):
+                        parsed = line.split(":", 1)[1].strip()
+                        if parsed:
+                            return parsed
+            except OSError:
+                continue
+    return None
+
+
+def _get_installed_version_after_upgrade(plan: InstallMethod) -> str:
+    importlib.invalidate_caches()
+    if plan.tool_dir:
+        tool_path = Path(plan.tool_dir)
+        same_env = False
+        try:
+            same_env = bool(sys.prefix) and Path(sys.prefix).resolve() == tool_path.resolve()
+        except OSError:
+            same_env = False
+        if same_env:
+            ver = get_current_version()
+            if ver != "0.0.0":
+                return ver
+            return _read_installed_version_from_tool_dir(plan.tool_dir) or ver
+        from_tool_dir = _read_installed_version_from_tool_dir(plan.tool_dir)
+        if from_tool_dir is not None:
+            return from_tool_dir
+    return get_current_version()
 
 
 def resolve_upgrade_argv(plan: InstallMethod) -> list[str]:
@@ -47,6 +115,7 @@ def run_upgrade(
     latest = str(update_info.get("latest_version") or current)
     update_available = bool(update_info.get("update_available"))
     check_status = str(update_info.get("status") or "unknown")
+    pinned_specifier = plan.pinned_specifier if plan.method == "uv-tool" else None
 
     result: dict[str, Any] = {
         "ok": True,
@@ -56,6 +125,7 @@ def run_upgrade(
         "method": plan.method,
         "editable": plan.editable,
         "ephemeral": plan.ephemeral,
+        "pinned_specifier": pinned_specifier,
         "current_version": current,
         "latest_version": latest,
         "update_available": update_available,
@@ -80,9 +150,16 @@ def run_upgrade(
 
     if check_only:
         if update_available:
-            result["message"] = (
-                f"Update available ({plan.method}): {current} -> {latest}. Run `gms upgrade` or `{plan.command}`."
-            )
+            if plan.method == "uv-tool" and _is_exact_pin(pinned_specifier):
+                result["upgrade_command"] = UV_TOOL_UNPIN_COMMAND
+                result["message"] = (
+                    f"Update available ({plan.method}, pinned {pinned_specifier}): {current} -> {latest}. "
+                    f"Reinstall unpinned with `{UV_TOOL_UNPIN_COMMAND}` or run `gms upgrade --force`."
+                )
+            else:
+                result["message"] = (
+                    f"Update available ({plan.method}): {current} -> {latest}. Run `gms upgrade` or `{plan.command}`."
+                )
         elif check_status == "unknown":
             result["message"] = (
                 f"Unable to check PyPI/GitHub right now (current: {current}, method: {plan.method}). "
@@ -96,8 +173,31 @@ def run_upgrade(
         result["message"] = f"gms-mcp {current} is already up to date ({plan.method})."
         return result
 
+    effective_plan = plan
+    if plan.method == "uv-tool" and _is_exact_pin(pinned_specifier) and not force:
+        result["ok"] = False
+        result["installed_version"] = current
+        result["upgrade_command"] = UV_TOOL_UNPIN_COMMAND
+        result["error"] = (
+            f"gms-mcp is pinned to `{pinned_specifier}` in uv-tool, so `{plan.command}` will not upgrade past "
+            f"{current}. Reinstall unpinned with `{UV_TOOL_UNPIN_COMMAND}` or run `gms upgrade --force`."
+        )
+        result["message"] = result["error"]
+        return result
+    if plan.method == "uv-tool" and _has_restrictive_pin(pinned_specifier) and force:
+        effective_plan = InstallMethod(
+            method=plan.method,
+            command=UV_TOOL_UNPIN_COMMAND,
+            argv=UV_TOOL_UNPIN_ARGV,
+            editable=plan.editable,
+            ephemeral=plan.ephemeral,
+            pinned_specifier=plan.pinned_specifier,
+            tool_dir=plan.tool_dir,
+        )
+        result["upgrade_command"] = UV_TOOL_UNPIN_COMMAND
+
     try:
-        argv = resolve_upgrade_argv(plan)
+        argv = resolve_upgrade_argv(effective_plan)
     except (FileNotFoundError, ValueError) as exc:
         result["ok"] = False
         result["error"] = str(exc)
@@ -108,7 +208,7 @@ def run_upgrade(
     result["resolved_command"] = _format_argv(argv)
 
     if dry_run:
-        result["message"] = f"[DRY-RUN] Would run ({plan.method}): {result['resolved_command']}"
+        result["message"] = f"[DRY-RUN] Would run ({effective_plan.method}): {result['resolved_command']}"
         return result
 
     try:
@@ -124,15 +224,62 @@ def run_upgrade(
         result["ok"] = False
         windows_hint = (
             f" On Windows, close running gms/gms-mcp processes and run `{result['resolved_command']}` directly."
-            if sys.platform.startswith("win") and plan.method == "pip"
-            else f" Try running `{plan.command}` directly."
+            if sys.platform.startswith("win") and effective_plan.method == "pip"
+            else f" Try running `{effective_plan.command}` directly."
         )
         result["error"] = f"Upgrade command exited with code {completed.returncode}.{windows_hint}"
         result["message"] = result["error"]
         return result
 
-    result["upgraded"] = True
-    result["message"] = f"Upgraded gms-mcp via {plan.method}. Restart any connected MCP clients to use the new version."
+    installed_after = _get_installed_version_after_upgrade(effective_plan)
+    result["installed_version"] = installed_after
+
+    if _is_newer(installed_after, current):
+        result["upgraded"] = True
+        result["message"] = (
+            f"Upgraded gms-mcp from {current} to {installed_after} via {effective_plan.method}. "
+            "Restart any connected MCP clients to use the new version."
+        )
+        return result
+
+    if update_available:
+        result["ok"] = False
+        if effective_plan.method == "uv-tool" and pinned_specifier:
+            result["upgrade_command"] = UV_TOOL_UNPIN_COMMAND
+            result["error"] = (
+                f"Upgrade command `{result['resolved_command']}` exited with code 0, but gms-mcp remained at "
+                f"{installed_after} instead of upgrading to {latest} (constrained by uv-tool requirement "
+                f"`{pinned_specifier}`). Reinstall unpinned with `{UV_TOOL_UNPIN_COMMAND}` or run "
+                "`gms upgrade --force`."
+            )
+        elif effective_plan.method == "uv-tool":
+            result["error"] = (
+                f"Upgrade command `{result['resolved_command']}` exited with code 0, but gms-mcp remained at "
+                f"{installed_after} instead of upgrading to {latest}. If gms-mcp is pinned in uv-tool, "
+                f"reinstall unpinned with `{UV_TOOL_UNPIN_COMMAND}`."
+            )
+        else:
+            result["error"] = (
+                f"Upgrade command `{result['resolved_command']}` exited with code 0, but gms-mcp remained at "
+                f"{installed_after} instead of upgrading to {latest}. Check for version pins, constraints, or "
+                f"package index caches, or run `{effective_plan.command}` directly."
+            )
+        result["message"] = result["error"]
+        return result
+
+    if effective_plan.method == "uv-tool" and _has_restrictive_pin(pinned_specifier) and not force:
+        result["ok"] = False
+        result["upgrade_command"] = UV_TOOL_UNPIN_COMMAND
+        result["error"] = (
+            f"gms-mcp remained at {installed_after} (constrained by uv-tool requirement `{pinned_specifier}`). "
+            f"Reinstall unpinned with `{UV_TOOL_UNPIN_COMMAND}` or run `gms upgrade --force`."
+        )
+        result["message"] = result["error"]
+        return result
+
+    result["message"] = (
+        f"gms-mcp remained at {installed_after} ({effective_plan.method}); no newer version was installed."
+    )
     return result
 
 
