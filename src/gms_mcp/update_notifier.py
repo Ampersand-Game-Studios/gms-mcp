@@ -9,6 +9,7 @@ import sys
 import tempfile
 import threading
 import time
+import tomllib
 import urllib.request
 from calendar import timegm
 from dataclasses import dataclass
@@ -78,6 +79,8 @@ class InstallMethod:
     argv: tuple[str, ...]
     editable: bool = False
     ephemeral: bool = False
+    pinned_specifier: str | None = None
+    tool_dir: str | None = None
 
 
 def _default_python_command() -> str:
@@ -179,31 +182,90 @@ def _normalized_path_text(value: str | None) -> str:
     return (value or "").replace("\\", "/").lower()
 
 
-def _resolved_binary_text(name: str) -> str:
+def _resolved_binary_path(name: str) -> str:
     located = shutil.which(name)
     if not located:
         return ""
     try:
-        return _normalized_path_text(str(Path(located).resolve()))
+        return str(Path(located).resolve())
     except Exception:
-        return _normalized_path_text(located)
+        return located
+
+
+def _uv_tool_dir_from_path(raw_path: str | None) -> Path | None:
+    if not raw_path:
+        return None
+    normalized = raw_path.replace("\\", "/")
+    parts = [part for part in normalized.split("/") if part]
+    lower_parts = [part.lower() for part in parts]
+    for idx in range(len(lower_parts) - 2):
+        if lower_parts[idx] == "uv" and lower_parts[idx + 1] == "tools":
+            prefix = "/" if normalized.startswith("/") else ""
+            return Path(prefix + "/".join(parts[: idx + 3]))
+    return None
+
+
+def _normalize_package_name(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).strip().lower()
+
+
+def _read_uv_tool_specifier(tool_dir: Path | None) -> str | None:
+    """Return the version specifier for gms-mcp in a uv tool receipt, if any."""
+    if tool_dir is None:
+        return None
+    receipt_path = tool_dir / "uv-receipt.toml"
+    try:
+        if not receipt_path.is_file():
+            return None
+        payload = tomllib.loads(receipt_path.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+    tool_section = payload.get("tool")
+    if not isinstance(tool_section, dict):
+        return None
+    requirements = tool_section.get("requirements")
+    if not isinstance(requirements, list):
+        return None
+    target = _normalize_package_name(PACKAGE_NAME)
+    for req in requirements:
+        if not isinstance(req, dict):
+            continue
+        req_name = req.get("name")
+        if not isinstance(req_name, str) or _normalize_package_name(req_name) != target:
+            continue
+        specifier = req.get("specifier")
+        if isinstance(specifier, str) and specifier.strip():
+            return specifier.strip()
+    return None
 
 
 def detect_install_method() -> InstallMethod:
     """Detect how gms-mcp is installed for the active interpreter and how to upgrade it."""
     exe = _normalized_path_text(sys.executable)
     prefix = _normalized_path_text(sys.prefix)
-    which_raw = _normalized_path_text(shutil.which("gms-mcp"))
-    which_resolved = _resolved_binary_text("gms-mcp")
+    which_raw_path = shutil.which("gms-mcp") or ""
+    which_resolved_path = _resolved_binary_path("gms-mcp")
+    which_raw = _normalized_path_text(which_raw_path)
+    which_resolved = _normalized_path_text(which_resolved_path)
     editable = _is_editable_install()
 
     # Check the running interpreter first so multi-Python installs upgrade the active environment.
-    if "/uv/tools/" in exe or "/uv/tools/" in prefix:
+    uv_tool_dir = _uv_tool_dir_from_path(sys.prefix) or _uv_tool_dir_from_path(sys.executable)
+    if uv_tool_dir is None and sys.prefix:
+        prefix_path = Path(sys.prefix)
+        try:
+            if (prefix_path / "uv-receipt.toml").is_file():
+                uv_tool_dir = prefix_path
+        except OSError:
+            pass
+    if "/uv/tools/" in exe or "/uv/tools/" in prefix or uv_tool_dir is not None:
         return InstallMethod(
             method="uv-tool",
             command="uv tool upgrade gms-mcp",
             argv=("uv", "tool", "upgrade", PACKAGE_NAME),
             editable=editable,
+            pinned_specifier=_read_uv_tool_specifier(uv_tool_dir),
+            tool_dir=str(uv_tool_dir) if uv_tool_dir is not None else None,
         )
     if "/pipx/venvs/" in exe or "/pipx/venvs/" in prefix or "/pipx/" in exe:
         return InstallMethod(
@@ -227,11 +289,14 @@ def detect_install_method() -> InstallMethod:
 
     # Fall back to the console script on PATH when the interpreter path itself is generic.
     if "/uv/tools/" in which_raw or "/uv/tools/" in which_resolved:
+        fallback_tool_dir = _uv_tool_dir_from_path(which_resolved_path) or _uv_tool_dir_from_path(which_raw_path)
         return InstallMethod(
             method="uv-tool",
             command="uv tool upgrade gms-mcp",
             argv=("uv", "tool", "upgrade", PACKAGE_NAME),
             editable=editable,
+            pinned_specifier=_read_uv_tool_specifier(fallback_tool_dir),
+            tool_dir=str(fallback_tool_dir) if fallback_tool_dir is not None else None,
         )
     if "pipx" in which_raw or "pipx" in which_resolved:
         return InstallMethod(
