@@ -1827,3 +1827,28 @@ def test_endpoint_problem_accepts_protocols_two_and_three():
         assert live_session.endpoint_problem({"protocol": protocol}) is None
     for protocol in (1, 4, None, True, "3"):
         assert "needs protocol 2 or 3" in live_session.endpoint_problem({"protocol": protocol})
+
+
+def test_playtest_redirects_only_copy_and_requires_completion(repo: Path, tmp_path: Path, lock_dir: Path, monkeypatch):
+    from gms_helpers.playtest import Playtest, Step
+
+    monkeypatch.setenv("GMS_MCP_SNAPSHOT_WORK_DIR", str(tmp_path / "work"))
+    path = repo / "objects/o_demo/Step_0.gml"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    source = "if (keyboard_check(vk_left)) x--;"
+    path.write_text(source)
+
+    def game(archive, _tools, *, run_dir, **options):
+        snapshot = archive.parent.parent / "project"
+        assert "__pt_keyboard_check" in (snapshot / path.relative_to(repo)).read_text()
+        assert source == path.read_text()
+        log = run_dir / "run.log"
+        log.write_text("[TEST_SAVE_DIR] here\n[TEST_RESULT] PASS failures=0\n")
+        return {"run_log": log}
+
+    plan = Playtest(repo, [Step(frames=3, held=["vk_left"])], "", 0, 0)
+    result = snapshot_build.run_test(
+        repo, playtest=plan, run_igor=_fake_igor(["ok"]), run_game=game, toolchain=_toolchain(tmp_path)
+    )
+    assert not result["ok"] and result["status"] == "PLAYTEST_INCOMPLETE"
+    assert path.read_text() == source and not list((tmp_path / "work").glob("*"))

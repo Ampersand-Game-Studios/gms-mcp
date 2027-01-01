@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.8.0] - 2027-01-02
+
+### Added
+- `gm_playtest` in the optional bridge toolset runs gameplay scenarios in temporary macOS VM builds. Simulate keyboard, mouse and controller input, record a focused game, replay saved scenarios, check room and variable values and capture animated WebP clips.
+
 ## [0.7.0] - 2027-01-01
 
 ### Added
