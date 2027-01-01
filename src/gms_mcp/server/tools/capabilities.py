@@ -9,7 +9,7 @@ from ..mcp_types import Context
 # What each optional toolset adds, by tool-name pattern. Clients that load tools on demand show
 # an agent only the server instructions until it searches, so this is how it learns what exists.
 TOOLSET_TOOLS = {
-    "assets": "gm_create_* (assets), gm_asset_move, gm_yyp_*",
+    "assets": "gm_create_*, gm_asset_move, gm_yyp_*, gm_sprite_*_set",
     "changes": "gm_change_* (preview, undo)",
     "bridge": "gm_bridge_*, gm_game_* (start the game, send commands, screenshots, its log)",
     "docs": "gm_doc_* (GML manual)",
@@ -19,7 +19,7 @@ TOOLSET_TOOLS = {
     "maintenance": "gm_maintenance_* (lint, orphans, cleanup)",
     "map": "gm_room_tilemap_*, gm_room_map_validate",
     "resourcetool": "gm_resourcetool_validate",
-    "rooms": "gm_room_ops_*, gm_room_layer_*, gm_room_instance_*",
+    "rooms": "gm_room_* (preview, instances, cameras, layers)",
     "runtime": "gm_runtime_* (list, pin, verify runtimes)",
     "texture-groups": "gm_texture_group_*",
 }
@@ -101,6 +101,10 @@ def tool_guide(*, enabled: tuple[str, ...], read_only: bool) -> Dict[str, str]:
     )
     if "assets" in enabled_set:
         guide["change"] += " gm_create_* make new assets (gm_create_script takes the code)."
+        guide["change"] += " gm_sprite_origin_set and gm_sprite_mask_set adjust sprite pivots and bounds."
+    if "rooms" in enabled_set:
+        guide["read"] += " gm_room_preview returns a static PNG."
+        guide["change"] += " gm_room_instance_modify and gm_room_camera_set edit placement and framing."
     if "gml" in enabled_set:
         guide["read"] += " gm_gml_read_function, gm_gml_call_graph and gm_gml_analyze inspect GML."
         guide["change"] += " gm_gml_edit_function and gm_gml_rename_symbol preview by default."
