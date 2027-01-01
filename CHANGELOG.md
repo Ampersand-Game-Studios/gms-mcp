@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.8.1] - 2027-01-02
+
+### Fixed
+- On Windows, `gms upgrade` now hands off the package-manager command (`uv tool upgrade`, `uv tool install`, `pipx`, or `pip`) to a detached PowerShell helper that waits for `gms.exe` / `python.exe` to exit first and writes output to `~/.gms-mcp/doctor/upgrade.log`, avoiding `os error 32` / `os error 5` file-lock failures during self-upgrade.
+
 ## [0.8.0] - 2027-01-02
 
 ### Added
