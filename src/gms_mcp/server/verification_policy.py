@@ -20,6 +20,9 @@ _SMART_VERIFY_VALUES = {"smart", "risk", "risky", "batch", "batched"}
 _OFF_VALUES = {"", "0", "false", "no", "off", "none"}
 
 _HIGH_RISK_TOOL_NAMES = {
+    "gm_room_camera_set",
+    "gm_sprite_origin_set",
+    "gm_sprite_mask_set",
     "gm_gml_edit_function",
     "gm_gml_rename_symbol",
     "gm_change_apply",

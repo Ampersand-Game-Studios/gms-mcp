@@ -124,6 +124,8 @@ Optional domains: `assets`, `bridge`, `changes`, `docs`, `events`, `gml`, `live-
 
 ### Preview and undo edits
 
+Enable `rooms` to see a room as a PNG, move existing instances and set camera framing or follow targets. Enable `assets` to adjust sprite origins and collision bounds. With `changes` enabled too, pass `preview_room` to `gm_change_preview` to inspect a proposed layout before applying it. See [visual editing](documentation/CONFIGURATION.md#visual-editing) for a complete example.
+
 Enable `gml` to read or edit one function, trace calls across scripts and events, check for possible mistakes and rename project symbols. Edits preview by default. Enable `changes` too to review and undo a whole refactor. See [GML tools](documentation/CONFIGURATION.md#gml-tools) for an example and limits.
 
 Enable `changes` with the editing tools you need, then restart the connection. Ask your assistant to preview creating an object, adding a Step event and placing it in a room. Review the file list and diffs before asking it to apply the batch. You can undo or redo the whole batch by its change ID after reconnecting.
