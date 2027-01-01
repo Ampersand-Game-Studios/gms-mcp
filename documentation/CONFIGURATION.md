@@ -388,6 +388,32 @@ gms-mcp server
 
 Use `GMS_MCP_TOOLSETS=assets,events,rooms` for selected optional domains. The default curated core profile remains active when the variable is omitted. `gm_capabilities` reports the effective profile and available domains.
 
+### Visual editing
+
+Set `GMS_MCP_TOOLSETS=core,rooms,assets,changes` in an editing session and reconnect. Call `gm_room_preview` with `room_name` for a PNG and structured dimensions, counts, active views and warnings. It runs offline without building, running game code or saving a file. The connected client receives the artwork. Use `max_size` (64–2048, default 1280) to cap the longer side. Large PNGs shrink further to fit the inline response.
+
+The preview composites visible background, tile, instance and sprite asset layers by depth. Cyan boxes show saved camera positions. Set `show_cameras=false` to hide them or `show_masks=true` to draw each sprite's bounding box in amber and origin in pink. Crosses mark missing sprite assignments. This is a static layout check. Runtime movement, Draw events, animation, inherited room content, separate object masks and effects can change the result in game.
+
+Use `gm_room_instance_list` for placement IDs. In a project with room `r_level`, player object `o_player` and sprite `spr_player`, replace the sample ID and send this batch to `gm_change_preview`.
+
+```json
+{
+  "preview_room": "r_level",
+  "steps": [
+    {"tool": "gm_room_instance_modify", "arguments": {"room_name": "r_level", "instance_id": "inst_1234ABCD", "x": 96, "y": 72, "scale_x": -1, "scale_y": 1, "rotation": 15}},
+    {"tool": "gm_room_camera_set", "arguments": {"room_name": "r_level", "index": 0, "enabled": true, "visible": true, "camera": [0, 0, 320, 180], "viewport": [0, 0, 640, 360], "follow": "o_player"}},
+    {"tool": "gm_sprite_origin_set", "arguments": {"sprite_name": "spr_player", "origin": "middle_center"}},
+    {"tool": "gm_sprite_mask_set", "arguments": {"sprite_name": "spr_player", "mode": "automatic", "tolerance": 0}}
+  ]
+}
+```
+
+Review the staged PNG and file diffs, then use the returned `change_id` with `gm_change_apply`, `gm_change_undo` or `gm_change_redo`. Changes to the frame images behind an automatic mask or artwork used by a staged preview can block apply or redo. Preview again after a conflict. Each tool also supports direct calls with `dry_run=true` by default. Set it to false to write.
+
+- **Rooms** — `gm_room_instance_modify` preserves IDs, creation order, creation code and omitted fields. Use room pixels and degrees. Negative scales mirror around the sprite origin.
+- **Cameras** — `enabled` controls all views. `visible` switches the selected slot (0–7) on or off. Camera and viewport take `[x, y, width, height]` in room and display pixels respectively. Pass an empty `follow` string to stop following. Optional `border` and `speed` pairs use horizontal then vertical values. A speed of -1 snaps to the target.
+- **Sprites** — origins combine `top`, `middle` or `bottom` with `left`, `center` or `right`, or use `custom` with integer `x` and `y`. Automatic bounds include pixels above the alpha tolerance (0–255) across all frames. Use `full` for the entire sprite or `manual` with inclusive `bounds` of `[left, top, right, bottom]`. The mask shape and image files stay unchanged. Sprite edits affect every use of that resource.
+
 ### GML tools
 
 Set `GMS_MCP_TOOLSETS=core,gml,changes` in an editing session and reconnect. The default core toolset still supports symbol lookup. Use project-relative paths with forward slashes.

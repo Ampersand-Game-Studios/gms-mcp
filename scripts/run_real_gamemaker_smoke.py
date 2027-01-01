@@ -358,6 +358,90 @@ async def _refactor_smoke(project_root: Path, call_tool) -> Dict[str, Any]:
     return {"ok": True}
 
 
+async def _visual_smoke(root: Path, call_tool) -> Dict[str, Any]:
+    """Exercise real sprite frames, camera references, transforms and exact undo."""
+    from PIL import Image
+    from gms_helpers.assets import SpriteAsset
+    from gms_helpers.utils import update_yyp_file
+
+    name = "spr_layout_demo"
+    room = "r_mcp_smoke"
+    relative = SpriteAsset().create_files(root, name, "", width=16, height=16)
+    sprite = root / relative
+    if not update_yyp_file({"id": {"path": relative, "name": name}}, project_root=root):
+        return {"ok": False, "stage": "visual_sprite"}
+    data = load_json_loose(sprite) or {}
+    frame = data["frames"][0]["name"]
+    art = Image.new("RGBA", (16, 16))
+    art.paste((255, 160, 16, 255), (2, 3, 14, 15))
+    art.save(sprite.parent / (frame + ".png"))
+    art.save(sprite.parent / "layers" / frame / (data["layers"][0]["name"] + ".png"))
+    setup = [
+        {"tool": "gm_create_object", "arguments": {"name": "o_layout_demo", "sprite_id": name}},
+        {
+            "tool": "gm_room_instance_add",
+            "arguments": {"room_name": room, "object_name": "o_layout_demo", "x": 32, "y": 40},
+        },
+    ]
+    prepared = await call_tool("gm_change_preview", {"steps": setup})
+    if not prepared.get("ok") or not (await call_tool("gm_change_apply", {"change_id": prepared["change_id"]})).get(
+        "ok"
+    ):
+        return {"ok": False, "stage": "visual_setup"}
+    path = root / "rooms" / room / (room + ".yy")
+    before = (path.read_bytes(), sprite.read_bytes())
+
+    def placement():
+        return next(
+            i
+            for layer in (load_json_loose(path) or {})["layers"]
+            for i in layer.get("instances", [])
+            if i["objectId"]["name"] == "o_layout_demo"
+        )
+
+    instance = placement()["name"]
+    steps = [
+        {
+            "tool": "gm_room_instance_modify",
+            "arguments": {"room_name": room, "instance_id": instance, "x": 96, "scale_x": -2, "rotation": 90},
+        },
+        {
+            "tool": "gm_room_camera_set",
+            "arguments": {
+                "room_name": room,
+                "visible": True,
+                "enabled": True,
+                "camera": [0, 0, 320, 180],
+                "viewport": [0, 0, 640, 360],
+                "follow": "o_layout_demo",
+            },
+        },
+        {"tool": "gm_sprite_origin_set", "arguments": {"sprite_name": name, "origin": "middle_center"}},
+        {"tool": "gm_sprite_mask_set", "arguments": {"sprite_name": name, "mode": "automatic"}},
+    ]
+    preview = await call_tool("gm_change_preview", {"steps": steps, "preview_room": room})
+    if not preview.get("room_preview", {}).get("cameras") or before != (path.read_bytes(), sprite.read_bytes()):
+        return {"ok": False, "stage": "visual_preview", "result": preview}
+    key = {"change_id": preview["change_id"]}
+    applied = await call_tool("gm_change_apply", key)
+    if not applied.get("ok") or not (applied.get("transaction", {}).get("compile_verification") or {}).get("ok"):
+        return {"ok": False, "stage": "visual_compile", "result": applied}
+    updated = load_json_loose(sprite) or {}
+    rendered = await call_tool("gm_room_preview", {"room_name": room, "show_masks": True})
+    if (
+        placement()["name"] != instance
+        or placement()["x"] != 96
+        or updated["sequence"]["xorigin"] != 8
+        or updated["bbox_right"] != 13
+        or rendered != preview["room_preview"]
+    ):
+        return {"ok": False, "stage": "visual_contents"}
+    undone = await call_tool("gm_change_undo", key)
+    if not undone.get("ok") or before != (path.read_bytes(), sprite.read_bytes()):
+        return {"ok": False, "stage": "visual_undo", "result": undone}
+    return {"ok": True}
+
+
 async def _run_smoke(project_root: Path) -> Dict[str, Any]:
     mcp = build_server()
 
@@ -684,11 +768,15 @@ async def _run_smoke(project_root: Path) -> Dict[str, Any]:
     refactor = await _refactor_smoke(project_root, call_tool)
     if not refactor["ok"]:
         return refactor
+    visual = await _visual_smoke(project_root, call_tool)
+    if not visual["ok"]:
+        return visual
     return {
         "ok": True,
         "status": "passed",
         "project_root": str(project_root),
         "checks": {
+            "visual_edit_compiled_and_undone": True,
             "gml_refactor_compiled_and_undone": True,
             "high_risk_mutation_compiled": True,
             "batchable_mutation_deferred": True,
