@@ -2257,6 +2257,76 @@
       ],
       "type": "object"
     },
+    "gm_game_instances": {
+      "properties": {
+        "instances": {
+          "items": {
+            "properties": {
+              "depth": {
+                "type": "number"
+              },
+              "id": {
+                "type": "integer"
+              },
+              "object_name": {
+                "type": "string"
+              },
+              "truncated": {
+                "type": "boolean"
+              },
+              "variable_names": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "x": {
+                "type": "number"
+              },
+              "y": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "object_name",
+              "x",
+              "y",
+              "depth"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "next_offset": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "ok": {
+          "const": true
+        },
+        "room": {
+          "type": "string"
+        },
+        "total": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ok",
+        "room",
+        "total",
+        "offset",
+        "next_offset",
+        "instances"
+      ],
+      "type": "object"
+    },
     "gm_game_log": {
       "properties": {
         "lines": {
@@ -2277,6 +2347,88 @@
         "ok",
         "running",
         "total_lines"
+      ],
+      "type": "object"
+    },
+    "gm_game_profile": {
+      "properties": {
+        "budget_ms": {
+          "type": "number"
+        },
+        "frames": {
+          "type": "integer"
+        },
+        "hotspots": {
+          "items": {
+            "properties": {
+              "calls": {
+                "type": "integer"
+              },
+              "event": {
+                "type": "string"
+              },
+              "max_ms": {
+                "type": "number"
+              },
+              "mean_ms": {
+                "type": "number"
+              },
+              "object_name": {
+                "type": "string"
+              },
+              "total_ms": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "object_name",
+              "event",
+              "calls",
+              "total_ms",
+              "mean_ms",
+              "max_ms"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "instrumented_events": {
+          "type": "integer"
+        },
+        "mean_ms": {
+          "type": "number"
+        },
+        "ok": {
+          "const": true
+        },
+        "over_budget": {
+          "type": "integer"
+        },
+        "p95_ms": {
+          "type": "number"
+        },
+        "partial": {
+          "type": "boolean"
+        },
+        "target_fps": {
+          "type": "number"
+        },
+        "worst_ms": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "ok",
+        "frames",
+        "target_fps",
+        "budget_ms",
+        "mean_ms",
+        "p95_ms",
+        "worst_ms",
+        "over_budget",
+        "instrumented_events",
+        "partial",
+        "hotspots"
       ],
       "type": "object"
     },
@@ -2427,6 +2579,72 @@
       "required": [
         "ok",
         "stopped"
+      ],
+      "type": "object"
+    },
+    "gm_game_watch": {
+      "properties": {
+        "instance_id": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "ok": {
+          "const": true
+        },
+        "samples": {
+          "items": {
+            "properties": {
+              "frame": {
+                "type": "integer"
+              },
+              "room": {
+                "type": "string"
+              },
+              "values": {
+                "items": {
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "truncated": {
+                      "type": "boolean"
+                    },
+                    "value": {
+                      "type": [
+                        "boolean",
+                        "number",
+                        "string"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "kind"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "frame",
+              "room",
+              "values"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "ok",
+        "instance_id",
+        "samples"
       ],
       "type": "object"
     },
