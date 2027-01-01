@@ -484,6 +484,7 @@ class TestUpdateNotifier(unittest.TestCase):
             "latest_version": "0.0.42",
         }
         with (
+            patch.object(upgrade.sys, "platform", "linux"),
             patch("gms_mcp.upgrade.get_current_version", side_effect=["0.0.20", "0.0.20", "0.0.42"]),
             patch("gms_mcp.upgrade.detect_install_method", return_value=uv_plan),
             patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
@@ -603,6 +604,7 @@ class TestUpdateNotifier(unittest.TestCase):
             subproc.assert_not_called()
 
         with (
+            patch.object(upgrade.sys, "platform", "linux"),
             patch("gms_mcp.upgrade.get_current_version", side_effect=["0.0.45", "0.5.0"]),
             patch("gms_mcp.upgrade.detect_install_method", return_value=pinned_plan),
             patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
@@ -635,6 +637,7 @@ class TestUpdateNotifier(unittest.TestCase):
             pinned_specifier=">=0.4.0,<0.5.0",
         )
         with (
+            patch.object(upgrade.sys, "platform", "linux"),
             patch("gms_mcp.upgrade.get_current_version", return_value="0.4.1"),
             patch("gms_mcp.upgrade.detect_install_method", return_value=ranged_uv_plan),
             patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
@@ -654,6 +657,7 @@ class TestUpdateNotifier(unittest.TestCase):
             argv=("uv", "tool", "upgrade", "gms-mcp"),
         )
         with (
+            patch.object(upgrade.sys, "platform", "linux"),
             patch("gms_mcp.upgrade.get_current_version", return_value="0.4.1"),
             patch("gms_mcp.upgrade.detect_install_method", return_value=unpinned_uv_plan),
             patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
@@ -672,6 +676,7 @@ class TestUpdateNotifier(unittest.TestCase):
             argv=("/usr/bin/python3", "-P", "-m", "pip", "install", "--upgrade", "gms-mcp"),
         )
         with (
+            patch.object(upgrade.sys, "platform", "linux"),
             patch("gms_mcp.upgrade.get_current_version", return_value="0.4.1"),
             patch("gms_mcp.upgrade.detect_install_method", return_value=pip_plan),
             patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
@@ -689,6 +694,7 @@ class TestUpdateNotifier(unittest.TestCase):
             "latest_version": "0.5.0",
         }
         with (
+            patch.object(upgrade.sys, "platform", "linux"),
             patch("gms_mcp.upgrade.get_current_version", return_value="0.5.0"),
             patch("gms_mcp.upgrade.detect_install_method", return_value=pip_plan),
             patch("gms_mcp.upgrade.check_for_updates", return_value=up_to_date),
@@ -715,6 +721,86 @@ class TestUpdateNotifier(unittest.TestCase):
                 tool_dir=str(tool_dir),
             )
             self.assertEqual(upgrade._get_installed_version_after_upgrade(plan), "0.5.0")
+
+    def test_windows_upgrade_schedules_detached_handoff_and_handles_missing_powershell(self):
+        import base64
+        from gms_mcp import upgrade
+        from gms_mcp.update_notifier import InstallMethod
+
+        outdated = {
+            "status": "warn",
+            "update_available": True,
+            "current_version": "0.8.0",
+            "latest_version": "0.8.1",
+        }
+        uv_plan = InstallMethod(
+            method="uv-tool",
+            command="uv tool upgrade gms-mcp",
+            argv=("uv", "tool", "upgrade", "gms-mcp"),
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_ps = Path(tmpdir) / "powershell.exe"
+            fake_ps.write_bytes(b"")
+            with (
+                patch.object(upgrade.sys, "platform", "win32"),
+                patch("gms_mcp.upgrade.Path.home", return_value=Path(tmpdir)),
+                patch("gms_mcp.upgrade.get_current_version", return_value="0.8.0"),
+                patch("gms_mcp.upgrade.detect_install_method", return_value=uv_plan),
+                patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+                patch("gms_mcp.upgrade.which_without_cwd", return_value=r"C:\Users\dev\.local\bin\uv.exe"),
+                patch("gms_mcp.upgrade._resolve_windows_powershell", return_value=str(fake_ps)),
+                patch("gms_mcp.upgrade.subprocess.Popen", return_value=MagicMock(pid=4321)) as popen,
+                patch("gms_mcp.upgrade.subprocess.run") as subproc,
+            ):
+                scheduled = upgrade.run_upgrade()
+
+            self.assertTrue(scheduled["ok"])
+            self.assertFalse(scheduled["upgraded"])
+            self.assertTrue(scheduled["scheduled"])
+            self.assertEqual(scheduled["helper_pid"], 4321)
+            self.assertTrue(scheduled["log_file"].endswith("upgrade.log"))
+            self.assertIn("Scheduled Windows upgrade", scheduled["message"])
+            subproc.assert_not_called()
+            popen.assert_called_once()
+            cmd = popen.call_args.args[0]
+            self.assertEqual(cmd[0], str(fake_ps))
+            self.assertEqual(cmd[1:4], ["-NoProfile", "-NonInteractive", "-EncodedCommand"])
+            decoded_script = base64.b64decode(cmd[4]).decode("utf-16-le")
+            self.assertIn("Get-Process", decoded_script)
+            self.assertIn("'gms', 'gms-mcp', 'gms-mcp-init'", decoded_script)
+            self.assertIn("$spec = $specJson | ConvertFrom-Json", decoded_script)
+            self.assertIn("EXIT_CODE=$LASTEXITCODE", decoded_script)
+            self.assertTrue(popen.call_args.kwargs["creationflags"] & 0x01000000)
+
+            # Dry-run never spawns the detached helper.
+            with (
+                patch.object(upgrade.sys, "platform", "win32"),
+                patch("gms_mcp.upgrade.Path.home", return_value=Path(tmpdir)),
+                patch("gms_mcp.upgrade.get_current_version", return_value="0.8.0"),
+                patch("gms_mcp.upgrade.detect_install_method", return_value=uv_plan),
+                patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+                patch("gms_mcp.upgrade.which_without_cwd", return_value=r"C:\Users\dev\.local\bin\uv.exe"),
+                patch("gms_mcp.upgrade.subprocess.Popen") as popen_dry,
+            ):
+                dry = upgrade.run_upgrade(dry_run=True)
+            self.assertTrue(dry["ok"])
+            self.assertFalse(dry.get("scheduled", False))
+            popen_dry.assert_not_called()
+
+            # Missing PowerShell surfaces a clear fallback error.
+            with (
+                patch.object(upgrade.sys, "platform", "win32"),
+                patch("gms_mcp.upgrade.Path.home", return_value=Path(tmpdir)),
+                patch("gms_mcp.upgrade.get_current_version", return_value="0.8.0"),
+                patch("gms_mcp.upgrade.detect_install_method", return_value=uv_plan),
+                patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+                patch("gms_mcp.upgrade.which_without_cwd", return_value=r"C:\Users\dev\.local\bin\uv.exe"),
+                patch("gms_mcp.upgrade._resolve_windows_powershell", return_value=None),
+            ):
+                missing = upgrade.run_upgrade()
+            self.assertFalse(missing["ok"])
+            self.assertIn("PowerShell", missing["message"])
+            self.assertIn("uv tool upgrade gms-mcp", missing["message"])
 
     def test_gms_cli_prints_stderr_notice_and_supports_upgrade_command(self):
         import io
