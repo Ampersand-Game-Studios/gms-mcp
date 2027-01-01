@@ -154,6 +154,10 @@ These are example requests, not claims that an AI will complete every task corre
 
 Clients that expose MCP prompts can also use `create-feature`, `diagnose-project`, `safe-refactor`, `compile-fix-retry`, and `inspect-live-game`. Fetching a prompt does not execute tools or modify the project; its instructions adapt to the active profile.
 
+## Playtest a game
+
+On macOS, enable the `bridge` toolset and use `gm_playtest` to drive a temporary VM build with keyboard, mouse and gamepad input. Record a focused playthrough or describe a sequence of controls, check the room or player state and capture a motion clip. Replay the same scenario after a fix. See [autonomous playtesting](documentation/BRIDGE.md#autonomous-playtesting) for a complete example and supported input polling functions.
+
 ## Work with a running game
 
 The optional bridge connects the MCP server to GML code inside your game over local TCP. Use it for supported runtime commands and instrumented logging, not arbitrary code hot reload.
