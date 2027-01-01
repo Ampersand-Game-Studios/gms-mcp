@@ -315,6 +315,7 @@ class TestRealGameMakerSmoke(unittest.TestCase):
                 patch.object(real_smoke.RuntimeManager, "select", return_value=runtime),
                 patch.object(real_smoke, "build_server", return_value=_FakeServer()),
                 patch.object(real_smoke, "Client", _FakeClient),
+                patch.object(real_smoke, "_visual_smoke", return_value={"ok": True}) as visual,
                 patch.object(real_smoke, "_refactor_smoke", return_value={"ok": True}) as refactor,
             ):
                 exit_code = real_smoke.main()
@@ -337,6 +338,8 @@ class TestRealGameMakerSmoke(unittest.TestCase):
         self.assertNotIn("source_project", report)
         self.assertNotIn("work_project", report)
         self.assertNotIn("results", report)
+        visual.assert_awaited_once()
+        self.assertTrue(report["checks"]["visual_edit_compiled_and_undone"])
         refactor.assert_awaited_once()
         self.assertTrue(report["checks"]["gml_refactor_compiled_and_undone"])
         self.assertTrue(report["checks"]["high_risk_mutation_compiled"])

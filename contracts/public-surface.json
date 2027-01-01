@@ -2278,6 +2278,14 @@
     },
     "gm_change_preview": {
       "arguments": {
+        "preview_room": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": "",
+            "type": "string"
+          }
+        },
         "project_root": {
           "listed": false,
           "required": false,
@@ -6471,6 +6479,204 @@
       },
       "toolset": "resourcetool"
     },
+    "gm_room_camera_set": {
+      "arguments": {
+        "border": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "camera": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "dry_run": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "enabled": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "follow": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "index": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "room_name": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "speed": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "viewport": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "visible": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": true,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "rooms"
+    },
     "gm_room_instance_add": {
       "arguments": {
         "layer": {
@@ -6584,6 +6790,121 @@
         "destructive_hint": false,
         "idempotent_hint": true,
         "read_only_hint": true
+      },
+      "toolset": "rooms"
+    },
+    "gm_room_instance_modify": {
+      "arguments": {
+        "dry_run": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "instance_id": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "room_name": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "rotation": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "scale_x": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "scale_y": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "x": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "y": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": true,
+        "idempotent_hint": false,
+        "read_only_hint": false
       },
       "toolset": "rooms"
     },
@@ -7113,6 +7434,55 @@
         "destructive_hint": true,
         "idempotent_hint": false,
         "read_only_hint": false
+      },
+      "toolset": "rooms"
+    },
+    "gm_room_preview": {
+      "arguments": {
+        "max_size": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 1280,
+            "type": "integer"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "room_name": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "show_cameras": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "show_masks": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": false,
+            "type": "boolean"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": false,
+        "idempotent_hint": true,
+        "read_only_hint": true
       },
       "toolset": "rooms"
     },
@@ -8432,6 +8802,179 @@
         "read_only_hint": false
       },
       "toolset": "core"
+    },
+    "gm_sprite_mask_set": {
+      "arguments": {
+        "bounds": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "maxItems": 4,
+                "minItems": 4,
+                "prefixItems": [
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "dry_run": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "mode": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "enum": [
+              "automatic",
+              "full",
+              "manual"
+            ],
+            "type": "string"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "sprite_name": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "tolerance": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": true,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "assets"
+    },
+    "gm_sprite_origin_set": {
+      "arguments": {
+        "dry_run": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "origin": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "enum": [
+              "top_left",
+              "top_center",
+              "top_right",
+              "middle_left",
+              "middle_center",
+              "middle_right",
+              "bottom_left",
+              "bottom_center",
+              "bottom_right",
+              "custom"
+            ],
+            "type": "string"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "sprite_name": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        "x": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "y": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": true,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "assets"
     },
     "gm_sprite_remove_frame": {
       "arguments": {
