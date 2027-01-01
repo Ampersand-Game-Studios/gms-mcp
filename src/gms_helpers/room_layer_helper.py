@@ -248,6 +248,8 @@ def add_layer(
     depth: Optional[int] = None,
     project_root: str | Path | None = None,
     tileset_name: Optional[str] = None,
+    *,
+    quiet: bool = False,
 ) -> bool:
     """Add a new top-level layer to a room, in GameMaker's ascending-depth order.
 
@@ -289,7 +291,8 @@ def add_layer(
     _insert_by_depth(siblings, new_layer)
 
     _save_room_data(room_path, room_data)
-    print(f"[OK] Added {layer_type} layer '{layer_name}' to room '{room_name}' at depth {layer_depth}")
+    if not quiet:
+        print(f"[OK] Added {layer_type} layer '{layer_name}' to room '{room_name}' at depth {layer_depth}")
     return True
 
 

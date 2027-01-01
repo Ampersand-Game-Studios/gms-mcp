@@ -158,6 +158,8 @@ def add_instance(
     y: float,
     layer_name: str | None = None,
     project_root: str | Path | None = None,
+    *,
+    quiet: bool = False,
 ) -> str:
     """
     Add an object instance to a room layer.
@@ -237,8 +239,9 @@ def add_instance(
             )
 
     _save_room_data(room_path, room_data)
-    print(f"[OK] Added instance of '{object_name}' to layer '{layer_name}' at ({x}, {y})")
-    print(f"  Instance name: {instance_id}")
+    if not quiet:
+        print(f"[OK] Added instance of '{object_name}' to layer '{layer_name}' at ({x}, {y})")
+        print(f"  Instance name: {instance_id}")
     return instance_id
 
 
