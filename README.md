@@ -158,6 +158,10 @@ Clients that expose MCP prompts can also use `create-feature`, `diagnose-project
 
 The optional bridge connects the MCP server to GML code inside your game over local TCP. Use it for supported runtime commands and instrumented logging, not arbitrary code hot reload.
 
+For a **temporary debug run** on macOS, enable the `bridge` toolset and build access. Call `gm_game_start(debug=true)` with the VM runtime. The bridge and Step/Draw timers live only in the copy. Once connected, use `gm_game_instances` to find an instance ID, `gm_game_watch` to follow specific variables across frames, and `gm_game_profile` to rank expensive events. Finish with `gm_game_stop`. See the [live debugging examples](documentation/BRIDGE.md#live-debugging).
+
+For a **working-tree run** with the installed bridge, follow these steps.
+
 1. Enable the `bridge` toolset and editing/build access.
 2. Install the bridge assets and ensure a `__mcp_bridge` instance is created in the startup room. `gm_bridge_enable_one_shot` combines asset installation and room placement; `gm_bridge_install` alone does not place an instance.
 3. Check the platform requirements in the [bridge guide](https://github.com/Ampersand-Game-Studios/gms-mcp/blob/main/documentation/BRIDGE.md). Windows networking may require changing the GameMaker sandbox option; understand that change before applying it.

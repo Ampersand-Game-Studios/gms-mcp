@@ -255,6 +255,7 @@ def _start(
     runtime_version: str | None = None,
     attempts: int | None = None,
     connect_timeout_seconds: float = 60.0,
+    debug: bool = False,
     test_code: str | None = None,
     lock_timeout_seconds: float = 3600.0,
     lock: DirectoryLock,
@@ -283,6 +284,7 @@ def _start(
         attempts=attempts,
         test_code=test_code,
         keep_work_dir=True,
+        debug=debug,
     )
     if not build.ok or build.game_archive is None:
         shutil.rmtree(work, ignore_errors=True)
@@ -454,6 +456,11 @@ def _start(
             "log_tail [n]), gm_game_screenshot and gm_game_log; call gm_game_stop when finished to "
             "release this project session."
         )
+        if debug:
+            public["message"] = (
+                "Inspect with gm_game_instances, sample variables with gm_game_watch and time Step/Draw "
+                "events with gm_game_profile. Use gm_game_stop when finished."
+            )
     return public
 
 
