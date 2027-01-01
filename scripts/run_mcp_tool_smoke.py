@@ -331,6 +331,11 @@ class MCPToolSmokeRunner:
             "gm_find_definition": self._scenario_find_definition,
             "gm_find_references": self._scenario_find_references,
             "gm_read_asset": self._scenario_read_asset,
+            "gm_room_preview": self._scenario_visual,
+            "gm_room_camera_set": self._scenario_visual,
+            "gm_room_instance_modify": self._scenario_visual,
+            "gm_sprite_origin_set": self._scenario_visual,
+            "gm_sprite_mask_set": self._scenario_visual,
             "gm_room_instance_add": self._scenario_room_instance_add,
             "gm_room_instance_list": self._scenario_room_instance_list,
             "gm_room_instance_remove": self._scenario_room_instance_remove,
@@ -891,6 +896,34 @@ class MCPToolSmokeRunner:
                 if isinstance(inst, dict) and isinstance(inst.get("name"), str):
                     return inst["name"]
         raise RuntimeError(f"No instance found in room {room_name}")
+
+    async def _scenario_visual(self, project_root: Path) -> tuple[Dict[str, Any], Any]:
+        tool = self._current_tool
+        payload: Dict[str, Any] = {}
+        if tool.startswith("gm_sprite_"):
+            await self._create_sprite(project_root, "spr_pivot")
+            payload["sprite_name"] = "spr_pivot"
+            if tool == "gm_sprite_origin_set":
+                payload.update(origin="middle_center")
+            else:
+                payload.update(mode="full")
+        else:
+            room, obj, layer = await self._prepare_room_object_layer(project_root)
+            payload["room_name"] = room
+            if tool == "gm_room_instance_modify":
+                args = self._with_project(
+                    "gm_room_instance_add",
+                    project_root,
+                    {"room_name": room, "object_name": obj, "x": 64, "y": 64, "layer": layer},
+                )
+                await self._ensure_ok("gm_room_instance_add", args, label="placement")
+                payload.update(instance_id=self._first_instance_id(project_root, room), x=128, rotation=90)
+            elif tool == "gm_room_camera_set":
+                payload.update(enabled=True, visible=True, camera=[0, 0, 320, 180], follow=obj)
+        if tool != "gm_room_preview":
+            payload["dry_run"] = False
+        args = self._with_project(tool, project_root, payload)
+        return args, await self._call_tool(tool, args)
 
     async def _scenario_room_instance_add(self, project_root: Path) -> tuple[Dict[str, Any], Any]:
         room, obj, layer = await self._prepare_room_object_layer(project_root)

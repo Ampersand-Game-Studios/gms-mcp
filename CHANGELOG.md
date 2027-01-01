@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+### Added
+- `gm_room_preview` returns a static PNG of backgrounds, tilemaps and instances, with optional camera, origin and collision overlays. Pass `preview_room` to `gm_change_preview` to see the proposed layout before applying it.
+- Move, rotate or scale an instance in place, configure room cameras and viewports, set sprite origins and fit collision bounds across animation frames. The four edit tools preview by default and support reversible batches.
+
+## [0.5.2] - 2027-01-01
+
 ### Changed
 - **Dependency refresh (2027-01-01).** Updated locked `attrs` (`26.1.0 → 26.2.0`).
 

@@ -103,12 +103,13 @@ def test_release_certification_binds_clean_exact_revision(tmp_path, revision, di
         "resolve_cancel_left_existing_asset",
         "resolve_alternative_name_compiled",
         "resolve_texture_reassignment_compiled",
+        "visual_edit_compiled_and_undone",
         "gml_refactor_compiled_and_undone",
         "resolve_dependency_delete_cancelled",
     ],
 )
 @pytest.mark.parametrize("value", [None, False])
-def test_release_certification_requires_refactor_and_resolve_checks(tmp_path, check, value):
+def test_release_certification_requires_edit_and_resolve_checks(tmp_path, check, value):
     report = _report("gm-2024")
     if value is None:
         report["checks"].pop(check)

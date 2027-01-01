@@ -144,6 +144,10 @@ async def check_changes(root: Path, client: str, implementation: str, params: St
         assert b"o_change_demo" in applied["rooms/r_mcp_smoke/r_mcp_smoke.yy"]
         event = "objects/o_change_demo/Step_0.gml"
         assert b"_speed" in applied[event]
+        rendered = await session.call_tool("gm_room_preview", {"room_name": "r_mcp_smoke"})
+        assert unwrap_call_tool_result(rendered)["instances"] == 1
+        assert any(c.type == "image" and c.mime_type == "image/png" for c in rendered.content)
+        assert game_files(root) == applied
     async with connect() as session:
         entries = (await change(session, "history"))["changes"]
         assert len(entries) == 1 and entries[0]["change_id"] == key

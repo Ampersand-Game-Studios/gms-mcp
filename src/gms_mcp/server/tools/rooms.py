@@ -18,6 +18,9 @@ RoomRenameNameResolution = Any
 
 
 def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) -> None:
+    from .visual import register_rooms
+
+    register_rooms(mcp, ContextType)
     globals()["Context"] = ContextType
     from ..resolution import RoomDeleteDecision
     from ..resolution import NameCollisionDecision

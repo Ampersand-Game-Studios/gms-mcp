@@ -32,6 +32,9 @@ CreateNoteResolution = Any
 
 
 def register(mcp: Any, ContextType: Any, resolution_runtime: ResolutionRuntime) -> None:
+    from .visual import register_sprites
+
+    register_sprites(mcp, ContextType)
     globals()["Context"] = ContextType
     from ..resolution import NameCollisionDecision
 

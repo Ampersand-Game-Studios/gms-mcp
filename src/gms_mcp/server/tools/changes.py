@@ -37,13 +37,19 @@ def register(mcp: Any, ContextType: Any) -> None:
 
     @mcp.tool()
     async def gm_change_preview(
-        steps: list[dict[str, Any]], project_root: str = ".", ctx: Context | None = None
+        steps: list[dict[str, Any]], preview_room: str = "", project_root: str = ".", ctx: Context | None = None
     ) -> dict[str, Any]:
-        """Preview 1-32 ordered edits on a copy. Each step has tool and arguments. Omit project_root, prefer_cli and dry_run inside steps. Inspect files before applying the change_id."""
-        try:
-            return await asyncio.to_thread(changes.preview, Path(project_root), steps, enabled)
-        except ValueError as error:
-            return {"ok": False, "error": str(error)}
+        """Preview 1-32 ordered edits on a copy. Each step has tool and arguments. Omit project_root, prefer_cli and dry_run inside steps. Set preview_room to a room name to inspect the staged PNG with cameras, origins and sprite bounds (requires rooms). Inspect files before applying the change_id."""
+        from .visual import run_visual
+        from ..results import attach_result_image
+
+        images: list[bytes] = []
+        result = await asyncio.to_thread(
+            run_visual, changes.preview, Path(project_root), steps, enabled, preview_room, images
+        )
+        if result.get("ok") and images:
+            attach_result_image(images[0])
+        return result
 
     @mcp.tool()
     def gm_change_history(project_root: str = ".", ctx: Context | None = None) -> dict[str, Any]:

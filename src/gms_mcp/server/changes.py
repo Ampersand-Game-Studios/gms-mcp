@@ -35,6 +35,10 @@ from .dry_run_policy import destructive_policy_preflight
 
 # Explicit allowlist. A newly registered tool must be reviewed before it can run on a copy.
 EDIT_TOOLS = {
+    "gm_room_camera_set": "rooms",
+    "gm_room_instance_modify": "rooms",
+    "gm_sprite_origin_set": "assets",
+    "gm_sprite_mask_set": "assets",
     "gm_gml_edit_function": "gml",
     "gm_gml_rename_symbol": "gml",
     "gm_asset_move": "assets",
@@ -86,6 +90,10 @@ EDIT_TOOLS = {
     "gm_yyp_unregister": "assets",
 }
 DRY_RUN_TOOLS = (
+    "gm_room_camera_set",
+    "gm_room_instance_modify",
+    "gm_sprite_origin_set",
+    "gm_sprite_mask_set",
     "gm_gml_edit_function",
     "gm_gml_rename_symbol",
     "gm_room_ops_delete",
@@ -244,13 +252,24 @@ def _version(path: Path) -> Record | None:
     return {"mode": mode, "data": base64.b64encode(path.read_bytes()).decode("ascii")}
 
 
-def _record(root: Path, steps: list[Record], paths: dict[str, Any]) -> Record:
+def _input_hash(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _record(root: Path, steps: list[Record], paths: dict[str, Any], inputs: set[Path] | None = None) -> Record:
     if not paths:
         raise ValueError("No project changes.")
     guard = {}
+    inputs = set(inputs or ())
     names = set()
     for step in steps:
         args = step["arguments"]
+        if step["tool"] == "gm_sprite_mask_set" and args["mode"] == "automatic":
+            from gms_helpers.visual_edit import resource, frame_path
+
+            path, sprite = resource(root, args["sprite_name"], "GMSprite")
+            inputs.update(frame_path(path, f) for f in sprite["frames"])
         if step["tool"] == "gm_gml_rename_symbol":
             names.update([args["symbol_name"].split(".")[-1], args["new_name"]])
         elif step["tool"] == "gm_gml_edit_function":
@@ -262,6 +281,11 @@ def _record(root: Path, steps: list[Record], paths: dict[str, Any]) -> Record:
     return {
         "tools": [step["tool"] for step in steps],
         "gml_guard": guard,
+        "visual_inputs": {
+            p.relative_to(root).as_posix(): _input_hash(p)
+            for p in inputs
+            if p.relative_to(root).as_posix() not in paths
+        },
         "paths": paths,
         "nonce": secrets.token_hex(16),
         "created": datetime.now(timezone.utc).isoformat(),
@@ -373,9 +397,13 @@ def _run_steps(copy: Path, steps: list[Record], enabled: tuple[str, ...]) -> Non
         raise ValueError(f"Preview failed at step {step}. Check the tool arguments and project.")
 
 
-def preview(root: Path, steps: list[Record], enabled: tuple[str, ...]) -> Record:
+def preview(
+    root: Path, steps: list[Record], enabled: tuple[str, ...], preview_room: str = "", images: list[bytes] | None = None
+) -> Record:
     from gms_helpers.snapshot_build import _copy_tree
 
+    if preview_room and "rooms" not in enabled:
+        raise ValueError("Enable rooms to request a room preview.")
     if not 1 <= len(steps) <= 32:
         raise ValueError("Provide 1 to 32 edits.")
     batch = []
@@ -417,8 +445,18 @@ def preview(root: Path, steps: list[Record], enabled: tuple[str, ...]) -> Record
         look_again()
         if original != _snapshot_state(root):
             raise ValueError("Project changed during preview. Preview again.")
-        record = _record(copy, batch, paths)
-        return {"ok": True, "change_id": _save(root, record), "files": _describe(record)}
+        inputs = set()
+        extra = {}
+        if preview_room and images is not None:
+            from gms_helpers.room_preview import Renderer
+            from .results import MAX_INLINE_IMAGE_BYTES
+
+            renderer = Renderer(copy, preview_room, 1280, True)
+            extra["room_preview"], png = renderer.render(True, MAX_INLINE_IMAGE_BYTES)
+            images.append(png)
+            inputs = renderer.inputs
+        record = _record(copy, batch, paths, inputs)
+        return {"ok": True, "change_id": _save(root, record), "files": _describe(record), **extra}
 
 
 def restore(root: Path, key: str, action: str, enabled: tuple[str, ...]) -> Record:
@@ -437,6 +475,11 @@ def restore(root: Path, key: str, action: str, enabled: tuple[str, ...]) -> Reco
     changes = []
     conflicts = []
     paths = record["paths"]
+    if action != "undo":
+        for name, digest in record.get("visual_inputs", {}).items():
+            source = _target(root, name)
+            if not source.is_file() or _input_hash(source) != digest:
+                conflicts.append(name)
     if guard := record.get("gml_guard"):
         from gms_helpers.gml_index.intelligence import reference_guard
 
