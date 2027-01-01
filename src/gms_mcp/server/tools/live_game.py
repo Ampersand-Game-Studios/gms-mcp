@@ -50,12 +50,15 @@ def register(mcp: Any, ContextType: Any) -> None:
         connect_timeout_seconds: int = 60,
         runtime_version: str | None = None,
         background: bool = False,
+        debug: bool = False,
         project_root: str = ".",
         ctx: Context | None = None,
     ) -> Dict[str, Any]:
         """
         Build a throwaway copy of the project, start the game and connect to it over the runtime bridge.
 
+        debug=true installs the bridge and times Step/Draw events in the copy for gm_game_instances,
+        gm_game_watch and gm_game_profile. No project edits are needed.
         At status RUNNING, drive it with gm_game_command ("ping", "help", "state", "console <line>",
         "log_tail 50"), gm_game_screenshot(name) and gm_game_log(lines), and end it with
         gm_game_stop(). RUNNING_NOT_CONNECTED: the game is up but has no bridge endpoint reading
@@ -81,6 +84,7 @@ def register(mcp: Any, ContextType: Any) -> None:
                 base_only=base_only,
                 ref=ref,
                 runtime_version=runtime_version,
+                debug=debug,
                 connect_timeout_seconds=float(connect_timeout_seconds),
             )
 
@@ -170,3 +174,65 @@ def register(mcp: Any, ContextType: Any) -> None:
             return await asyncio.to_thread(lambda: live_session.stop(root))
         except Exception as exc:  # noqa: BLE001
             return _failure("gm_game_stop", exc)
+
+    @mcp.tool()
+    async def gm_game_instances(
+        object_name: str = "",
+        instance_id: int | None = None,
+        offset: int = 0,
+        limit: int = 50,
+        project_root: str = ".",
+        ctx: Context | None = None,
+    ) -> Dict[str, Any]:
+        """List active instances by exact object name or ID in a connected game. Page with next_offset (limit 1–100).
+        Pass a single ID to see up to 256 variable names. Use the returned ID with gm_game_watch."""
+        from gms_helpers import live_debug
+
+        return await asyncio.to_thread(
+            live_debug.observe,
+            live_debug.instances,
+            _resolve_project_directory(project_root),
+            object_name,
+            instance_id,
+            offset,
+            limit,
+        )
+
+    @mcp.tool()
+    async def gm_game_watch(
+        variables: List[str],
+        instance_id: int | None = None,
+        samples: int = 5,
+        interval_frames: int = 1,
+        project_root: str = ".",
+        ctx: Context | None = None,
+    ) -> Dict[str, Any]:
+        """Sample 1–8 named globals (omit global.) or variables on an instance from gm_game_instances.
+        Returns 1–60 samples over up to 300 game frames. Strings stop at 128 characters, complex values
+        report only their type. Request only needed variables. Do not request secrets or expressions."""
+        from gms_helpers import live_debug
+
+        return await asyncio.to_thread(
+            live_debug.observe,
+            live_debug.watch,
+            _resolve_project_directory(project_root),
+            variables,
+            instance_id,
+            samples,
+            interval_frames,
+        )
+
+    @mcp.tool()
+    async def gm_game_profile(
+        frames: int = 60,
+        project_root: str = ".",
+        ctx: Context | None = None,
+    ) -> Dict[str, Any]:
+        """Measure 1–300 frame intervals against the target FPS. gm_game_start(debug=true) also ranks
+        the 20 costliest Step/Draw events by total elapsed time for normally completed calls. Includes
+        nested work and instrumentation overhead. Does not measure GPU time."""
+        from gms_helpers import live_debug
+
+        return await asyncio.to_thread(
+            live_debug.observe, live_debug.profile, _resolve_project_directory(project_root), frames
+        )

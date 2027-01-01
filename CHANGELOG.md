@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-01
+
+### Added
+- Inspect active instances, sample global or instance variables and measure frame times with `gm_game_instances`, `gm_game_watch` and `gm_game_profile` in the optional bridge toolset.
+- On macOS, `gm_game_start(debug=true)` sets up the bridge in a temporary VM build and ranks Step and Draw events by elapsed time. The source project stays unchanged.
+
 ## [0.6.0] - 2027-01-01
 
 ### Added

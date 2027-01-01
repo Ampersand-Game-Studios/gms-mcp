@@ -76,7 +76,9 @@ def register(
     elif "bridge" in enabled:
         bridge_workflow = (
             "The `bridge` toolset is active. Start with `gm_run_status` and `gm_bridge_status`, then use read-only bridge "
-            "commands only after the bridge reports the game connected."
+            "commands only after the bridge reports the game connected. On macOS, gm_game_start(debug=true) "
+            "can prepare an isolated copy. Use gm_game_instances, gm_game_watch for just the requested fields, "
+            "and gm_game_profile for timing evidence."
         )
     else:
         bridge_workflow = (

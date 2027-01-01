@@ -134,7 +134,7 @@ _OPERATION_SCOPES = {
     # Snapshot builds and live sessions run Igor and the game on throwaway copies; they
     # never edit project resources.
     **dict.fromkeys(
-        "snapshot-compile test-run build-stop game-start game-stop game-command game-screenshot live-reload-start live-reload-stop".split(),
+        "snapshot-compile test-run build-stop game-start game-stop game-command game-instances game-watch game-profile game-screenshot live-reload-start live-reload-stop".split(),
         "runtime",
     ),
     # Stages (and optionally commits) in git; the working tree's project files are untouched.

@@ -1575,6 +1575,7 @@ def snapshot_compile(
     build_timeout_seconds: float | None = None,
     test_code: str | None = None,
     keep_work_dir: bool = False,
+    debug: bool = False,
     run_igor: Callable[[list[str], Path, float], int] | None = None,
     toolchain: Toolchain | None = None,
 ) -> tuple[dict[str, Any], BuildResult, Path, Toolchain]:
@@ -1598,6 +1599,10 @@ def snapshot_compile(
             root, snapshot_root, isolate_paths=isolate_paths, yyp_entries=yyp_entries, ref=ref, base_only=base_only
         )
         (snapshot_root / ".gms-mcp-snapshot").write_text("snapshot\n", encoding="utf-8")
+        if debug:
+            from .debug_runtime import prepare_debug_snapshot
+
+            snapshot_info["debug"] = prepare_debug_snapshot(snapshot_root)
         if test_code is not None:
             prelude = DEFAULT_TEST_PRELUDE
             prelude_file = project_setting(root, "test.prelude_file")
@@ -1636,7 +1641,7 @@ def snapshot_compile(
     except BaseException as exc:
         # A stopped run never hands its work directory to the caller, so nothing else would remove it.
         stopped = isinstance(exc, run_status.RunStopped)
-        if stopped or (not keep_work_dir and not (isinstance(exc, SnapshotError) and exc.retain_work_dir)):
+        if stopped or ((debug or not keep_work_dir) and not (isinstance(exc, SnapshotError) and exc.retain_work_dir)):
             shutil.rmtree(work, ignore_errors=True)
         raise
     warnings, rescaled = split_rescaled_warnings(build.warnings, find_yyp(root).stem) if build.warnings else ([], {})
