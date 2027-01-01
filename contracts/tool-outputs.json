@@ -3692,6 +3692,103 @@
       ],
       "type": "object"
     },
+    "gm_playtest": {
+      "properties": {
+        "build_log": {
+          "type": "string"
+        },
+        "build_seconds": {
+          "type": "number"
+        },
+        "captured_frames": {
+          "type": "integer"
+        },
+        "checks": {
+          "type": "integer"
+        },
+        "finished": {
+          "type": "boolean"
+        },
+        "frames": {
+          "type": "integer"
+        },
+        "label": {
+          "type": "string"
+        },
+        "lead_frames": {
+          "type": "integer"
+        },
+        "message": {
+          "type": "string"
+        },
+        "motion_file": {
+          "type": "string"
+        },
+        "ok": {
+          "type": "boolean"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "platform": {
+          "type": "string"
+        },
+        "playback_fps": {
+          "type": "number"
+        },
+        "result_line": {
+          "type": "string"
+        },
+        "run_log": {
+          "type": "string"
+        },
+        "run_seconds": {
+          "type": "number"
+        },
+        "runtime": {
+          "type": "string"
+        },
+        "runtime_version": {
+          "type": "string"
+        },
+        "scenario_file": {
+          "type": "string"
+        },
+        "screenshots": {
+          "type": "array"
+        },
+        "snapshot": {
+          "properties": {
+            "mode": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "stages": {
+          "type": "object"
+        },
+        "status": {
+          "type": "string"
+        },
+        "test_lines": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "waited_seconds": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "label",
+        "ok",
+        "operation",
+        "status"
+      ],
+      "type": "object"
+    },
     "gm_project_check": {
       "properties": {
         "asset_reference_issue_count": {

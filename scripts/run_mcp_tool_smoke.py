@@ -384,6 +384,7 @@ class MCPToolSmokeRunner:
             "gm_live_reload_stop": self._scenario_live_reload,
             "gm_run_log": self._scenario_run_log,
             "gm_test_run": self._scenario_test_run,
+            "gm_playtest": self._scenario_playtest,
             "gm_vcs_stage": self._scenario_vcs_stage,
             "gm_yyp_register": self._scenario_yyp_register,
             "gm_yyp_unregister": self._scenario_yyp_unregister,
@@ -750,6 +751,11 @@ class MCPToolSmokeRunner:
         args = self._with_project(self._current_tool, project_root, {})
         result = await self._call_tool(self._current_tool, args)
         return args, self._expected_refusal(result, "No live-reload")
+
+    async def _scenario_playtest(self, project_root: Path) -> tuple[Dict[str, Any], Any]:
+        args = self._with_project("gm_playtest", project_root, {})
+        result = await self._call_tool("gm_playtest", args)
+        return args, self._expected_refusal(result, "Provide exactly one")
 
     async def _scenario_test_run(self, project_root: Path) -> tuple[Dict[str, Any], Any]:
         code = 'function agent_test_step(_frame) { test_check(true, "booted"); test_end(); }'

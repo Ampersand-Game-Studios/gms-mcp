@@ -36,7 +36,10 @@ import zipfile
 from itertools import groupby
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
-from typing import Any, Callable, Iterable
+from typing import TYPE_CHECKING, Any, Callable, Iterable
+
+if TYPE_CHECKING:
+    from .playtest import Playtest
 
 from . import run_status, yyp_registry
 from .dense import name_ranges, natural_key, repeat_counts
@@ -1573,6 +1576,7 @@ def snapshot_compile(
     runtime_version: str | None = None,
     attempts: int | None = None,
     build_timeout_seconds: float | None = None,
+    playtest: Playtest | None = None,
     test_code: str | None = None,
     keep_work_dir: bool = False,
     debug: bool = False,
@@ -1603,6 +1607,10 @@ def snapshot_compile(
             from .debug_runtime import prepare_debug_snapshot
 
             snapshot_info["debug"] = prepare_debug_snapshot(snapshot_root)
+        if playtest is not None:
+            from .playtest import redirect_inputs
+
+            snapshot_info["input_sites"] = redirect_inputs(snapshot_root)
         if test_code is not None:
             prelude = DEFAULT_TEST_PRELUDE
             prelude_file = project_setting(root, "test.prelude_file")
@@ -1702,6 +1710,7 @@ def snapshot_compile(
 def _run_test_pipeline(
     project_root: str | Path,
     *,
+    playtest: Playtest | None = None,
     test_code: str | None = None,
     test_file: str | None = None,
     label: str = "test",
@@ -1722,7 +1731,7 @@ def _run_test_pipeline(
 ) -> dict[str, Any]:
     """Compile a snapshot with the test injected, run it, and report the verdict."""
     root = Path(project_root).resolve()
-    source = load_test_source(root, test_file, test_code)
+    source = playtest.code() if playtest else load_test_source(root, test_file, test_code)
     timeout = float(timeout_seconds or project_setting(root, "test.timeout_seconds", 120))
     result_marker = _test_text_setting(root, "test.result_marker", "[TEST_RESULT]")
     screenshot_prefix = _test_text_setting(root, "test.screenshot_prefix", "__agent_shot_")
@@ -1741,6 +1750,7 @@ def _run_test_pipeline(
         attempts=attempts,
         build_timeout_seconds=build_timeout_seconds,
         test_code=source,
+        playtest=playtest,
         run_igor=run_igor,
         toolchain=toolchain,
     )
@@ -1806,6 +1816,13 @@ def _run_test_pipeline(
                 ),
                 omit=is_runner_line,
             )
+        if playtest:
+            try:
+                playtest.finish(root, run_dir, public, outcome.get("screenshots", []), run_log)
+            except (ValueError, OSError, SnapshotError) as exc:
+                if public["ok"]:
+                    public.update(ok=False, status="PLAYTEST_INCOMPLETE", message=str(exc))
+                public["playtest_error"] = str(exc)
         return public
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -1980,6 +1997,7 @@ def read_run_artifact(
 def run_test(
     project_root: str | Path,
     *,
+    playtest: Playtest | None = None,
     test_code: str | None = None,
     test_file: str | None = None,
     label: str = "test",
@@ -2006,6 +2024,7 @@ def run_test(
             return _run_test_pipeline(
                 project_root,
                 test_code=test_code,
+                playtest=playtest,
                 test_file=test_file,
                 label=label,
                 timeout_seconds=timeout_seconds,
