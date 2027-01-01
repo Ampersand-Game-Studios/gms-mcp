@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import importlib
 import json
+import os
 import shlex
 import subprocess
 import sys
@@ -21,6 +23,96 @@ from .update_notifier import (
 
 UV_TOOL_UNPIN_COMMAND = f"uv tool install {PACKAGE_NAME}@latest"
 UV_TOOL_UNPIN_ARGV = ("uv", "tool", "install", f"{PACKAGE_NAME}@latest")
+_WINDOWS_ENTRYPOINT_STEMS = ("gms", "gms-mcp", "gms-mcp-init")
+
+
+def _windows_upgrade_log_path() -> Path:
+    return Path.home() / ".gms-mcp" / "doctor" / "upgrade.log"
+
+
+def _resolve_windows_powershell() -> str | None:
+    system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+    if system_root:
+        candidate = Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+        if candidate.is_file():
+            return str(candidate)
+    return which_without_cwd("powershell") or which_without_cwd("pwsh")
+
+
+def _build_windows_handoff_script(argv: list[str], *, pid: int, ppid: int, log_path: Path) -> str:
+    payload = {"exe": argv[0], "args": argv[1:]}
+    payload_b64 = base64.b64encode(json.dumps(payload).encode("utf-8")).decode("ascii")
+    log_b64 = base64.b64encode(str(log_path).encode("utf-8")).decode("ascii")
+    stems = ", ".join(f"'{stem}'" for stem in _WINDOWS_ENTRYPOINT_STEMS)
+    return (
+        "$ErrorActionPreference = 'Continue'\n"
+        f"$waitPids = @({pid})\n"
+        f"$ppid = {ppid}\n"
+        "if ($ppid -gt 0) {\n"
+        "    $parent = Get-Process -Id $ppid -ErrorAction SilentlyContinue\n"
+        f"    if ($parent -and ($parent.ProcessName.ToLowerInvariant() -in @({stems}))) {{\n"
+        "        $waitPids += $ppid\n"
+        "    }\n"
+        "}\n"
+        "$deadline = [DateTime]::UtcNow.AddSeconds(15)\n"
+        "while ([DateTime]::UtcNow -lt $deadline) {\n"
+        "    $alive = $false\n"
+        "    foreach ($id in $waitPids) {\n"
+        "        if (Get-Process -Id $id -ErrorAction SilentlyContinue) { $alive = $true; break }\n"
+        "    }\n"
+        "    if (-not $alive) { break }\n"
+        "    Start-Sleep -Milliseconds 100\n"
+        "}\n"
+        f"$specJson = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{payload_b64}'))\n"
+        "$spec = $specJson | ConvertFrom-Json\n"
+        f"$logFile = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{log_b64}'))\n"
+        "$exe = [string]$spec.exe\n"
+        "$rest = @($spec.args | ForEach-Object { [string]$_ })\n"
+        "try {\n"
+        "    & $exe @rest *>&1 | Out-File -FilePath $logFile -Encoding utf8\n"
+        '    "EXIT_CODE=$LASTEXITCODE" | Out-File -FilePath $logFile -Encoding utf8 -Append\n'
+        "} catch {\n"
+        "    $_ | Out-String | Out-File -FilePath $logFile -Encoding utf8 -Append\n"
+        "}\n"
+    )
+
+
+def _launch_windows_detached_upgrade(argv: list[str]) -> tuple[Path, int]:
+    """Spawn a detached PowerShell helper that waits for gms.exe/python.exe to exit before upgrading."""
+    powershell = _resolve_windows_powershell()
+    if powershell is None:
+        raise FileNotFoundError("PowerShell was not found on PATH to schedule a detached Windows upgrade.")
+    log_path = _windows_upgrade_log_path()
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    script = _build_windows_handoff_script(
+        argv,
+        pid=os.getpid(),
+        ppid=os.getppid(),
+        log_path=log_path,
+    )
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
+    base_flags = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    breakaway_flag = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+    cmd = [powershell, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            creationflags=base_flags | breakaway_flag,
+        )
+    except PermissionError:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+            creationflags=base_flags,
+        )
+    return log_path, proc.pid
 
 
 def _format_argv(argv: list[str]) -> str:
@@ -211,6 +303,28 @@ def run_upgrade(
         result["message"] = f"[DRY-RUN] Would run ({effective_plan.method}): {result['resolved_command']}"
         return result
 
+    if sys.platform.startswith("win"):
+        try:
+            log_path, helper_pid = _launch_windows_detached_upgrade(argv)
+        except OSError as exc:
+            result["ok"] = False
+            result["error"] = (
+                f"Failed to start detached Windows upgrade: {exc}. "
+                f"Close running gms/gms-mcp processes and run `{effective_plan.command}` directly."
+            )
+            result["message"] = result["error"]
+            return result
+        result["scheduled"] = True
+        result["helper_pid"] = helper_pid
+        result["log_file"] = str(log_path)
+        target_label = f"{current} -> {latest}" if update_available else current
+        result["message"] = (
+            f"Scheduled Windows upgrade ({target_label}) via {effective_plan.method} after gms exits "
+            f"(log: {log_path}). Wait a few seconds, then run `gms --version` to verify and restart "
+            "any connected MCP clients."
+        )
+        return result
+
     try:
         completed = subprocess.run(argv, check=False)
     except OSError as exc:
@@ -223,8 +337,8 @@ def run_upgrade(
     if completed.returncode != 0:
         result["ok"] = False
         windows_hint = (
-            f" On Windows, close running gms/gms-mcp processes and run `{result['resolved_command']}` directly."
-            if sys.platform.startswith("win") and effective_plan.method == "pip"
+            f" On Windows, close running gms/gms-mcp processes and run `{effective_plan.command}` directly."
+            if sys.platform.startswith("win")
             else f" Try running `{effective_plan.command}` directly."
         )
         result["error"] = f"Upgrade command exited with code {completed.returncode}.{windows_hint}"
