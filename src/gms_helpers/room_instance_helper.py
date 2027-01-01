@@ -5,6 +5,7 @@ Provides CLI and library functions for managing object instances in rooms.
 """
 
 import re
+import math
 import os
 import json
 import argparse
@@ -347,50 +348,57 @@ def list_instances(room_name: str, layer_name: Optional[str] = None) -> List[Dic
     return results
 
 
-def modify_instance(room_name: str, instance_id: str, **kwargs):
-    """
-    Modify properties of an instance.
-    Supported kwargs: x, y, scaleX, scaleY, rotation, object_name
-    """
-    room_name = validate_resource_name(room_name, "room")
+def transform_instance(root: Path, room_name: str, instance_id: str, dry_run: bool, **kwargs) -> Dict[str, Any]:
     instance_id = validate_resource_name(instance_id, "instance")
-    room_path = _find_room_file(room_name)
+    room_path = _find_room_file(room_name, root)
     room_data = _load_room_data(room_path)
-
-    found_inst = None
-    target_layer = None
-
-    for layer in _iter_layers(room_data.get("layers", [])):
-        if layer.get("resourceType") == "GMRInstanceLayer":
-            for inst in layer.get("instances", []):
-                if inst.get("name") == instance_id:
-                    found_inst = inst
-                    target_layer = layer
-                    break
-        if found_inst:
-            break
-
-    if not found_inst:
+    matches = [
+        (layer, inst)
+        for layer in _iter_layers(room_data.get("layers", []))
+        if layer.get("resourceType") == "GMRInstanceLayer"
+        for inst in layer.get("instances", [])
+        if inst.get("name") == instance_id
+    ]
+    if not matches:
         raise AssetNotFoundError(f"Instance '{instance_id}' not found in room '{room_name}'")
-
-    # Update properties
-    if "x" in kwargs:
-        found_inst["x"] = float(kwargs["x"])
-    if "y" in kwargs:
-        found_inst["y"] = float(kwargs["y"])
-    if "scaleX" in kwargs:
-        found_inst["scaleX"] = float(kwargs["scaleX"])
-    if "scaleY" in kwargs:
-        found_inst["scaleY"] = float(kwargs["scaleY"])
-    if "rotation" in kwargs:
-        found_inst["rotation"] = float(kwargs["rotation"])
+    layer, instance = matches[0]
+    if (
+        len(matches) != 1
+        or instance.get("inheritItemSettings")
+        or instance.get("inheritedItemId")
+        or layer.get("hierarchyFrozen")
+        or instance.get("frozen")
+    ):
+        raise ValidationError("Cannot change an ambiguous, inherited or locked placement.")
+    patch = {}
+    for key in ("x", "y", "scaleX", "scaleY", "rotation"):
+        if kwargs.get(key) is not None:
+            value = float(kwargs[key])
+            if not math.isfinite(value) or abs(value) > 3.4e38:
+                raise ValidationError(f"Invalid transform value for {key}")
+            patch[key] = value
     if "object_name" in kwargs:
-        obj_name = validate_resource_name(kwargs["object_name"], "object")
         from .project_validation import resolve_asset_reference
 
-        found_inst["objectId"] = resolve_asset_reference(Path.cwd(), obj_name, "GMObject")
+        patch["objectId"] = resolve_asset_reference(root, kwargs["object_name"], "GMObject")
+    if not patch:
+        raise ValidationError("Supply at least one instance property.")
+    before = {key: instance.get(key) for key in patch}
+    if not dry_run and before != patch:
+        instance.update(patch)
+        _save_room_data(room_path, room_data)
+    return {
+        "ok": True,
+        "dry_run": dry_run,
+        "asset": room_name,
+        "instance_id": instance_id,
+        "before": before,
+        "after": patch,
+    }
 
-    _save_room_data(room_path, room_data)
+
+def modify_instance(room_name: str, instance_id: str, **kwargs):
+    transform_instance(Path.cwd(), room_name, instance_id, False, **kwargs)
     print(f"[OK] Modified instance '{instance_id}' in room '{room_name}'")
     return True
 
