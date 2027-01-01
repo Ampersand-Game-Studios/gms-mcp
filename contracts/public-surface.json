@@ -6505,6 +6505,280 @@
       },
       "toolset": "core"
     },
+    "gm_playtest": {
+      "arguments": {
+        "background": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "capture_every": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "final_checks": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "expected": {
+                      "anyOf": [
+                        {
+                          "type": "boolean"
+                        },
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "number"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "index": {
+                      "default": 0,
+                      "maximum": 100000,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "object_name": {
+                      "anyOf": [
+                        {
+                          "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,127}$",
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
+                    },
+                    "op": {
+                      "default": "==",
+                      "enum": [
+                        "==",
+                        "!=",
+                        ">",
+                        ">=",
+                        "<",
+                        "<="
+                      ],
+                      "type": "string"
+                    },
+                    "variable": {
+                      "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,127}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "variable",
+                    "expected"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "label": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": "playtest",
+            "type": "string"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "record_frames": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "replay_label": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "runtime_version": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "steps": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "axes": {
+                      "additionalProperties": {
+                        "type": "number"
+                      },
+                      "type": "object"
+                    },
+                    "checks": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "expected": {
+                            "anyOf": [
+                              {
+                                "type": "boolean"
+                              },
+                              {
+                                "type": "integer"
+                              },
+                              {
+                                "type": "number"
+                              },
+                              {
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          "index": {
+                            "default": 0,
+                            "maximum": 100000,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "object_name": {
+                            "anyOf": [
+                              {
+                                "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,127}$",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "default": null
+                          },
+                          "op": {
+                            "default": "==",
+                            "enum": [
+                              "==",
+                              "!=",
+                              ">",
+                              ">=",
+                              "<",
+                              "<="
+                            ],
+                            "type": "string"
+                          },
+                          "variable": {
+                            "pattern": "^[a-zA-Z_][a-zA-Z0-9_]{0,127}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "variable",
+                          "expected"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16,
+                      "type": "array"
+                    },
+                    "frames": {
+                      "maximum": 600,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "held": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "maxItems": 32,
+                      "type": "array"
+                    },
+                    "mouse_x": {
+                      "default": 0,
+                      "maximum": 1000000.0,
+                      "minimum": -1000000.0,
+                      "type": "number"
+                    },
+                    "mouse_y": {
+                      "default": 0,
+                      "maximum": 1000000.0,
+                      "minimum": -1000000.0,
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "frames"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "timeout_seconds": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 120,
+            "type": "integer"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": false,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "bridge"
+    },
     "gm_project_check": {
       "arguments": {
         "project_root": {

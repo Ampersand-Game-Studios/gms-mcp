@@ -6,6 +6,8 @@ import asyncio
 from pathlib import Path
 from typing import Any, Dict, List
 
+from gms_helpers.playtest import Check, Playtest, Step
+
 from .. import background_runs
 from ..mcp_types import Context
 from ..project import _resolve_project_directory
@@ -236,3 +238,51 @@ def register(mcp: Any, ContextType: Any) -> None:
         return await asyncio.to_thread(
             live_debug.observe, live_debug.profile, _resolve_project_directory(project_root), frames
         )
+
+    @mcp.tool()
+    async def gm_playtest(
+        steps: List[Step] | None = None,
+        replay_label: str = "",
+        record_frames: int = 0,
+        final_checks: List[Check] | None = None,
+        capture_every: int = 0,
+        label: str = "playtest",
+        runtime_version: str | None = None,
+        timeout_seconds: int = 120,
+        background: bool = False,
+        project_root: str = ".",
+        ctx: Context | None = None,
+    ) -> Dict[str, Any]:
+        """Run a gameplay scenario in a new macOS VM snapshot. No running bridge needed.
+        Choose one: steps (hold controls for frames, then check globals, room or instance fields),
+        replay_label (rerun a saved scenario against current code), or record_frames (explicitly
+        capture focused game controls, mouse and gamepad 0 for later replay). Up to 600 frames.
+        Add final_checks on replay to verify a recorded run.
+        Each step replaces all input. Supports GML polling during Step, not OS input or key events.
+        capture_every=N saves up to 60 screenshots and a WebP clip. Use a unique label to keep a run.
+        TEST_PASSED requires checks. PLAYBACK_COMPLETE means no assertions. Follow STILL_RUNNING
+        with gm_build_status(label=...). Use gm_build_stop to cancel.
+        """
+        from gms_helpers.snapshot_build import run_test, runs_directory, safe_label
+
+        root = _resolve_project_directory(project_root)
+        label = safe_label(label)
+        try:
+            plan = Playtest(root, steps, replay_label, record_frames, capture_every, final_checks)
+            if not 1 <= timeout_seconds <= 3600:
+                raise ValueError("Use a timeout of 1–3600 seconds.")
+
+            def work() -> Dict[str, Any]:
+                return run_test(
+                    root, playtest=plan, label=label, runtime_version=runtime_version, timeout_seconds=timeout_seconds
+                )
+
+            return await background_runs.run(
+                runs_directory(root, label),
+                label,
+                "gm_playtest",
+                work,
+                wait_seconds=background_runs.call_wait_seconds(root, background),
+            )
+        except Exception as exc:  # noqa: BLE001
+            return _failure("gm_playtest", exc)
