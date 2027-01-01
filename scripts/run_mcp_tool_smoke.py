@@ -372,6 +372,9 @@ class MCPToolSmokeRunner:
             "gm_audio_group_create": self._scenario_static({"name": "audiogroup_tool_smoke"}),
             "gm_config_add": self._scenario_static({"name": "tool_smoke"}),
             "gm_game_command": self._scenario_game_without_session,
+            "gm_game_instances": self._scenario_game_without_session,
+            "gm_game_watch": self._scenario_game_without_session,
+            "gm_game_profile": self._scenario_game_without_session,
             "gm_game_log": self._scenario_game_without_session,
             "gm_game_screenshot": self._scenario_game_without_session,
             "gm_game_start": self._scenario_game_start,
@@ -737,6 +740,8 @@ class MCPToolSmokeRunner:
 
     async def _scenario_game_without_session(self, project_root: Path) -> tuple[Dict[str, Any], Any]:
         payload = {"command": "ping"} if self._current_tool == "gm_game_command" else {}
+        if self._current_tool == "gm_game_watch":
+            payload = {"variables": ["points"]}
         args = self._with_project(self._current_tool, project_root, payload)
         result = await self._call_tool(self._current_tool, args)
         return args, self._expected_refusal(result, "gm_game_start")

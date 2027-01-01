@@ -119,7 +119,8 @@ class BridgeInstaller:
     - __mcp folder (organizational)
     """
 
-    def __init__(self, project_root: Path):
+    def __init__(self, project_root: Path, *, instrumented_events: int = 0):
+        self._instrumented_events = instrumented_events
         self.project_root = Path(project_root).resolve()
         try:
             self.yyp_path: Path = find_yyp(self.project_root)
@@ -495,7 +496,10 @@ function __mcp_send_response(_cmd_id, _result) {
 }
 """
 
-        return script_yy_path, script_data, stamp_generated(script_gml)
+        from .debug_runtime import DEBUG_GML
+
+        script_gml += f"global.__mcp_event_count = {self._instrumented_events};\n"
+        return script_yy_path, script_data, stamp_generated(script_gml + DEBUG_GML)
 
     def _create_object_asset(self, port: int = 6502) -> Tuple[Path, Dict[str, Any], Dict[str, str]]:
         """Create the __mcp_bridge object asset."""
@@ -594,7 +598,7 @@ global.__mcp_enabled = false;
 global.__mcp_buffer = "";
 global.__mcp_port = 0;
 // Advertised in HELLO; the server refuses other commands with a clear error.
-global.__mcp_commands = ["ping", "help", "state", "screenshot", "log_tail", "goto_room", "get_var", "set_var", "spawn", "room_info", "instance_count"];
+global.__mcp_commands = ["ping", "help", "state", "screenshot", "log_tail", "goto_room", "get_var", "set_var", "spawn", "room_info", "instance_count", "debug_instances", "debug_watch", "debug_profile"];
 
 var _port_text = environment_get_variable("GMS_MCP_BRIDGE_PORT");
 var _credential = environment_get_variable("GMS_MCP_BRIDGE_TOKEN");
@@ -634,6 +638,7 @@ if (global.__mcp_socket < 0) {
     global.__mcp_enabled = false;
     exit;
 }
+if (!is_undefined(global.__mcp_job)) __mcp_debug_tick();
 """
 
         # Async Networking Event (Other_68)
@@ -676,8 +681,8 @@ switch (_type) {
                         var _command = string_delete(_content, 1, _pipe_pos);
                         
                         // Execute command
-                        var _result = __mcp_execute_command(_command);
-                        __mcp_send_response(_cmd_id, _result);
+                        var _result = __mcp_execute_command(_command, _cmd_id);
+                        if (!is_undefined(_result)) __mcp_send_response(_cmd_id, _result);
                     }
                 }
             }
@@ -685,6 +690,8 @@ switch (_type) {
         break;
         
     case network_type_disconnect:
+        global.__mcp_job = undefined;
+        global.__mcp_profile_active = false;
         // Bridge disconnected
         __mcp_log("[MCP] Bridge disconnected");
         global.__mcp_enabled = false;
@@ -694,7 +701,7 @@ switch (_type) {
 
 /// @function __mcp_execute_command(command)
 /// @description Execute a command from MCP and return result
-function __mcp_execute_command(_command) {
+function __mcp_execute_command(_command, _cmd_id) {
     if (!global.__mcp_enabled) return "ERR:disabled Bridge is inactive";
     // Parse command (space-separated)
     var _parts = [];
@@ -715,6 +722,15 @@ function __mcp_execute_command(_command) {
     var _action = _parts[0];
     
     switch (_action) {
+        case "debug_instances":
+        case "debug_watch":
+        case "debug_profile":
+            try {
+                return __mcp_debug_request(_parts, _cmd_id);
+            } catch (_err) {
+                return "ERR:invalid Invalid debug request";
+            }
+
         case "ping":
             return "pong";
 
@@ -858,7 +874,7 @@ global.__mcp_enabled = false;
         finally:
             tx.cleanup()
 
-    def install(self, port: int = 6502, force: bool = False) -> Dict[str, Any]:
+    def install(self, port: int = 6502, force: bool = False, *, quiet: bool = False) -> Dict[str, Any]:
         """
         Install the MCP bridge into the project.
 
@@ -879,7 +895,12 @@ global.__mcp_enabled = false;
             Dict with installation result
         """
         if not transaction_is_active(self.project_root):
-            return self._run_standalone("gm_bridge_install", lambda: self.install(port, force))
+            return self._run_standalone("gm_bridge_install", lambda: self.install(port, force, quiet=quiet))
+
+        def report(message: str) -> None:
+            if not quiet:
+                print(message)
+
         refusal = self._refuse_modified("reinstall", force)
         if refusal is not None:
             return refusal
@@ -889,7 +910,7 @@ global.__mcp_enabled = false;
 
         try:
             # Step 1: Backup .yyp
-            print("[BRIDGE] Backing up .yyp...")
+            report("[BRIDGE] Backing up .yyp...")
             self._backup_yyp()
 
             # Modern GameMaker folders are logical YYP entries, not physical
@@ -907,7 +928,7 @@ global.__mcp_enabled = false;
                         transactional_rmtree(stale)
 
             # Step 3: Create script asset
-            print("[BRIDGE] Creating script asset...")
+            report("[BRIDGE] Creating script asset...")
             script_yy_path, script_data, script_gml = self._create_script_asset()
             script_yy_path.parent.mkdir(parents=True, exist_ok=True)
             save_json(script_data, script_yy_path)
@@ -918,7 +939,7 @@ global.__mcp_enabled = false;
             created_paths.append(script_gml_path)
 
             # Step 4: Create object asset
-            print("[BRIDGE] Creating object asset...")
+            report("[BRIDGE] Creating object asset...")
             object_yy_path, object_data, events = self._create_object_asset(port)
             object_yy_path.parent.mkdir(parents=True, exist_ok=True)
             save_json(object_data, object_yy_path)
@@ -930,13 +951,13 @@ global.__mcp_enabled = false;
                 created_paths.append(event_path)
 
             # Step 5: Verify all files exist
-            print("[BRIDGE] Verifying files...")
+            report("[BRIDGE] Verifying files...")
             for path in created_paths:
                 if not path.exists():
                     raise BridgeInstallError(f"Failed to create: {path}")
 
             # Step 6: Update .yyp
-            print("[BRIDGE] Updating .yyp...")
+            report("[BRIDGE] Updating .yyp...")
             yyp_data = load_json(self.yyp_path)
 
             # Add folder - match format of existing folders in .yyp
@@ -996,7 +1017,7 @@ global.__mcp_enabled = false;
             save_json(yyp_data, self.yyp_path)
 
             # Step 7: Verify .yyp is valid
-            print("[BRIDGE] Verifying .yyp...")
+            report("[BRIDGE] Verifying .yyp...")
             verify_data = load_json(self.yyp_path)
             if not verify_data:
                 raise BridgeInstallError("Failed to verify .yyp after modification")
@@ -1004,7 +1025,7 @@ global.__mcp_enabled = false;
             # Success - clean up backup
             self._cleanup_backup()
 
-            print("[BRIDGE] Installation complete!")
+            report("[BRIDGE] Installation complete!")
             return {
                 "ok": True,
                 "message": "Bridge updated successfully" if already_installed else "Bridge installed successfully",
@@ -1013,8 +1034,8 @@ global.__mcp_enabled = false;
             }
 
         except Exception as e:
-            print(f"[BRIDGE] Installation failed: {e}")
-            print("[BRIDGE] Rolling back...")
+            report(f"[BRIDGE] Installation failed: {e}")
+            report("[BRIDGE] Rolling back...")
 
             raise
 

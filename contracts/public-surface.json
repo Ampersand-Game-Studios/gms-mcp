@@ -4817,6 +4817,63 @@
       },
       "toolset": "bridge"
     },
+    "gm_game_instances": {
+      "arguments": {
+        "instance_id": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "limit": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 50,
+            "type": "integer"
+          }
+        },
+        "object_name": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "offset": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 0,
+            "type": "integer"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": false,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "bridge"
+    },
     "gm_game_log": {
       "arguments": {
         "lines": {
@@ -4848,6 +4905,32 @@
         "destructive_hint": false,
         "idempotent_hint": true,
         "read_only_hint": true
+      },
+      "toolset": "bridge"
+    },
+    "gm_game_profile": {
+      "arguments": {
+        "frames": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 60,
+            "type": "integer"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": false,
+        "idempotent_hint": false,
+        "read_only_hint": false
       },
       "toolset": "bridge"
     },
@@ -4901,6 +4984,14 @@
           "schema": {
             "default": 60,
             "type": "integer"
+          }
+        },
+        "debug": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": false,
+            "type": "boolean"
           }
         },
         "isolate_paths": {
@@ -5017,6 +5108,65 @@
       },
       "hints": {
         "destructive_hint": true,
+        "idempotent_hint": false,
+        "read_only_hint": false
+      },
+      "toolset": "bridge"
+    },
+    "gm_game_watch": {
+      "arguments": {
+        "instance_id": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "interval_frames": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 1,
+            "type": "integer"
+          }
+        },
+        "project_root": {
+          "listed": false,
+          "required": false,
+          "schema": {
+            "default": ".",
+            "type": "string"
+          }
+        },
+        "samples": {
+          "listed": true,
+          "required": false,
+          "schema": {
+            "default": 5,
+            "type": "integer"
+          }
+        },
+        "variables": {
+          "listed": true,
+          "required": true,
+          "schema": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        }
+      },
+      "hints": {
+        "destructive_hint": false,
         "idempotent_hint": false,
         "read_only_hint": false
       },

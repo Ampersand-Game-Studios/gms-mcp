@@ -1,6 +1,27 @@
 ## TCP Bridge (MCP Bridge) - Live Game Logging and Commands
 
-## QUICK REFERENCE CHECKLIST FOR AGENTS
+## Live debugging
+
+Enable the `bridge` toolset. On macOS with a VM runtime, call `gm_game_start(debug=true)`. This builds a temporary copy with a bridge in the starting room and timers around Step and Draw events. An existing generated bridge is refreshed in the copy. Edited bridge assets cause a refusal. The original project is unchanged. For `STILL_RUNNING`, follow `gm_build_status(label="live")` until the game connects.
+
+Once connected, try these calls in the same MCP session, substituting your own names and the ID returned by the first call.
+
+| Call | What to look for |
+| --- | --- |
+| `gm_game_instances(object_name="o_player")` | Active instances, IDs, coordinates and depth. Follow `next_offset` with `offset` for another page of up to 100. The game keeps running between pages. |
+| `gm_game_instances(instance_id=100000)` | Up to 256 variable names on one instance. |
+| `gm_game_watch(instance_id=100000, variables=["x", "health"], samples=5, interval_frames=3)` | Values at relative frames 0, 3, 6, 9 and 12. An inactive or destroyed target ends the request with an error. |
+| `gm_game_watch(variables=["score"])` | The global `score`, with no `global.` prefix. Only request values you can share with the client. |
+| `gm_game_profile(frames=120)` | Mean, 95th percentile and worst frame intervals, frames over the target budget, and events ranked by total elapsed time. |
+| `gm_game_stop()` | Stop the temporary game and release the session. |
+
+A watch accepts 1–8 distinct identifiers, 1–60 samples and up to 300 frames including gaps. Missing variables report `undefined`. Arrays and structs return their type only. Strings are capped at 128 characters. Only one watch or profile can collect samples at a time. Sampling needs an unpaused game.
+
+A profile covers 1–300 frames. Frame intervals include pacing and scheduling jitter. Small budget overruns alone do not identify a slow event. Check `hotspots` for expensive calls or a high call count. Totals include nested work and timing overhead. Events that exit or return early skip the closing timer. GPU work is outside these timings. The result lists up to 20 events, with `partial` set if any rows were omitted or the collector reached its 512-key capacity.
+
+A working-tree game launched with `gm_run(background=true, enable_bridge=true)` supports instance inspection, watches and frame timing with the updated installed bridge. It has no injected event timers. Stop it with `gm_run_stop`. Older endpoints must advertise `debug_instances`, `debug_watch` and `debug_profile` for the corresponding tools to work. Update generated assets with `gm_bridge_install` and rebuild before retrying.
+
+## Working-tree bridge checklist
 
 Before running a game with the bridge, verify ALL of the following:
 
