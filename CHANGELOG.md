@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Dependency refresh (2027-01-01).** Updated locked `attrs` (`26.1.0 → 26.2.0`).
+
 ## [0.5.1] - 2026-12-31
 
 ### Fixed
