@@ -1,5 +1,55 @@
 ## TCP Bridge (MCP Bridge) - Live Game Logging and Commands
 
+## Autonomous playtesting
+
+Enable the `bridge` toolset and build access on a macOS host with a GameMaker VM runtime. `gm_playtest` builds and runs a throwaway copy using the same runner as `gm_test_run`. You can start with a project that has no bridge assets installed. Stop other running sessions for that project first.
+
+### Write a scenario
+
+For example, to check whether a player moves right and stops, pass this input to `gm_playtest`. Adjust the object name and expected positions to match your game.
+
+```json
+{
+  "label": "move_right",
+  "steps": [
+    {
+      "frames": 12,
+      "held": ["vk_right"],
+      "checks": [{"object_name": "o_player", "variable": "x", "op": ">=", "expected": 80}]
+    },
+    {
+      "frames": 4,
+      "checks": [{"object_name": "o_player", "variable": "speed", "expected": 0}]
+    }
+  ],
+  "capture_every": 2
+}
+```
+
+Each step supplies a complete input state. Omitted buttons are released, the pointer defaults to room coordinates (0, 0) and axes return to zero. Keeping a button held across adjacent steps produces a single press. Checks run at the next test callback after the last frame of the step, after Begin Step and before new Step input. For a global, omit `object_name`. Use `variable="room"` without an object to check the current room name. With several matching instances, `index` selects one in active instance order, starting at zero. Missing instances or fields fail the check. Use scalar values with `==`, `!=`, `<`, `<=`, `>` or `>=`. Strings and booleans support equality and inequality.
+
+| Input | Supported values |
+| --- | --- |
+| Keyboard in `held` | A–Z, 0–9, `vk_left`, `vk_right`, `vk_up`, `vk_down`, `vk_space`, `vk_enter`, `vk_shift`, `vk_control`, `vk_escape`, `vk_tab`, `vk_alt` |
+| Mouse | `mouse_x`, `mouse_y` and `mb_left`, `mb_right`, `mb_middle` in `held` |
+| Gamepad 0 in `held` | `gp_face1` through `gp_face4`, `gp_shoulderl`, `gp_shoulderr`, `gp_start`, `gp_padu`, `gp_padd`, `gp_padl`, `gp_padr` |
+| Gamepad sticks | `"axes": {"gp_axislh": 0.5, "gp_axislv": -1}`. Each axis ranges from -1 to 1. The right stick uses `gp_axisrh` and `gp_axisrv`. |
+
+### Record and replay
+
+Call `gm_playtest(label="jump", record_frames=180)` to capture a playthrough. Give the game window focus within 300 game frames. Recording samples only the focused game's arrow keys, space, enter, shift, control, mouse position and buttons, and the supported buttons and sticks on gamepad 0. It stops on focus loss. Any neutral frames before focus are preserved for replay. Recordings, test logs, expected and actual values and images stay under the project's ignored `.gms_mcp/runs/<label>/` directory. Keep these files private. The MCP client receives the results and paths.
+
+After changing your code, call `gm_playtest(replay_label="jump", label="jump_after", final_checks=[{"variable":"room","expected":"r_finish"}])`. This rebuilds the current game and replays the saved inputs, including the original checks. A new label preserves the earlier evidence. Scripted runs also save `scenario.json`, even when a check fails. A replay repeats game inputs. A game's saves, randomness, network state or timing can still affect the outcome.
+
+- Choose exactly one of `steps`, `record_frames` or `replay_label`. Allow up to 600 input frames, 16 checks per step and 100 per run. Use `final_checks` to add assertions to the last step of a scripted run or replay.
+- Set `capture_every` to a frame interval giving 1–60 screenshots. The result includes PNG paths and a WebP clip up to 640 × 360 at the game's initial target speed divided by the interval. Zero disables capture.
+- `TEST_PASSED` requires completed checks. `PLAYBACK_COMPLETE` indicates playback without assertions. Inspect `failed_checks` for the frame, target, expected and observed values. Missing completion or capture evidence prevents a successful verdict.
+- Follow `STILL_RUNNING` with `gm_build_status(label=...)`. Cancel with `gm_build_stop`. The default game timeout is 120 seconds.
+
+### Input scope
+
+The temporary copy redirects direct GML polling calls in object, script, room and timeline files. This covers keyboard and mouse checks (including pressed and released), room mouse coordinates, primary device mouse checks, and a single virtual gamepad with digital buttons and analogue sticks. Check `snapshot.input_sites` to see how many references were redirected. Use Step-based polling. Native key or mouse events, extensions, indirect function references, GUI coordinate conversions, text entry and code embedded in resource metadata are outside the simulation. No desktop input is sent.
+
 ## Live debugging
 
 Enable the `bridge` toolset. On macOS with a VM runtime, call `gm_game_start(debug=true)`. This builds a temporary copy with a bridge in the starting room and timers around Step and Draw events. An existing generated bridge is refreshed in the copy. Edited bridge assets cause a refusal. The original project is unchanged. For `STILL_RUNNING`, follow `gm_build_status(label="live")` until the game connects.

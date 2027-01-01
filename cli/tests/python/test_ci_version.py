@@ -80,7 +80,7 @@ class TestCIVersion(unittest.TestCase):
             self.assertEqual(ci_version._compute_candidate(ref_name="main").version, "0.1.1")
 
     def test_release_floor_is_read_from_pyproject(self):
-        self.assertEqual(ci_version._release_floor(), Version("0.7.0"))
+        self.assertEqual(ci_version._release_floor(), Version("0.8.0"))
         with tempfile.TemporaryDirectory() as tmp:
             pyproject = Path(tmp) / "pyproject.toml"
             pyproject.write_text("[project]\nname = 'x'\n", encoding="utf-8")

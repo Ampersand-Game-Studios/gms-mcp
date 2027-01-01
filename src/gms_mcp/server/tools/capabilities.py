@@ -85,6 +85,7 @@ def tool_guide(*, enabled: tuple[str, ...], read_only: bool) -> Dict[str, str]:
             "gm_build_status to follow the build); then "
             "gm_game_instances, gm_game_watch and gm_game_profile (start with debug=true for Step/Draw timings), "
             "gm_game_command, gm_game_screenshot (returns the image), gm_game_log and gm_game_stop. "
+            "gm_playtest records or replays inputs, checks outcomes and saves motion clips in isolated macOS runs. "
             "gm_run with background=true launches from the working tree instead (gm_run_status, gm_run_log, "
             "gm_run_stop)."
         )
