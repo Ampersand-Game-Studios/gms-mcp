@@ -771,6 +771,7 @@ class TestUpdateNotifier(unittest.TestCase):
             self.assertIn("$spec = $specJson | ConvertFrom-Json", decoded_script)
             self.assertIn("EXIT_CODE=$LASTEXITCODE", decoded_script)
             self.assertTrue(popen.call_args.kwargs["creationflags"] & 0x01000000)
+            self.assertEqual(Path(popen.call_args.kwargs["cwd"]), Path(tmpdir) / ".gms-mcp" / "doctor")
 
             # Dry-run never spawns the detached helper.
             with (
@@ -801,6 +802,92 @@ class TestUpdateNotifier(unittest.TestCase):
             self.assertFalse(missing["ok"])
             self.assertIn("PowerShell", missing["message"])
             self.assertIn("uv tool upgrade gms-mcp", missing["message"])
+
+    def test_windows_upgrade_rejects_relative_systemroot_and_symlinked_log_paths(self):
+        from gms_mcp import upgrade
+        from gms_mcp.update_notifier import InstallMethod
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            planted = root / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+            planted.parent.mkdir(parents=True)
+            planted.write_bytes(b"")
+
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(root)
+                with (
+                    patch.dict(os.environ, {"SystemRoot": ".", "WINDIR": "."}, clear=False),
+                    patch("gms_mcp.upgrade.which_without_cwd", return_value=None),
+                ):
+                    self.assertIsNone(upgrade._resolve_windows_powershell())
+            finally:
+                os.chdir(old_cwd)
+
+            if os.name != "nt":
+                real_dir = root / "real_sys" / "System32" / "WindowsPowerShell" / "v1.0"
+                real_dir.mkdir(parents=True)
+                target_bin = root / "target_ps.exe"
+                target_bin.write_bytes(b"")
+                os.symlink(target_bin, real_dir / "powershell.exe")
+                with (
+                    patch.dict(os.environ, {"SystemRoot": str(root / "real_sys")}, clear=False),
+                    patch("gms_mcp.upgrade.which_without_cwd", return_value=None),
+                ):
+                    self.assertIsNone(upgrade._resolve_windows_powershell())
+
+                home = root / "home"
+                doctor_dir = home / ".gms-mcp" / "doctor"
+                doctor_dir.mkdir(parents=True)
+                os.chmod(doctor_dir, 0o700)
+                outside = root / "outside.txt"
+                outside.write_text("keep", encoding="utf-8")
+                os.symlink(outside, doctor_dir / "upgrade.log")
+
+                uv_plan = InstallMethod(
+                    method="uv-tool",
+                    command="uv tool upgrade gms-mcp",
+                    argv=("uv", "tool", "upgrade", "gms-mcp"),
+                )
+                outdated = {
+                    "status": "warn",
+                    "update_available": True,
+                    "current_version": "0.8.0",
+                    "latest_version": "0.8.1",
+                }
+                with (
+                    patch.object(upgrade.sys, "platform", "win32"),
+                    patch("gms_mcp.upgrade.Path.home", return_value=home),
+                    patch("gms_mcp.upgrade.get_current_version", return_value="0.8.0"),
+                    patch("gms_mcp.upgrade.detect_install_method", return_value=uv_plan),
+                    patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+                    patch("gms_mcp.upgrade.which_without_cwd", return_value="/usr/bin/uv"),
+                    patch("gms_mcp.upgrade._resolve_windows_powershell", return_value="/bin/echo"),
+                    patch("gms_mcp.upgrade.subprocess.Popen") as popen,
+                ):
+                    blocked = upgrade.run_upgrade()
+                self.assertFalse(blocked["ok"])
+                self.assertIn("unsafe Windows upgrade log path", blocked["error"])
+                popen.assert_not_called()
+
+                home2 = root / "home2"
+                (home2 / ".gms-mcp").mkdir(parents=True)
+                outside_dir = root / "outside_dir"
+                outside_dir.mkdir()
+                os.symlink(outside_dir, home2 / ".gms-mcp" / "doctor")
+                with (
+                    patch.object(upgrade.sys, "platform", "win32"),
+                    patch("gms_mcp.upgrade.Path.home", return_value=home2),
+                    patch("gms_mcp.upgrade.get_current_version", return_value="0.8.0"),
+                    patch("gms_mcp.upgrade.detect_install_method", return_value=uv_plan),
+                    patch("gms_mcp.upgrade.check_for_updates", return_value=outdated),
+                    patch("gms_mcp.upgrade.which_without_cwd", return_value="/usr/bin/uv"),
+                    patch("gms_mcp.upgrade._resolve_windows_powershell", return_value="/bin/echo"),
+                    patch("gms_mcp.upgrade.subprocess.Popen") as popen_dir,
+                ):
+                    blocked_dir = upgrade.run_upgrade()
+                self.assertFalse(blocked_dir["ok"])
+                popen_dir.assert_not_called()
 
     def test_gms_cli_prints_stderr_notice_and_supports_upgrade_command(self):
         import io
