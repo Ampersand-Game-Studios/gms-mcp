@@ -4,8 +4,10 @@ import argparse
 import base64
 import importlib
 import json
+import ntpath
 import os
 import shlex
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -30,13 +32,45 @@ def _windows_upgrade_log_path() -> Path:
     return Path.home() / ".gms-mcp" / "doctor" / "upgrade.log"
 
 
+def _is_trusted_system_root(system_root: str | None) -> bool:
+    if not system_root:
+        return False
+    if bool(ntpath.splitdrive(system_root)[0]) and ntpath.isabs(system_root):
+        return True
+    return os.name != "nt" and Path(system_root).is_absolute()
+
+
 def _resolve_windows_powershell() -> str | None:
     system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
-    if system_root:
+    if _is_trusted_system_root(system_root):
+        assert system_root is not None
         candidate = Path(system_root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-        if candidate.is_file():
+        try:
+            info = candidate.lstat()
+        except OSError:
+            info = None
+        if info is not None and stat.S_ISREG(info.st_mode) and not stat.S_ISLNK(info.st_mode):
             return str(candidate)
     return which_without_cwd("powershell") or which_without_cwd("pwsh")
+
+
+def _prepare_windows_upgrade_log_path() -> Path:
+    from gms_helpers.exceptions import ValidationError
+    from gms_helpers.path_safety import is_link_or_junction, private_directory
+
+    log_path = _windows_upgrade_log_path()
+    try:
+        log_dir = private_directory(log_path.parent)
+    except ValidationError as exc:
+        raise OSError(str(exc)) from exc
+    candidate = log_dir / log_path.name
+    try:
+        info = candidate.lstat()
+    except FileNotFoundError:
+        return candidate
+    if is_link_or_junction(info) or not stat.S_ISREG(info.st_mode):
+        raise OSError(f"Refusing unsafe Windows upgrade log path: {candidate}")
+    return candidate
 
 
 def _build_windows_handoff_script(argv: list[str], *, pid: int, ppid: int, log_path: Path) -> str:
@@ -82,8 +116,7 @@ def _launch_windows_detached_upgrade(argv: list[str]) -> tuple[Path, int]:
     powershell = _resolve_windows_powershell()
     if powershell is None:
         raise FileNotFoundError("PowerShell was not found on PATH to schedule a detached Windows upgrade.")
-    log_path = _windows_upgrade_log_path()
-    log_path.parent.mkdir(parents=True, exist_ok=True)
+    log_path = _prepare_windows_upgrade_log_path()
     script = _build_windows_handoff_script(
         argv,
         pid=os.getpid(),
@@ -97,6 +130,7 @@ def _launch_windows_detached_upgrade(argv: list[str]) -> tuple[Path, int]:
     try:
         proc = subprocess.Popen(
             cmd,
+            cwd=str(log_path.parent),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
@@ -106,6 +140,7 @@ def _launch_windows_detached_upgrade(argv: list[str]) -> tuple[Path, int]:
     except PermissionError:
         proc = subprocess.Popen(
             cmd,
+            cwd=str(log_path.parent),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
