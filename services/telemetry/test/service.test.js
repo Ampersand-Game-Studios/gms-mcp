@@ -896,10 +896,9 @@ function captureConsole() {
 }
 
 test("staff archive reads and retention runs emit structured audit logs without tokens or IPs", async () => {
-  const bucket = new Bucket([
-    "raw/2026/01/01/batch-old.ndjson.gz",
-    "raw/2026/10/04/batch-new.ndjson.gz",
-  ]);
+  const recentDay = new Date().toISOString().slice(0, 10);
+  const recentKey = `raw/${recentDay.replaceAll("-", "/")}/batch-new.ndjson.gz`;
+  const bucket = new Bucket(["raw/2026/01/01/batch-old.ndjson.gz", recentKey]);
   bucket.get = async (key) =>
     bucket.objects.has(key)
       ? {
@@ -917,7 +916,7 @@ test("staff archive reads and retention runs emit structured audit logs without 
   try {
     const manifestResp = await worker.fetch(
       new Request(
-        `${host}/v1/archive/manifest?start_date=2026-10-04&end_date=2026-10-04`,
+        `${host}/v1/archive/manifest?start_date=${recentDay}&end_date=${recentDay}`,
         { headers: { authorization: "Bearer local-test-token" } },
       ),
       runtimeEnv,
@@ -925,10 +924,9 @@ test("staff archive reads and retention runs emit structured audit logs without 
     assert.equal(manifestResp.status, 200);
 
     const objectResp = await worker.fetch(
-      new Request(
-        `${host}/v1/archive/object?key=raw/2026/10/04/batch-new.ndjson.gz`,
-        { headers: { authorization: "Bearer local-test-token" } },
-      ),
+      new Request(`${host}/v1/archive/object?key=${recentKey}`, {
+        headers: { authorization: "Bearer local-test-token" },
+      }),
       runtimeEnv,
     );
     assert.equal(objectResp.status, 200);
@@ -968,10 +966,7 @@ test("staff archive reads and retention runs emit structured audit logs without 
     (r) => r.entry?.event === "admin_archive_object",
   );
   assert.equal(objectLog?.entry.status, 200);
-  assert.equal(
-    objectLog?.entry.object_key,
-    "raw/2026/10/04/batch-new.ndjson.gz",
-  );
+  assert.equal(objectLog?.entry.object_key, recentKey);
 
   const retentionLogs = cap.records.filter(
     (r) => r.entry?.event === "admin_retention",
