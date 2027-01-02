@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Changed
+- **Dependency refresh (2027-01-02).** Updated locked `pycparser` (`3.12 → 3.13`).
+
+### Security
+- Hardened the Windows detached `gms upgrade` helper to require an absolute non-symlink `SystemRoot`/`WINDIR` when locating `powershell.exe`, enforce a private non-symlink upgrade log directory and file, and launch the helper with its working directory pinned to that private directory rather than the caller's current directory.
+
 ## [0.8.1] - 2027-01-02
 
 ### Fixed
